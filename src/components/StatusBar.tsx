@@ -37,14 +37,14 @@ export function StatusBar({ onStop }: Props) {
   }, [isRecording, meetingStartTime])
 
   return (
-    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-white/95 px-5 py-3 shadow-sm">
+    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border bg-card/95 px-5 py-3 shadow-sm">
       <div className="flex min-w-0 items-center gap-3">
-        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-blue-600 text-white shadow-sm">
+        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-blue-600 to-violet-600 text-white shadow-sm">
           <Mic2 className="h-4 w-4" />
         </div>
         <div className="min-w-0">
-          <div className="text-base font-semibold leading-tight text-slate-950">MOM AI</div>
-          <div className="text-xs text-slate-500">Live meeting transcript</div>
+          <div className="text-base font-semibold leading-tight text-foreground">MOM AI</div>
+          <div className="text-xs text-muted-foreground">Live meeting transcript</div>
         </div>
         {isRecording && (
           <Badge className="flex shrink-0 items-center gap-1.5 border-red-200 bg-red-50 text-red-700 hover:bg-red-50">
@@ -55,8 +55,8 @@ export function StatusBar({ onStop }: Props) {
       </div>
       <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
         {isRecording && (
-          <span className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 text-sm font-medium text-slate-700">
-            <Timer className="h-3.5 w-3.5 text-slate-500" />
+          <span className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border bg-background px-2.5 text-sm font-medium text-foreground">
+            <Timer className="h-3.5 w-3.5 text-muted-foreground" />
             <span className="font-mono">{elapsed}</span>
           </span>
         )}

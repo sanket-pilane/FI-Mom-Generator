@@ -3,6 +3,8 @@ import { persist } from 'zustand/middleware'
 
 interface Attendee { name: string; role: string }
 
+export type AppTheme = 'light' | 'dark' | 'purple'
+
 interface SettingsState {
   deepgramApiKey: string
   geminiApiKey: string
@@ -11,6 +13,7 @@ interface SettingsState {
   confidenceThreshold: number
   autoStart: boolean
   language: string
+  theme: AppTheme
   updateSettings: (patch: Partial<SettingsState>) => void
 }
 
@@ -24,6 +27,7 @@ export const useSettingsStore = create<SettingsState>()(
       confidenceThreshold: 0.75,
       autoStart: true,
       language: 'en-IN',
+      theme: 'dark',
       updateSettings: (patch) => set(patch)
     }),
     { name: 'mom-ai-settings' }

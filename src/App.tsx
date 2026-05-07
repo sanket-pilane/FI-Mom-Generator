@@ -4,25 +4,42 @@ import { useAudioCapture } from './hooks/useAudioCapture'
 import { useGeminiRepair } from './hooks/useGeminiRepair'
 import { useTranscriptStore } from './store/transcriptStore'
 import { useSettingsStore } from './store/settingsStore'
+import { useMeetingStore } from './store/meetingStore'
 import { speakerMapper } from './utils/speakerMapper'
 import TranscriptPage from './pages/TranscriptPage'
 import SettingsPage from './pages/SettingsPage'
+import MeetingsPage from './pages/MeetingsPage'
 import { SetupModal } from './components/SetupModal'
 import { MeetingDetectedBanner } from './components/MeetingDetectedBanner'
-import { FileText, Settings } from 'lucide-react'
+import { BarChart3, Bot, FileText, Folder, Settings } from 'lucide-react'
 
-type View = 'transcript' | 'settings'
+type View = 'transcript' | 'settings' | 'analytics' | 'meetings' | 'insights'
+
+const navItems = [
+  { id: 'transcript' as const, label: 'Transcript', icon: FileText },
+  { id: 'meetings' as const, label: 'Meetings', icon: Folder },
+  { id: 'analytics' as const, label: 'Analytics', icon: BarChart3 },
+  { id: 'insights' as const, label: 'AI Insights', icon: Bot },
+  { id: 'settings' as const, label: 'Settings', icon: Settings },
+]
 
 export default function App() {
   const [view, setView] = useState<View>('transcript')
+  const [sidebarExpanded, setSidebarExpanded] = useState(false)
   const [setupOpen, setSetupOpen] = useState(false)
   const [detectedPlatform, setDetectedPlatform] = useState<string | undefined>()
 
   const settings = useSettingsStore()
   const { addSegment, setInterim, setRecording, clearAll } = useTranscriptStore()
+  const addMeeting = useMeetingStore(s => s.addMeeting)
   const { connect, disconnect, sendChunk, onTranscript } = useDeepgram()
   const { startCapture, stopCapture } = useAudioCapture({ onChunk: sendChunk })
   const { startRepairLoop, stopRepairLoop } = useGeminiRepair()
+
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', settings.theme === 'dark' || settings.theme === 'purple')
+    document.documentElement.dataset.theme = settings.theme
+  }, [settings.theme])
 
   // Register transcript callback once
   useEffect(() => {
@@ -106,35 +123,61 @@ export default function App() {
   }, [settings, connect, disconnect, startCapture, startRepairLoop, stopRepairLoop, clearAll, setRecording])
 
   const handleStopRecording = useCallback(async () => {
+    const snapshot = useTranscriptStore.getState()
+    if (snapshot.isRecording) {
+      const endedAt = Date.now()
+      const startedAt = snapshot.meetingStartTime
+      addMeeting({
+        title: `Meeting ${new Date(startedAt ?? endedAt).toLocaleString()}`,
+        createdAt: endedAt,
+        startedAt,
+        endedAt,
+        durationSeconds: startedAt ? Math.max(0, Math.round((endedAt - startedAt) / 1000)) : 0,
+        segments: snapshot.segments.map(segment => ({ ...segment, words: [...segment.words] })),
+        interimText: snapshot.interimText,
+        speakers: Array.from(new Set(snapshot.segments.map(segment => segment.speakerName))),
+      })
+    }
+
     await stopCapture()
     disconnect()
     stopRepairLoop()
     setRecording(false)
     setInterim('')
-  }, [stopCapture, disconnect, stopRepairLoop, setRecording, setInterim])
+  }, [addMeeting, stopCapture, disconnect, stopRepairLoop, setRecording, setInterim])
 
   return (
     <div className="flex h-screen bg-background text-foreground">
       {/* Nav sidebar */}
-      <nav className="w-16 border-r border-slate-200 flex flex-col items-center py-4 gap-3 bg-white">
-        <button
-          id="nav-transcript"
-          onClick={() => setView('transcript')}
-          title="Transcript"
-          className={`w-10 h-10 rounded-xl flex items-center justify-center transition-colors ${view === 'transcript' ? 'bg-blue-600 text-white shadow-sm' : 'text-slate-500 hover:bg-slate-100 hover:text-slate-900'
-            }`}
-        >
-          <FileText className="h-4 w-4" />
-        </button>
-        <button
-          id="nav-settings"
-          onClick={() => setView('settings')}
-          title="Settings"
-          className={`w-10 h-10 rounded-xl flex items-center justify-center transition-colors ${view === 'settings' ? 'bg-blue-600 text-white shadow-sm' : 'text-slate-500 hover:bg-slate-100 hover:text-slate-900'
-            }`}
-        >
-          <Settings className="h-4 w-4" />
-        </button>
+      <nav
+        className={`border-r border-border bg-card py-4 transition-all duration-200 ${sidebarExpanded ? 'w-44' : 'w-16'}`}
+        onMouseEnter={() => setSidebarExpanded(true)}
+        onMouseLeave={() => setSidebarExpanded(false)}
+      >
+        <div className="flex flex-col gap-1 px-2">
+          {navItems.map(item => {
+            const Icon = item.icon
+            const active = view === item.id
+            return (
+              <button
+                key={item.id}
+                id={`nav-${item.id}`}
+                onClick={() => setView(item.id)}
+                title={item.label}
+                className={`flex h-10 items-center gap-3 rounded-lg px-3 text-sm font-medium transition-colors ${
+                  active
+                    ? 'bg-gradient-to-r from-blue-600 to-violet-600 text-white shadow-sm'
+                    : 'text-muted-foreground hover:bg-muted hover:text-foreground'
+                }`}
+              >
+                <Icon className="h-4 w-4 shrink-0" />
+                <span className={`overflow-hidden whitespace-nowrap transition-opacity ${sidebarExpanded ? 'opacity-100' : 'opacity-0'}`}>
+                  {item.label}
+                </span>
+              </button>
+            )
+          })}
+        </div>
       </nav>
 
       {/* Main content */}
@@ -146,6 +189,19 @@ export default function App() {
             onStopRecording={handleStopRecording}
           />
         )}
+        {view === 'meetings' && <MeetingsPage />}
+        {view === 'analytics' && (
+          <PlaceholderPage
+            title="Analytics"
+            description="Meeting analytics will build from saved recordings as your transcript history grows."
+          />
+        )}
+        {view === 'insights' && (
+          <PlaceholderPage
+            title="AI Insights"
+            description="Use the AI side panel in Transcript for live summary, decisions, blockers, and meeting Q&A."
+          />
+        )}
         {view === 'settings' && <SettingsPage />}
       </main>
 
@@ -154,6 +210,17 @@ export default function App() {
         onOpenChange={setSetupOpen}
         onStart={handleStartRecording}
       />
+    </div>
+  )
+}
+
+function PlaceholderPage({ title, description }: { title: string; description: string }) {
+  return (
+    <div className="flex h-full items-center justify-center bg-background p-6">
+      <div className="max-w-md rounded-lg border border-border bg-card p-6 text-center shadow-sm">
+        <h1 className="text-lg font-semibold">{title}</h1>
+        <p className="mt-2 text-sm text-muted-foreground">{description}</p>
+      </div>
     </div>
   )
 }

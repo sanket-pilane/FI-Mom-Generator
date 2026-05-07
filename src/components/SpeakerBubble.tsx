@@ -12,10 +12,12 @@ export function SpeakerBubble({ segment }: Props) {
   const updateSegment = useTranscriptStore(s => s.updateSegment)
 
   return (
-    <div className="group flex gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-sm transition-all hover:border-slate-300 hover:shadow-md">
-      <div className="w-1 rounded-full self-stretch" style={{ background: segment.speakerColor }} />
+    <div className="group flex items-start gap-3">
+      <div className="mt-1 flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-xs font-semibold text-white shadow-sm" style={{ background: segment.speakerColor }}>
+        {segment.speakerName.slice(0, 1).toUpperCase()}
+      </div>
 
-      <div className="min-w-0 flex-1">
+      <div className="min-w-0 flex-1 rounded-lg border border-border bg-card px-4 py-3 shadow-sm transition-all hover:shadow-md">
         <div className="mb-1.5 flex flex-wrap items-center gap-2">
           <span className="text-sm font-semibold tracking-normal" style={{ color: segment.speakerColor }}>
             {segment.speakerName}
@@ -48,7 +50,7 @@ export function SpeakerBubble({ segment }: Props) {
         </div>
 
         <p
-          className={`text-sm leading-6 text-slate-800 ${segment.lowConfidence ? 'decoration-wavy decoration-amber-400 underline underline-offset-2' : ''}`}
+          className={`text-sm leading-6 text-foreground ${segment.lowConfidence ? 'decoration-wavy decoration-amber-400 underline underline-offset-2' : ''}`}
           contentEditable={editing}
           suppressContentEditableWarning
           onDoubleClick={() => setEditing(true)}
@@ -64,7 +66,7 @@ export function SpeakerBubble({ segment }: Props) {
         </p>
       </div>
 
-      <span className="mt-0.5 shrink-0 rounded-md bg-slate-100 px-2 py-1 font-mono text-[11px] text-slate-500">
+      <span className="mt-1 shrink-0 rounded-md bg-muted px-2 py-1 font-mono text-[11px] text-muted-foreground">
         {new Date(segment.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
       </span>
     </div>

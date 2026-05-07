@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Bot, Check, Eye, EyeOff, Mic2, MonitorCog, Palette, Plug, Settings } from 'lucide-react'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -6,11 +7,29 @@ import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
 import { Badge } from '@/components/ui/badge'
 import { Separator } from '@/components/ui/separator'
-import { useSettingsStore } from '../store/settingsStore'
+import { useSettingsStore, type AppTheme } from '../store/settingsStore'
 import { normalizeApiKeyInput } from '../utils/apiKeys'
+
+type SettingsTab = 'general' | 'ai' | 'audio' | 'meeting' | 'integrations' | 'appearance'
+
+const tabs: Array<{ id: SettingsTab; label: string; icon: typeof Settings }> = [
+  { id: 'general', label: 'General', icon: Settings },
+  { id: 'ai', label: 'AI', icon: Bot },
+  { id: 'audio', label: 'Audio', icon: Mic2 },
+  { id: 'meeting', label: 'Meeting', icon: MonitorCog },
+  { id: 'integrations', label: 'Integrations', icon: Plug },
+  { id: 'appearance', label: 'Appearance', icon: Palette },
+]
+
+const themes: Array<{ value: AppTheme; label: string; description: string }> = [
+  { value: 'light', label: 'Light', description: 'Clean daytime workspace' },
+  { value: 'dark', label: 'Dark', description: 'Slate meeting tool palette' },
+  { value: 'purple', label: 'Purple Pro', description: 'Dark with stronger violet accents' },
+]
 
 export default function SettingsPage() {
   const settings = useSettingsStore()
+  const [activeTab, setActiveTab] = useState<SettingsTab>('general')
   const [showDg, setShowDg] = useState(false)
   const [showGemini, setShowGemini] = useState(false)
   const [saved, setSaved] = useState(false)
@@ -27,123 +46,243 @@ export default function SettingsPage() {
   }
 
   return (
-    <div className="p-6 max-w-2xl mx-auto space-y-6 overflow-auto h-full">
-      <h1 className="text-xl font-semibold">Settings</h1>
+    <div className="h-full overflow-auto bg-background">
+      <div className="mx-auto w-full max-w-5xl space-y-5 px-6 py-6">
+        <div>
+          <h1 className="text-xl font-semibold">Settings</h1>
+          <p className="text-sm text-muted-foreground">Grouped controls for recording, AI, meeting defaults, and appearance.</p>
+        </div>
 
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-base">API Keys</CardTitle>
-          <CardDescription>Keys are stored locally and never sent anywhere except the respective APIs.</CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <div className="space-y-1.5">
-            <Label>Deepgram API Key</Label>
-            <div className="flex gap-2">
-              <Input type={showDg ? 'text' : 'password'} value={settings.deepgramApiKey}
-                onChange={e => settings.updateSettings({
-                  deepgramApiKey: normalizeApiKeyInput(e.target.value, ['VITE_DEEPGRAM_API_KEY', 'DEEPGRAM_API_KEY'])
+        <div className="flex flex-wrap gap-1 rounded-lg border border-border bg-card p-1">
+          {tabs.map(tab => {
+            const Icon = tab.icon
+            const active = activeTab === tab.id
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setActiveTab(tab.id)}
+                className={`flex h-9 items-center gap-2 rounded-md px-3 text-sm font-medium transition-colors ${
+                  active ? 'bg-primary text-primary-foreground shadow-sm' : 'text-muted-foreground hover:bg-muted hover:text-foreground'
+                }`}
+              >
+                <Icon className="h-4 w-4" />
+                {tab.label}
+              </button>
+            )
+          })}
+        </div>
+
+        {activeTab === 'general' && (
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-base">General</CardTitle>
+              <CardDescription>App behavior that applies to every meeting.</CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div className="flex items-center justify-between gap-4">
+                <div>
+                  <Label>Auto-start on meeting detection</Label>
+                  <p className="text-xs text-muted-foreground">Open setup dialog when Zoom or Teams is detected.</p>
+                </div>
+                <Switch checked={settings.autoStart} onCheckedChange={v => settings.updateSettings({ autoStart: v })} />
+              </div>
+              <Separator />
+              <div className="space-y-1.5">
+                <Label>Language</Label>
+                <select
+                  value={settings.language}
+                  onChange={e => settings.updateSettings({ language: e.target.value })}
+                  className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                >
+                  <option value="en-IN">English (Indian)</option>
+                  <option value="multi">Hinglish / Auto-detect</option>
+                  <option value="en">English (US/UK)</option>
+                </select>
+              </div>
+            </CardContent>
+          </Card>
+        )}
+
+        {activeTab === 'ai' && (
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-base">AI</CardTitle>
+              <CardDescription>Gemini powers transcript repair, summaries, and meeting chat.</CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <SecretInput
+                label="Gemini API Key"
+                placeholder="AIza..."
+                value={settings.geminiApiKey}
+                visible={showGemini}
+                onToggle={() => setShowGemini(!showGemini)}
+                onChange={value => settings.updateSettings({
+                  geminiApiKey: normalizeApiKeyInput(value, ['VITE_GEMINI_API_KEY', 'GEMINI_API_KEY'])
                 })}
-                placeholder="dg_..." />
-              <Button variant="outline" size="sm" onClick={() => setShowDg(!showDg)}>
-                {showDg ? 'Hide' : 'Show'}
-              </Button>
-            </div>
-          </div>
-          <div className="space-y-1.5">
-            <Label>Gemini API Key</Label>
-            <div className="flex gap-2">
-              <Input type={showGemini ? 'text' : 'password'} value={settings.geminiApiKey}
-                onChange={e => settings.updateSettings({
-                  geminiApiKey: normalizeApiKeyInput(e.target.value, ['VITE_GEMINI_API_KEY', 'GEMINI_API_KEY'])
+              />
+              <Separator />
+              <div className="space-y-1.5">
+                <Label>Domain terms</Label>
+                <Input value={localTerms} onChange={e => setLocalTerms(e.target.value)} placeholder="FSD, BRD, KYC, NSDL, Zoho" />
+                <p className="text-xs text-muted-foreground">Used for Deepgram keyword boosting and Gemini correction context.</p>
+              </div>
+            </CardContent>
+          </Card>
+        )}
+
+        {activeTab === 'audio' && (
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-base">Audio</CardTitle>
+              <CardDescription>Transcription stream and confidence controls.</CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <SecretInput
+                label="Deepgram API Key"
+                placeholder="dg_..."
+                value={settings.deepgramApiKey}
+                visible={showDg}
+                onToggle={() => setShowDg(!showDg)}
+                onChange={value => settings.updateSettings({
+                  deepgramApiKey: normalizeApiKeyInput(value, ['VITE_DEEPGRAM_API_KEY', 'DEEPGRAM_API_KEY'])
                 })}
-                placeholder="AIza..." />
-              <Button variant="outline" size="sm" onClick={() => setShowGemini(!showGemini)}>
-                {showGemini ? 'Hide' : 'Show'}
-              </Button>
-            </div>
-          </div>
-        </CardContent>
-      </Card>
+              />
+              <Separator />
+              <div className="space-y-1.5">
+                <Label>Confidence threshold: {settings.confidenceThreshold}</Label>
+                <input
+                  type="range"
+                  min="0.5"
+                  max="1"
+                  step="0.05"
+                  value={settings.confidenceThreshold}
+                  onChange={e => settings.updateSettings({ confidenceThreshold: parseFloat(e.target.value) })}
+                  className="w-full"
+                />
+                <p className="text-xs text-muted-foreground">Words below this score are flagged in the transcript.</p>
+              </div>
+            </CardContent>
+          </Card>
+        )}
 
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-base">Default Attendees</CardTitle>
-          <CardDescription>Pre-filled in every meeting setup for recurring participants.</CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-3">
-          <div className="flex gap-2">
-            <Input placeholder="Name" value={newName} onChange={e => setNewName(e.target.value)} />
-            <Input placeholder="Role" value={newRole} onChange={e => setNewRole(e.target.value)} className="w-32" />
-            <Button variant="outline" onClick={() => {
-              if (newName.trim()) {
-                settings.updateSettings({
-                  defaultAttendees: [...settings.defaultAttendees, { name: newName.trim(), role: newRole.trim() }]
-                })
-                setNewName(''); setNewRole('')
-              }
-            }}>Add</Button>
-          </div>
-          <div className="flex flex-wrap gap-1.5">
-            {settings.defaultAttendees.map((a, i) => (
-              <Badge key={i} variant="secondary" className="cursor-pointer"
-                onClick={() => settings.updateSettings({
-                  defaultAttendees: settings.defaultAttendees.filter((_, j) => j !== i)
-                })}>
-                {a.name} {a.role && `· ${a.role}`} ×
-              </Badge>
-            ))}
-          </div>
-        </CardContent>
-      </Card>
+        {activeTab === 'meeting' && (
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-base">Meeting</CardTitle>
+              <CardDescription>Default attendees are pre-filled in setup for recurring meetings.</CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              <div className="flex gap-2">
+                <Input placeholder="Name" value={newName} onChange={e => setNewName(e.target.value)} />
+                <Input placeholder="Role" value={newRole} onChange={e => setNewRole(e.target.value)} className="w-36" />
+                <Button variant="outline" onClick={() => {
+                  if (newName.trim()) {
+                    settings.updateSettings({
+                      defaultAttendees: [...settings.defaultAttendees, { name: newName.trim(), role: newRole.trim() }]
+                    })
+                    setNewName('')
+                    setNewRole('')
+                  }
+                }}>Add</Button>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {settings.defaultAttendees.map((attendee, index) => (
+                  <Badge
+                    key={`${attendee.name}-${index}`}
+                    variant="secondary"
+                    className="cursor-pointer rounded-md"
+                    onClick={() => settings.updateSettings({
+                      defaultAttendees: settings.defaultAttendees.filter((_, attendeeIndex) => attendeeIndex !== index)
+                    })}
+                  >
+                    {attendee.name} {attendee.role && `- ${attendee.role}`} x
+                  </Badge>
+                ))}
+              </div>
+            </CardContent>
+          </Card>
+        )}
 
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-base">Domain Terms</CardTitle>
-          <CardDescription>Comma-separated. These are boosted in Deepgram and used as Gemini repair context.</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <Input value={localTerms} onChange={e => setLocalTerms(e.target.value)}
-            placeholder="FSD, BRD, KYC, NSDL, Zoho" />
-        </CardContent>
-      </Card>
+        {activeTab === 'integrations' && (
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-base">Integrations</CardTitle>
+              <CardDescription>Connectors for meeting platforms and exports can live here as Phase 2 grows.</CardDescription>
+            </CardHeader>
+            <CardContent className="grid gap-3 sm:grid-cols-2">
+              {['Zoom', 'Google Meet', 'Microsoft Teams', 'Export targets'].map(name => (
+                <div key={name} className="rounded-lg border border-border bg-background p-3">
+                  <div className="text-sm font-medium">{name}</div>
+                  <p className="mt-1 text-xs text-muted-foreground">Ready for future integration settings.</p>
+                </div>
+              ))}
+            </CardContent>
+          </Card>
+        )}
 
-      <Card>
-        <CardHeader><CardTitle className="text-base">Preferences</CardTitle></CardHeader>
-        <CardContent className="space-y-4">
-          <div className="flex items-center justify-between">
-            <div>
-              <Label>Auto-start on meeting detection</Label>
-              <p className="text-xs text-muted-foreground">Open setup dialog when Zoom/Teams is detected</p>
-            </div>
-            <Switch checked={settings.autoStart}
-              onCheckedChange={v => settings.updateSettings({ autoStart: v })} />
-          </div>
-          <Separator />
-          <div className="space-y-1.5">
-            <Label>Confidence threshold: {settings.confidenceThreshold}</Label>
-            <input type="range" min="0.5" max="1" step="0.05"
-              value={settings.confidenceThreshold}
-              onChange={e => settings.updateSettings({ confidenceThreshold: parseFloat(e.target.value) })}
-              className="w-full" />
-            <p className="text-xs text-muted-foreground">Words below this score are flagged with ⚠</p>
-          </div>
-          <Separator />
-          <div className="space-y-1.5">
-            <Label>Language</Label>
-            <select value={settings.language}
-              onChange={e => settings.updateSettings({ language: e.target.value })}
-              className="w-full border rounded-md px-3 py-2 text-sm bg-background">
-              <option value="en-IN">English (Indian)</option>
-              <option value="multi">Hinglish / Auto-detect</option>
-              <option value="en">English (US/UK)</option>
-            </select>
-          </div>
-        </CardContent>
-      </Card>
+        {activeTab === 'appearance' && (
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-base">Appearance</CardTitle>
+              <CardDescription>Choose the workspace theme.</CardDescription>
+            </CardHeader>
+            <CardContent className="grid gap-3 sm:grid-cols-3">
+              {themes.map(theme => {
+                const active = settings.theme === theme.value
+                return (
+                  <button
+                    key={theme.value}
+                    type="button"
+                    onClick={() => settings.updateSettings({ theme: theme.value })}
+                    className={`rounded-lg border p-4 text-left transition ${
+                      active ? 'border-primary bg-primary/10 ring-2 ring-primary/30' : 'border-border bg-background hover:bg-muted'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="font-medium">{theme.label}</div>
+                      {active && <Check className="h-4 w-4 text-primary" />}
+                    </div>
+                    <p className="mt-1 text-xs text-muted-foreground">{theme.description}</p>
+                  </button>
+                )
+              })}
+            </CardContent>
+          </Card>
+        )}
 
-      <Button onClick={handleSave} className="w-full">
-        {saved ? 'Saved ✓' : 'Save Settings'}
-      </Button>
+        <Button onClick={handleSave} className="w-full sm:w-auto">
+          {saved ? 'Saved' : 'Save Settings'}
+        </Button>
+      </div>
+    </div>
+  )
+}
+
+function SecretInput({
+  label,
+  placeholder,
+  value,
+  visible,
+  onToggle,
+  onChange,
+}: {
+  label: string
+  placeholder: string
+  value: string
+  visible: boolean
+  onToggle: () => void
+  onChange: (value: string) => void
+}) {
+  return (
+    <div className="space-y-1.5">
+      <Label>{label}</Label>
+      <div className="flex gap-2">
+        <Input type={visible ? 'text' : 'password'} value={value} onChange={e => onChange(e.target.value)} placeholder={placeholder} />
+        <Button variant="outline" size="icon" onClick={onToggle} title={visible ? 'Hide key' : 'Show key'}>
+          {visible ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+        </Button>
+      </div>
     </div>
   )
 }
