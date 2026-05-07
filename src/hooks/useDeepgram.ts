@@ -1,0 +1,208 @@
+import { useCallback, useRef, useState } from 'react'
+import { isValidWebSocketSubprotocol, normalizeApiKeyInput } from '../utils/apiKeys'
+
+export interface DeepgramOptions {
+  apiKey: string
+  keyterms?: string[]
+  language?: string
+  confidenceThreshold?: number
+}
+
+export interface TranscriptEvent {
+  type: 'FINAL' | 'INTERIM'
+  text: string
+  speakerId: number
+  confidence: number
+  avgWordConfidence: number
+  lowConfidence: boolean
+  start: number
+  duration: number
+  words: Array<{ word: string; confidence: number; start: number; end: number; speaker: number }>
+}
+
+export function useDeepgram() {
+  const wsRef = useRef<WebSocket | null>(null)
+  const keepAliveRef = useRef<ReturnType<typeof setInterval> | null>(null)
+  const reconnectTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const manualDisconnectRef = useRef(false)
+  const connectRef = useRef<((options: DeepgramOptions) => Promise<void>) | null>(null)
+  const [isConnected, setIsConnected] = useState(false)
+  const callbackRef = useRef<((event: TranscriptEvent) => void) | null>(null)
+  const optionsRef = useRef<DeepgramOptions | null>(null)
+
+  const connect = useCallback(async (options: DeepgramOptions) => {
+    manualDisconnectRef.current = false
+
+    if (reconnectTimeoutRef.current) {
+      clearTimeout(reconnectTimeoutRef.current)
+      reconnectTimeoutRef.current = null
+    }
+
+    if (keepAliveRef.current) {
+      clearInterval(keepAliveRef.current)
+      keepAliveRef.current = null
+    }
+
+    if (wsRef.current) {
+      wsRef.current.onclose = null
+      wsRef.current.close()
+      wsRef.current = null
+    }
+
+    const apiKey = normalizeApiKeyInput(options.apiKey, ['VITE_DEEPGRAM_API_KEY', 'DEEPGRAM_API_KEY'])
+    optionsRef.current = { ...options, apiKey }
+
+    if (!apiKey) {
+      throw new Error('Deepgram API key is missing. Go to Settings and enter your key.')
+    }
+
+    if (!isValidWebSocketSubprotocol(apiKey)) {
+      throw new Error('Deepgram API key is invalid. Paste only the key value, not the full VITE_DEEPGRAM_API_KEY=... line.')
+    }
+
+    // Build query params — include token in URL for browser WS compatibility
+    const params = new URLSearchParams({
+      model: 'nova-3',
+      language: options.language || 'en-IN',
+      encoding: 'linear16',
+      sample_rate: '48000',
+      channels: '1',
+      smart_format: 'true',
+      punctuate: 'true',
+      diarize: 'true',
+      numerals: 'true',
+      interim_results: 'true',
+      endpointing: '300',
+      utterance_end_ms: '1000',
+      vad_events: 'true',
+    })
+
+    // Keyterms: Deepgram accepts repeated keyterm= params
+    if (options.keyterms?.length) {
+      const uniqueKeyterms = new Set(options.keyterms.map(k => k.trim()).filter(Boolean))
+      uniqueKeyterms.forEach(k => params.append('keyterm', k))
+    }
+
+    const url = `wss://api.deepgram.com/v1/listen?${params.toString()}`
+
+    // Use token as subprotocol ONLY if non-empty; otherwise use header approach via fetch-based SDK
+    // Browser WS spec: subprotocol cannot be empty string
+    const ws = new WebSocket(url, ['token', apiKey])
+    wsRef.current = ws
+
+    ws.onopen = () => {
+      setIsConnected(true)
+      keepAliveRef.current = setInterval(() => {
+        if (ws.readyState === WebSocket.OPEN) {
+          ws.send(JSON.stringify({ type: 'KeepAlive' }))
+        }
+      }, 4_000)
+    }
+
+    ws.onclose = (event) => {
+      setIsConnected(false)
+      if (keepAliveRef.current) {
+        clearInterval(keepAliveRef.current)
+        keepAliveRef.current = null
+      }
+
+      if (wsRef.current === ws) {
+        wsRef.current = null
+      }
+
+      if (!manualDisconnectRef.current && optionsRef.current) {
+        console.warn(`Deepgram WS closed unexpectedly (${event.code}: ${event.reason || 'no reason'}). Reconnecting...`)
+        reconnectTimeoutRef.current = setTimeout(() => {
+          if (optionsRef.current && !manualDisconnectRef.current) {
+            connectRef.current?.(optionsRef.current)
+          }
+        }, 1_500)
+      }
+    }
+    ws.onerror = (e) => console.error('Deepgram WS error:', e)
+
+    ws.onmessage = (event) => {
+      try {
+        const data = JSON.parse(event.data)
+        const alt = data?.channel?.alternatives?.[0]
+        if (!alt || !alt.transcript) return
+
+        const words = alt.words || []
+        const avgWordConfidence = words.length
+          ? words.reduce((sum: number, w: any) => sum + (w.confidence || 0), 0) / words.length
+          : alt.confidence || 0
+
+        const speakerId = words[0]?.speaker ?? 0
+        const threshold = options.confidenceThreshold ?? 0.75
+
+        const transcriptEvent: TranscriptEvent = {
+          type: data.is_final ? 'FINAL' : 'INTERIM',
+          text: alt.transcript,
+          speakerId,
+          confidence: alt.confidence ?? 0,
+          avgWordConfidence,
+          lowConfidence: avgWordConfidence < threshold,
+          start: data.start || 0,
+          duration: data.duration || 0,
+          words: words.map((w: any) => ({
+            word: w.punctuated_word || w.word,
+            confidence: w.confidence,
+            start: w.start,
+            end: w.end,
+            speaker: w.speaker ?? 0,
+          }))
+        }
+
+        callbackRef.current?.(transcriptEvent)
+      } catch (err) {
+        console.error('Deepgram message parse error:', err)
+      }
+    }
+
+    // Wait for connection open
+    await new Promise<void>((resolve, reject) => {
+      const timeout = setTimeout(() => reject(new Error('Deepgram connection timeout')), 10000)
+      ws.addEventListener('open', () => { clearTimeout(timeout); resolve() }, { once: true })
+      ws.addEventListener('error', () => { clearTimeout(timeout); reject(new Error('Deepgram connection failed')) }, { once: true })
+      ws.addEventListener('close', () => { clearTimeout(timeout); reject(new Error('Deepgram connection closed before it opened')) }, { once: true })
+    })
+  }, [])
+
+  connectRef.current = connect
+
+  const sendChunk = useCallback((buffer: ArrayBuffer) => {
+    if (wsRef.current?.readyState === WebSocket.OPEN) {
+      wsRef.current.send(buffer)
+    }
+  }, [])
+
+  const disconnect = useCallback(() => {
+    manualDisconnectRef.current = true
+
+    if (reconnectTimeoutRef.current) {
+      clearTimeout(reconnectTimeoutRef.current)
+      reconnectTimeoutRef.current = null
+    }
+
+    if (keepAliveRef.current) {
+      clearInterval(keepAliveRef.current)
+      keepAliveRef.current = null
+    }
+
+    if (wsRef.current) {
+      // Send CloseStream message per Deepgram docs
+      if (wsRef.current.readyState === WebSocket.OPEN) {
+        wsRef.current.send(JSON.stringify({ type: 'CloseStream' }))
+      }
+      wsRef.current.close()
+      wsRef.current = null
+    }
+    setIsConnected(false)
+  }, [])
+
+  const onTranscript = useCallback((cb: (event: TranscriptEvent) => void) => {
+    callbackRef.current = cb
+  }, [])
+
+  return { connect, disconnect, sendChunk, onTranscript, isConnected }
+}

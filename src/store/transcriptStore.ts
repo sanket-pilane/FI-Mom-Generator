@@ -1,0 +1,72 @@
+import { create } from 'zustand'
+import { persist } from 'zustand/middleware'
+
+export interface TranscriptSegment {
+  id: string
+  speakerId: number
+  speakerName: string
+  speakerColor: string
+  text: string
+  originalText: string   // preserved before AI repair
+  confidence: number
+  lowConfidence: boolean
+  timestamp: number
+  start: number
+  duration: number
+  isRepaired: boolean
+  isManuallyEdited: boolean
+  words: Array<{ word: string; confidence: number; start: number; end: number }>
+}
+
+interface TranscriptState {
+  segments: TranscriptSegment[]
+  interimText: string
+  isRecording: boolean
+  meetingStartTime: number | null
+  addSegment: (data: Omit<TranscriptSegment, 'id' | 'originalText' | 'isRepaired' | 'isManuallyEdited'>) => void
+  updateSegment: (id: string, patch: Partial<TranscriptSegment>) => void
+  setInterim: (text: string) => void
+  setRecording: (val: boolean) => void
+  clearAll: () => void
+  getLastNSeconds: (n: number) => TranscriptSegment[]
+}
+
+export const useTranscriptStore = create<TranscriptState>()(
+  persist(
+    (set, get) => ({
+      segments: [],
+      interimText: '',
+      isRecording: false,
+      meetingStartTime: null,
+
+      addSegment: (data) => set(state => ({
+        segments: [...state.segments, {
+          ...data,
+          id: crypto.randomUUID(),
+          originalText: data.text,
+          isRepaired: false,
+          isManuallyEdited: false,
+        }]
+      })),
+
+      updateSegment: (id, patch) => set(state => ({
+        segments: state.segments.map(s => s.id === id ? { ...s, ...patch } : s)
+      })),
+
+      setInterim: (text) => set({ interimText: text }),
+
+      setRecording: (val) => set({
+        isRecording: val,
+        meetingStartTime: val ? Date.now() : null
+      }),
+
+      clearAll: () => set({ segments: [], interimText: '' }),
+
+      getLastNSeconds: (n) => {
+        const cutoff = Date.now() - n * 1000
+        return get().segments.filter(s => s.timestamp >= cutoff)
+      }
+    }),
+    { name: 'mom-ai-transcript', partialize: (s) => ({ segments: s.segments }) }
+  )
+)

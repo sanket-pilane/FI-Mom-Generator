@@ -1,0 +1,78 @@
+import { useState, useEffect } from 'react'
+import { FileText, Mic2, Square, Timer } from 'lucide-react'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { useTranscriptStore } from '../store/transcriptStore'
+import { saveCurrentTranscript } from '../utils/saveTranscript'
+
+interface Props {
+  onStop: () => void
+}
+
+export function StatusBar({ onStop }: Props) {
+  const { isRecording, meetingStartTime } = useTranscriptStore()
+  const hasTranscriptContent = useTranscriptStore(s => s.segments.length > 0 || s.interimText.trim().length > 0)
+  const [elapsed, setElapsed] = useState('00:00')
+
+  const handleSave = async () => {
+    try {
+      await saveCurrentTranscript()
+    } catch (err) {
+      if (err !== 'Save cancelled') {
+        console.error('Save failed:', err)
+        alert('Failed to save transcript. Check the console for details.')
+      }
+    }
+  }
+
+  useEffect(() => {
+    if (!isRecording || !meetingStartTime) return
+    const timer = setInterval(() => {
+      const secs = Math.floor((Date.now() - meetingStartTime) / 1000)
+      const m = String(Math.floor(secs / 60)).padStart(2, '0')
+      const s = String(secs % 60).padStart(2, '0')
+      setElapsed(`${m}:${s}`)
+    }, 1000)
+    return () => clearInterval(timer)
+  }, [isRecording, meetingStartTime])
+
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-white/95 px-5 py-3 shadow-sm">
+      <div className="flex min-w-0 items-center gap-3">
+        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-blue-600 text-white shadow-sm">
+          <Mic2 className="h-4 w-4" />
+        </div>
+        <div className="min-w-0">
+          <div className="text-base font-semibold leading-tight text-slate-950">MOM AI</div>
+          <div className="text-xs text-slate-500">Live meeting transcript</div>
+        </div>
+        {isRecording && (
+          <Badge className="flex shrink-0 items-center gap-1.5 border-red-200 bg-red-50 text-red-700 hover:bg-red-50">
+            <span className="h-2 w-2 rounded-full bg-red-500 animate-pulse" />
+            Recording
+          </Badge>
+        )}
+      </div>
+      <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
+        {isRecording && (
+          <span className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 text-sm font-medium text-slate-700">
+            <Timer className="h-3.5 w-3.5 text-slate-500" />
+            <span className="font-mono">{elapsed}</span>
+          </span>
+        )}
+        {hasTranscriptContent && (
+          <Button variant="outline" size="sm" onClick={handleSave}>
+            <FileText className="w-4 h-4 mr-1.5" />
+            Save Transcript
+          </Button>
+        )}
+        {isRecording && (
+          <Button variant="destructive" size="sm" onClick={onStop}>
+            <Square className="h-3.5 w-3.5 mr-1.5" />
+            Stop Recording
+          </Button>
+        )}
+      </div>
+    </div>
+  )
+}

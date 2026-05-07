@@ -1,0 +1,84 @@
+import { useState } from 'react'
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { Button } from '@/components/ui/button'
+import { Badge } from '@/components/ui/badge'
+import { useSettingsStore } from '../store/settingsStore'
+
+interface Props {
+  open: boolean
+  onOpenChange: (v: boolean) => void
+  onStart: (data: any) => void
+}
+
+export function SetupModal({ open, onOpenChange, onStart }: Props) {
+  const settings = useSettingsStore()
+  const [attendees, setAttendees] = useState(settings.defaultAttendees)
+  const [topic, setTopic] = useState('')
+  const [extraTerms, setExtraTerms] = useState(settings.domainTerms.join(', '))
+  const [newName, setNewName] = useState('')
+  const [newRole, setNewRole] = useState('')
+
+  const addAttendee = () => {
+    if (newName.trim()) {
+      setAttendees([...attendees, { name: newName.trim(), role: newRole.trim() }])
+      setNewName('')
+      setNewRole('')
+    }
+  }
+
+  const handleStart = () => {
+    const domainTerms = extraTerms.split(',').map(t => t.trim()).filter(Boolean)
+    const keyterms = [
+      ...attendees.map(a => a.name),
+      ...domainTerms,
+      ...(topic ? [topic] : [])
+    ]
+    onStart({ attendees, keyterms, domainTerms, domainContext: topic || 'General Business' })
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="max-w-md">
+        <DialogHeader>
+          <DialogTitle>Quick setup for best accuracy</DialogTitle>
+        </DialogHeader>
+
+        <div className="space-y-4 py-2">
+          <div>
+            <Label className="text-sm mb-2 block">Attendees today</Label>
+            <div className="flex gap-2 mb-2">
+              <Input placeholder="Name" value={newName} onChange={e => setNewName(e.target.value)} className="flex-1" />
+              <Input placeholder="Role" value={newRole} onChange={e => setNewRole(e.target.value)} className="w-28" />
+              <Button variant="outline" size="sm" onClick={addAttendee}>Add</Button>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {attendees.map((a, i) => (
+                <Badge key={i} variant="secondary" className="cursor-pointer"
+                  onClick={() => setAttendees(attendees.filter((_, j) => j !== i))}>
+                  {a.name} {a.role && `· ${a.role}`} ×
+                </Badge>
+              ))}
+            </div>
+          </div>
+
+          <div>
+            <Label className="text-sm mb-1 block">Topic / project name</Label>
+            <Input placeholder="e.g. Q4 FSD Review" value={topic} onChange={e => setTopic(e.target.value)} />
+          </div>
+
+          <div>
+            <Label className="text-sm mb-1 block">Domain terms (comma-separated)</Label>
+            <Input placeholder="FSD, BRD, KYC, NSDL" value={extraTerms} onChange={e => setExtraTerms(e.target.value)} />
+          </div>
+        </div>
+
+        <DialogFooter className="gap-2">
+          <Button variant="ghost" onClick={() => onOpenChange(false)}>Skip & use defaults</Button>
+          <Button onClick={handleStart}>Start Recording</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
+}

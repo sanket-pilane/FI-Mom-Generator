@@ -1,0 +1,72 @@
+import { useState } from 'react'
+import { AlertTriangle, CheckCircle2, Pencil } from 'lucide-react'
+import { Badge } from '@/components/ui/badge'
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
+import type { TranscriptSegment } from '../store/transcriptStore'
+import { useTranscriptStore } from '../store/transcriptStore'
+
+interface Props { segment: TranscriptSegment }
+
+export function SpeakerBubble({ segment }: Props) {
+  const [editing, setEditing] = useState(false)
+  const updateSegment = useTranscriptStore(s => s.updateSegment)
+
+  return (
+    <div className="group flex gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-sm transition-all hover:border-slate-300 hover:shadow-md">
+      <div className="w-1 rounded-full self-stretch" style={{ background: segment.speakerColor }} />
+
+      <div className="min-w-0 flex-1">
+        <div className="mb-1.5 flex flex-wrap items-center gap-2">
+          <span className="text-sm font-semibold tracking-normal" style={{ color: segment.speakerColor }}>
+            {segment.speakerName}
+          </span>
+          {segment.lowConfidence && (
+            <TooltipProvider>
+              <Tooltip>
+                <TooltipTrigger>
+                  <Badge variant="outline" className="gap-1 border-amber-200 bg-amber-50 px-1.5 text-xs text-amber-700">
+                    <AlertTriangle className="h-3 w-3" />
+                    Low confidence
+                  </Badge>
+                </TooltipTrigger>
+                <TooltipContent>Confidence: {Math.round(segment.confidence * 100)}%</TooltipContent>
+              </Tooltip>
+            </TooltipProvider>
+          )}
+          {segment.isRepaired && (
+            <Badge variant="outline" className="gap-1 border-emerald-200 bg-emerald-50 px-1.5 text-xs text-emerald-700">
+              <CheckCircle2 className="h-3 w-3" />
+              AI corrected
+            </Badge>
+          )}
+          {segment.isManuallyEdited && (
+            <Badge variant="outline" className="gap-1 border-blue-200 bg-blue-50 px-1.5 text-xs text-blue-700">
+              <Pencil className="h-3 w-3" />
+              Edited
+            </Badge>
+          )}
+        </div>
+
+        <p
+          className={`text-sm leading-6 text-slate-800 ${segment.lowConfidence ? 'decoration-wavy decoration-amber-400 underline underline-offset-2' : ''}`}
+          contentEditable={editing}
+          suppressContentEditableWarning
+          onDoubleClick={() => setEditing(true)}
+          onBlur={(e) => {
+            setEditing(false)
+            const newText = e.currentTarget.textContent || ''
+            if (newText !== segment.text) {
+              updateSegment(segment.id, { text: newText, isManuallyEdited: true })
+            }
+          }}
+        >
+          {segment.text}
+        </p>
+      </div>
+
+      <span className="mt-0.5 shrink-0 rounded-md bg-slate-100 px-2 py-1 font-mono text-[11px] text-slate-500">
+        {new Date(segment.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+      </span>
+    </div>
+  )
+}
