@@ -7,6 +7,8 @@ export interface MeetingSummary {
   nextSteps: string[]
 }
 
+type SummarySegment = Pick<TranscriptSegment, 'speakerName' | 'text' | 'timestamp'>
+
 const emptySummary: MeetingSummary = {
   keyDiscussion: [],
   decisions: [],
@@ -16,7 +18,7 @@ const emptySummary: MeetingSummary = {
 
 export function formatSegmentsForAi(segments: TranscriptSegment[]) {
   return segments
-    .map(segment => `${segment.speakerName}: ${segment.text}`)
+    .map(segment => `${normalizeSpeakerName(segment.speakerName)}: ${segment.text}`)
     .join('\n')
 }
 
@@ -117,12 +119,14 @@ function normalizeList(value: unknown) {
   return value.map(item => String(item).trim()).filter(Boolean).slice(0, 6)
 }
 
-function buildLocalSummary(segments: TranscriptSegment[]): MeetingSummary {
-  const lines = segments.map(segment => `${segment.speakerName}: ${segment.text}`)
+export function buildLocalSummary(segments: SummarySegment[]): MeetingSummary {
+  const cleanSegments = mergeSpeakerTurns(segments)
+  const lines = cleanSegments.map(segment => `${segment.speakerName}: ${segment.text}`)
   const decisions = pickLines(lines, ['decide', 'decided', 'decision', 'approved', 'final', 'agreed'])
   const blockers = pickLines(lines, ['blocker', 'blocked', 'issue', 'risk', 'problem', 'stuck', 'delay'])
-  const nextSteps = pickLines(lines, ['next', 'action', 'todo', 'follow up', 'deadline', 'assign', 'need to'])
-  const keyDiscussion = lines.slice(0, 4)
+  const nextSteps = pickLines(lines, ['next', 'action', 'todo', 'follow up', 'deadline', 'assign', 'need to', 'tomorrow', 'today'])
+  const agenda = pickLines(lines, ['agenda', 'discuss', 'plan', 'review', 'integrate', 'deploy', 'meeting'])
+  const keyDiscussion = agenda.length ? agenda : lines.slice(0, 5)
 
   return {
     keyDiscussion: keyDiscussion.length ? keyDiscussion : ['Transcript captured, but there is not enough detail for a rich summary yet.'],
@@ -139,21 +143,127 @@ function pickLines(lines: string[], keywords: string[]) {
 }
 
 function answerLocally(segments: TranscriptSegment[], question: string) {
-  const words = question
+  const cleanSegments = mergeSpeakerTurns(segments)
+  const lowerQuestion = question.toLowerCase()
+  const summary = buildLocalSummary(cleanSegments)
+  const mentionedMatch = lowerQuestion.match(/(?:who mentioned|mentioned|about)\s+([a-z0-9 ._-]+)/i)
+  const speakerSummaryMatch = lowerQuestion.match(/summari[sz]e\s+(.+?)(?:'s| points| point|$)/i)
+  const explicitSpeakerMatch = lowerQuestion.match(/speaker\s*(\d+)/i)
+
+  if (lowerQuestion.includes('agenda')) {
+    return formatAnswerList('Agenda / discussion found in the transcript:', summary.keyDiscussion)
+  }
+
+  if (lowerQuestion.includes('decision')) {
+    return formatAnswerList('Decisions:', summary.decisions)
+  }
+
+  if (lowerQuestion.includes('deadline') || lowerQuestion.includes('date')) {
+    const deadlines = findDeadlineLines(cleanSegments)
+    return formatAnswerList('Deadlines discussed:', deadlines.length ? deadlines : ['No explicit deadlines were mentioned.'])
+  }
+
+  if (lowerQuestion.includes('blocker') || lowerQuestion.includes('blocked') || lowerQuestion.includes('risk')) {
+    return formatAnswerList('Blockers:', summary.blockers)
+  }
+
+  if (lowerQuestion.includes('next step') || lowerQuestion.includes('action')) {
+    return formatAnswerList('Next steps:', summary.nextSteps)
+  }
+
+  if (lowerQuestion.includes('who speak first') || lowerQuestion.includes('who spoke first') || lowerQuestion.includes('first speaker')) {
+    const first = cleanSegments[0]
+    return first ? `${first.speakerName} spoke first: "${first.text}"` : 'No speaker has been captured yet.'
+  }
+
+  if (speakerSummaryMatch || explicitSpeakerMatch) {
+    const target = explicitSpeakerMatch?.[0] ?? speakerSummaryMatch?.[1] ?? ''
+    const speakerTurns = findSpeakerTurns(cleanSegments, target)
+    if (speakerTurns.length === 0) return `I could not find ${target.trim()} in the current transcript.`
+    return formatAnswerList(`${speakerTurns[0].speakerName}'s points:`, speakerTurns.map(turn => turn.text).slice(0, 5))
+  }
+
+  if (mentionedMatch) {
+    const term = mentionedMatch[1].trim().replace(/\?$/, '')
+    const matches = cleanSegments.filter(segment => segment.text.toLowerCase().includes(term.toLowerCase()))
+    if (matches.length === 0) return `${term} was not mentioned in the current transcript.`
+    const speakers = Array.from(new Set(matches.map(segment => segment.speakerName)))
+    return `${speakers.join(', ')} mentioned ${term}.\n${matches.slice(0, 3).map(segment => `${segment.speakerName}: ${segment.text}`).join('\n')}`
+  }
+
+  if (lowerQuestion.includes('summary') || lowerQuestion.includes('summarize')) {
+    return [
+      formatAnswerList('Key discussion:', summary.keyDiscussion),
+      formatAnswerList('Decisions:', summary.decisions),
+      formatAnswerList('Blockers:', summary.blockers),
+      formatAnswerList('Next steps:', summary.nextSteps),
+    ].join('\n\n')
+  }
+
+  const words = lowerQuestion
     .toLowerCase()
     .replace(/[^a-z0-9\s]/g, ' ')
     .split(/\s+/)
     .filter(word => word.length > 3 && !['what', 'were', 'made', 'summarize', 'mentioned', 'discussed'].includes(word))
 
-  if (words.length === 0 && question.toLowerCase().includes('decision')) {
-    return buildLocalSummary(segments).decisions.join('\n')
-  }
-
-  const matches = segments.filter(segment => {
+  const matches = cleanSegments.filter(segment => {
     const text = `${segment.speakerName} ${segment.text}`.toLowerCase()
     return words.some(word => text.includes(word))
   })
 
   if (matches.length === 0) return 'I could not find that in the current transcript.'
   return matches.slice(0, 4).map(segment => `${segment.speakerName}: ${segment.text}`).join('\n')
+}
+
+function mergeSpeakerTurns(segments: SummarySegment[]) {
+  const merged: Array<{ speakerName: string; text: string; timestamp: number }> = []
+
+  segments.forEach(segment => {
+    const speakerName = normalizeSpeakerName(segment.speakerName)
+    const text = removeRepeatedSpeakerLabels(segment.text, speakerName)
+    const last = merged[merged.length - 1]
+
+    if (last?.speakerName === speakerName) {
+      last.text = `${last.text} ${text}`.replace(/\s+/g, ' ').trim()
+    } else {
+      merged.push({ speakerName, text, timestamp: segment.timestamp })
+    }
+  })
+
+  return merged
+}
+
+function normalizeSpeakerName(name: string) {
+  return name.trim() || 'Unknown speaker'
+}
+
+function removeRepeatedSpeakerLabels(text: string, speakerName: string) {
+  return text
+    .replace(new RegExp(`\\b${escapeRegExp(speakerName)}\\s*:\\s*`, 'gi'), '')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+function escapeRegExp(value: string) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
+function formatAnswerList(title: string, items: string[]) {
+  return `${title}\n${items.map(item => `- ${item}`).join('\n')}`
+}
+
+function findSpeakerTurns(segments: Array<{ speakerName: string; text: string }>, target: string) {
+  const cleanTarget = target.toLowerCase().replace(/summari[sz]e|points?|speaker/g, '').trim()
+  return segments.filter(segment => {
+    const name = segment.speakerName.toLowerCase()
+    return name.includes(cleanTarget) || cleanTarget.includes(name) || name === `speaker ${cleanTarget}`
+  })
+}
+
+function findDeadlineLines(segments: Array<{ speakerName: string; text: string }>) {
+  const deadlinePattern = /\b(today|tomorrow|monday|tuesday|wednesday|thursday|friday|saturday|sunday|deadline|due|by\s+\w+|\d{1,2}[/-]\d{1,2}(?:[/-]\d{2,4})?)\b/i
+  return segments
+    .filter(segment => deadlinePattern.test(segment.text))
+    .map(segment => `${segment.speakerName}: ${segment.text}`)
+    .slice(0, 5)
 }

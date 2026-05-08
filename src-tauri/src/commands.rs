@@ -1,5 +1,6 @@
 use crate::audio::capture::{start_capture, stop_capture, AudioCapture};
 use std::sync::{Arc, Mutex};
+use tauri::Manager;
 
 pub struct AppState {
     pub capture: Arc<Mutex<AudioCapture>>,
@@ -52,4 +53,41 @@ pub async fn save_transcript(content: String, app: tauri::AppHandle) -> Result<S
         }
         None => Err("Save cancelled".to_string()),
     }
+}
+
+#[tauri::command]
+pub async fn save_meeting_file(
+    file_name: String,
+    content: String,
+    app: tauri::AppHandle,
+) -> Result<String, String> {
+    let app_dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
+    let meetings_dir = app_dir.join("meetings");
+    std::fs::create_dir_all(&meetings_dir).map_err(|e| e.to_string())?;
+
+    let safe_name = sanitize_file_name(&file_name);
+    let mut path = meetings_dir.join(if safe_name.is_empty() {
+        "meeting.txt".to_string()
+    } else {
+        safe_name
+    });
+
+    if path.extension().is_none() {
+        path.set_extension("txt");
+    }
+
+    std::fs::write(&path, content).map_err(|e| e.to_string())?;
+    Ok(path.to_string_lossy().to_string())
+}
+
+fn sanitize_file_name(file_name: &str) -> String {
+    file_name
+        .chars()
+        .map(|ch| match ch {
+            'a'..='z' | 'A'..='Z' | '0'..='9' | '-' | '_' | '.' => ch,
+            _ => '_',
+        })
+        .collect::<String>()
+        .trim_matches('_')
+        .to_string()
 }

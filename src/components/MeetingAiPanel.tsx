@@ -36,7 +36,12 @@ export function MeetingAiPanel({ summaryRequestId }: Props) {
   const handleGenerateSummary = async () => {
     setLoadingSummary(true)
     try {
-      setSummary(await generateMeetingSummary(segments, geminiApiKey))
+      const nextSummary = await generateMeetingSummary(segments, geminiApiKey)
+      setSummary(nextSummary)
+      setMessages(current => [
+        ...current,
+        { role: 'assistant', text: formatSummaryForChat(nextSummary) }
+      ])
     } finally {
       setLoadingSummary(false)
     }
@@ -78,15 +83,6 @@ export function MeetingAiPanel({ summaryRequestId }: Props) {
 
       <ScrollArea className="min-h-0 flex-1">
         <div className="space-y-4 p-4">
-          <Button
-            className="w-full bg-gradient-to-r from-blue-600 to-violet-600 text-white hover:opacity-95"
-            onClick={handleGenerateSummary}
-            disabled={loadingSummary || segments.length === 0}
-          >
-            {loadingSummary ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
-            Generate Summary
-          </Button>
-
           {summary && (
             <div className="space-y-3 rounded-lg border border-border bg-background/70 p-3">
               <SummarySection title="Key discussion" items={summary.keyDiscussion} />
@@ -121,7 +117,7 @@ export function MeetingAiPanel({ summaryRequestId }: Props) {
                 className={`rounded-lg px-3 py-2 text-sm leading-6 ${
                   message.role === 'user'
                     ? 'ml-8 bg-primary text-primary-foreground'
-                    : 'mr-8 border border-border bg-background text-foreground'
+                    : 'mr-8 whitespace-pre-wrap border border-border bg-background text-foreground'
                 }`}
               >
                 {message.text}
@@ -137,25 +133,48 @@ export function MeetingAiPanel({ summaryRequestId }: Props) {
         </div>
       </ScrollArea>
 
-      <form
-        className="flex gap-2 border-t border-border p-3"
-        onSubmit={(event) => {
-          event.preventDefault()
-          handleAsk()
-        }}
-      >
-        <Input
-          value={question}
-          onChange={event => setQuestion(event.target.value)}
-          placeholder="Ask meeting AI..."
-          className="bg-background"
-        />
-        <Button type="submit" size="icon" disabled={!question.trim() || loadingChat}>
-          <Send className="h-4 w-4" />
+      <div className="space-y-2 border-t border-border bg-card p-3">
+        <Button
+          className="h-9 w-full bg-gradient-to-r from-blue-600 to-violet-600 text-white hover:opacity-95"
+          onClick={handleGenerateSummary}
+          disabled={loadingSummary || segments.length === 0}
+        >
+          {loadingSummary ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
+          Generate Summary
         </Button>
-      </form>
+        <form
+          className="flex gap-2"
+          onSubmit={(event) => {
+            event.preventDefault()
+            handleAsk()
+          }}
+        >
+          <Input
+            value={question}
+            onChange={event => setQuestion(event.target.value)}
+            placeholder="Ask meeting AI..."
+            className="min-w-0 bg-background"
+          />
+          <Button type="submit" size="icon" disabled={!question.trim() || loadingChat} title="Send question">
+            <Send className="h-4 w-4" />
+          </Button>
+        </form>
+      </div>
     </aside>
   )
+}
+
+function formatSummaryForChat(summary: MeetingSummary) {
+  return [
+    formatSection('Key discussion', summary.keyDiscussion),
+    formatSection('Decisions', summary.decisions),
+    formatSection('Blockers', summary.blockers),
+    formatSection('Next steps', summary.nextSteps),
+  ].join('\n\n')
+}
+
+function formatSection(title: string, items: string[]) {
+  return `${title}\n${items.map(item => `- ${item}`).join('\n')}`
 }
 
 function SummarySection({ title, items }: { title: string; items: string[] }) {

@@ -9,9 +9,13 @@ import { speakerMapper } from './utils/speakerMapper'
 import TranscriptPage from './pages/TranscriptPage'
 import SettingsPage from './pages/SettingsPage'
 import MeetingsPage from './pages/MeetingsPage'
+import AnalyticsPage from './pages/AnalyticsPage'
 import { SetupModal } from './components/SetupModal'
 import { MeetingDetectedBanner } from './components/MeetingDetectedBanner'
 import { BarChart3, Bot, FileText, Folder, Settings } from 'lucide-react'
+import { buildLocalSummary } from './utils/meetingAi'
+import { createMeetingFileName, createMeetingTitle, formatMeetingRecord, saveMeetingFile } from './utils/meetingFiles'
+import { saveMeetingToCloud } from './utils/cloudMeetings'
 
 type View = 'transcript' | 'settings' | 'analytics' | 'meetings' | 'insights'
 
@@ -32,6 +36,7 @@ export default function App() {
   const settings = useSettingsStore()
   const { addSegment, setInterim, setRecording, clearAll } = useTranscriptStore()
   const addMeeting = useMeetingStore(s => s.addMeeting)
+  const updateMeeting = useMeetingStore(s => s.updateMeeting)
   const { connect, disconnect, sendChunk, onTranscript } = useDeepgram()
   const { startCapture, stopCapture } = useAudioCapture({ onChunk: sendChunk })
   const { startRepairLoop, stopRepairLoop } = useGeminiRepair()
@@ -124,19 +129,58 @@ export default function App() {
 
   const handleStopRecording = useCallback(async () => {
     const snapshot = useTranscriptStore.getState()
+    let savedMeetingId = ''
     if (snapshot.isRecording) {
       const endedAt = Date.now()
       const startedAt = snapshot.meetingStartTime
-      addMeeting({
-        title: `Meeting ${new Date(startedAt ?? endedAt).toLocaleString()}`,
+      const summary = buildLocalSummary(snapshot.segments)
+      const meetingRecord = {
+        title: createMeetingTitle(startedAt, endedAt),
         createdAt: endedAt,
         startedAt,
         endedAt,
         durationSeconds: startedAt ? Math.max(0, Math.round((endedAt - startedAt) / 1000)) : 0,
+        fileName: createMeetingFileName(startedAt, endedAt),
+        cloudSyncStatus: 'pending' as const,
+        summary,
         segments: snapshot.segments.map(segment => ({ ...segment, words: [...segment.words] })),
         interimText: snapshot.interimText,
         speakers: Array.from(new Set(snapshot.segments.map(segment => segment.speakerName))),
-      })
+      }
+      const transcriptText = formatMeetingRecord({ ...meetingRecord, id: 'preview' })
+      savedMeetingId = addMeeting({ ...meetingRecord, transcriptText })
+
+      const completeRecord = { ...meetingRecord, id: savedMeetingId, transcriptText }
+
+      saveMeetingFile(completeRecord)
+        .then(filePath => {
+          if (filePath) updateMeeting(savedMeetingId, { filePath })
+        })
+        .catch(err => console.error('Failed to save meeting file:', err))
+
+      window.setTimeout(() => {
+        saveMeetingToCloud(completeRecord)
+          .then(result => {
+            if (result.status === 'synced') {
+              updateMeeting(savedMeetingId, {
+                cloudId: result.cloudId,
+                cloudSyncedAt: Date.now(),
+                cloudSyncStatus: 'synced',
+                transcriptText: result.transcriptText,
+                cloudSyncError: undefined,
+              })
+            } else {
+              updateMeeting(savedMeetingId, {
+                cloudSyncStatus: 'skipped',
+                cloudSyncError: result.reason,
+              })
+            }
+          })
+          .catch(err => updateMeeting(savedMeetingId, {
+            cloudSyncStatus: 'failed',
+            cloudSyncError: err instanceof Error ? err.message : String(err),
+          }))
+      }, 2_000)
     }
 
     await stopCapture()
@@ -144,7 +188,7 @@ export default function App() {
     stopRepairLoop()
     setRecording(false)
     setInterim('')
-  }, [addMeeting, stopCapture, disconnect, stopRepairLoop, setRecording, setInterim])
+  }, [addMeeting, updateMeeting, stopCapture, disconnect, stopRepairLoop, setRecording, setInterim])
 
   return (
     <div className="flex h-screen bg-background text-foreground">
@@ -190,12 +234,7 @@ export default function App() {
           />
         )}
         {view === 'meetings' && <MeetingsPage />}
-        {view === 'analytics' && (
-          <PlaceholderPage
-            title="Analytics"
-            description="Meeting analytics will build from saved recordings as your transcript history grows."
-          />
-        )}
+        {view === 'analytics' && <AnalyticsPage />}
         {view === 'insights' && (
           <PlaceholderPage
             title="AI Insights"

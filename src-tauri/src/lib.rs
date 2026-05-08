@@ -32,6 +32,7 @@ pub fn run() {
             commands::stop_audio_capture,
             commands::get_meeting_status,
             commands::save_transcript,
+            commands::save_meeting_file,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
