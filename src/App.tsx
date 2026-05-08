@@ -31,7 +31,7 @@ export default function App() {
   const [view, setView] = useState<View>('transcript')
   const [sidebarExpanded, setSidebarExpanded] = useState(false)
   const [setupOpen, setSetupOpen] = useState(false)
-  const [detectedPlatform, setDetectedPlatform] = useState<string | undefined>()
+  const [detectedMeeting, setDetectedMeeting] = useState<{ platform: string, window_title: string } | undefined>()
 
   const settings = useSettingsStore()
   const { addSegment, setInterim, setRecording, clearAll } = useTranscriptStore()
@@ -75,13 +75,13 @@ export default function App() {
     let unlistenEnded: (() => void) | undefined
 
     import('@tauri-apps/api/event').then(({ listen }) => {
-      listen<{ platform: string }>('meeting-detected', (e) => {
-        setDetectedPlatform(e.payload?.platform ?? 'Meeting')
+      listen<{ platform: string, window_title: string }>('meeting-detected', (e) => {
+        setDetectedMeeting(e.payload)
         if (settings.autoStart) setSetupOpen(true)
       }).then(fn => { unlistenDetected = fn })
 
       listen('meeting-ended', () => {
-        setDetectedPlatform(undefined)
+        setDetectedMeeting(undefined)
         handleStopRecording()
       }).then(fn => { unlistenEnded = fn })
     })
@@ -208,11 +208,10 @@ export default function App() {
                 id={`nav-${item.id}`}
                 onClick={() => setView(item.id)}
                 title={item.label}
-                className={`flex h-10 items-center gap-3 rounded-lg px-3 text-sm font-medium transition-colors ${
-                  active
-                    ? 'bg-gradient-to-r from-blue-600 to-violet-600 text-white shadow-sm'
-                    : 'text-muted-foreground hover:bg-muted hover:text-foreground'
-                }`}
+                className={`flex h-10 items-center gap-3 rounded-lg px-3 text-sm font-medium transition-colors ${active
+                  ? 'bg-gradient-to-r from-blue-600 to-violet-600 text-white shadow-sm'
+                  : 'text-muted-foreground hover:bg-muted hover:text-foreground'
+                  }`}
               >
                 <Icon className="h-4 w-4 shrink-0" />
                 <span className={`overflow-hidden whitespace-nowrap transition-opacity ${sidebarExpanded ? 'opacity-100' : 'opacity-0'}`}>
@@ -226,7 +225,7 @@ export default function App() {
 
       {/* Main content */}
       <main className="flex-1 overflow-hidden flex flex-col">
-        <MeetingDetectedBanner platform={detectedPlatform} />
+
         {view === 'transcript' && (
           <TranscriptPage
             onStartRecording={() => setSetupOpen(true)}
