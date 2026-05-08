@@ -1,0 +1,8 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(Get-ChildItem -Path \"D:\\\\Playground\\\\Games\\\\FI mom\\\\mom-ai\" -Recurse -Directory -Depth 2)",
+      "Bash(Select-Object -ExpandProperty FullName)"
+    ]
+  }
+}

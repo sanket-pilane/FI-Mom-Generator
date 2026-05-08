@@ -111,6 +111,11 @@ export interface MOMGenerationPromptData {
   agenda: string[]
   transcript: string
   userAnswers: Array<{ field: string; question: string; answer: string }>
+  template?: {
+    name: string
+    agendaFocus: string[]
+    outputGuidance: string
+  }
 }
 
 export function buildMOMGenerationPrompt(data: MOMGenerationPromptData) {
@@ -130,6 +135,13 @@ ${data.attendees.length ? data.attendees.map(attendee => `${attendee.name} (${at
 
 AGENDA:
 ${data.agenda.length ? data.agenda.map((item, index) => `${index + 1}. ${item}`).join('\n') : 'Not provided'}
+
+MOM TEMPLATE:
+${data.template ? [
+    `Template: ${data.template.name}`,
+    `Agenda focus: ${data.template.agendaFocus.join(', ')}`,
+    `Template guidance: ${data.template.outputGuidance}`,
+  ].join('\n') : 'Template: Default professional MOM'}
 
 FULL REPAIRED TRANSCRIPT:
 ${data.transcript}
@@ -197,4 +209,26 @@ ACCURACY RULES -- follow strictly:
 8. Priority must be assigned to every action item -- infer from urgency signals in transcript ("ASAP", "before next meeting", "critical" = High)
 9. Points Discussed topics must be clear noun phrases, not full sentences
 10. Return ONLY valid JSON -- no markdown, no explanation, no preamble`
+}
+
+export function buildPreMeetingBriefPrompt(input: string) {
+  return `You are FI MOM's pre-meeting preparation assistant.
+
+The user pasted a previous MOM, previous meeting notes, or upcoming agenda.
+
+Generate a concise 1-page pre-meeting brief in professional English with these sections:
+1. Context From Last Meeting
+2. Pending Follow-ups
+3. Decisions / Risks To Revisit
+4. Suggested Agenda For This Meeting
+5. Questions To Ask
+
+Rules:
+- Use only the pasted content.
+- If something is not present, say "Not mentioned".
+- Keep bullets short and actionable.
+- Preserve names, owners, and dates exactly when present.
+
+Pasted content:
+${input}`
 }

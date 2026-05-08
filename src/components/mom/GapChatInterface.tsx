@@ -5,8 +5,10 @@ import { ScrollArea } from '@/components/ui/scroll-area'
 import { useMOMStore } from '../../store/momStore'
 import { useMOMArchiveStore } from '../../store/momArchiveStore'
 import { useSettingsStore } from '../../store/settingsStore'
+import { useMOMTemplateStore } from '../../store/momTemplateStore'
 import { generateFinalMOM, lookupGapFieldInTranscript } from '../../utils/momAi'
 import { saveGeneratedMOMToCloud } from '../../utils/cloudMoms'
+import { getMOMTemplate } from '../../utils/momTemplates'
 
 export function GapChatInterface() {
   const transcriptText = useMOMStore(s => s.transcriptText)
@@ -29,6 +31,7 @@ export function GapChatInterface() {
   const updateGeneratedMOMRecord = useMOMArchiveStore(s => s.updateGeneratedMOMRecord)
   const previousStep = useMOMStore(s => s.previousStep)
   const geminiApiKey = useSettingsStore(s => s.geminiApiKey)
+  const selectedTemplateId = useMOMTemplateStore(s => s.selectedTemplateId)
   const [answer, setAnswer] = useState('')
   const [checkingQuestionId, setCheckingQuestionId] = useState('')
   const bottomRef = useRef<HTMLDivElement>(null)
@@ -111,6 +114,7 @@ export function GapChatInterface() {
         agenda: gapAnalysis.agenda,
         transcript: transcriptText,
         userAnswers,
+        template: getMOMTemplate(selectedTemplateId),
       }, geminiApiKey)
       setGeneratedMOM(mom)
       const record = addGeneratedMOM(mom)

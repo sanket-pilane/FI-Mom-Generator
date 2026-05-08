@@ -15,6 +15,7 @@ export function StatusBar({ onStop, onGenerateMOM }: Props) {
   const hasSegments = useTranscriptStore(s => s.segments.length > 0)
   const hasTranscriptContent = useTranscriptStore(s => s.segments.length > 0 || s.interimText.trim().length > 0)
   const [elapsed, setElapsed] = useState('00:00')
+  const [audioLevels, setAudioLevels] = useState<{ mic: number; system: number; outputs: number } | null>(null)
 
   const handleSave = async () => {
     try {
@@ -37,6 +38,26 @@ export function StatusBar({ onStop, onGenerateMOM }: Props) {
     }, 1000)
     return () => clearInterval(timer)
   }, [isRecording, meetingStartTime])
+
+  useEffect(() => {
+    let unlisten: (() => void) | undefined
+
+    Promise.all([
+      import('@tauri-apps/api/core'),
+      import('@tauri-apps/api/event'),
+    ]).then(([{ isTauri }, { listen }]) => {
+      if (!isTauri()) return
+      listen<string>('audio-levels', event => {
+        try {
+          setAudioLevels(JSON.parse(event.payload))
+        } catch {
+          setAudioLevels(null)
+        }
+      }).then(fn => { unlisten = fn })
+    })
+
+    return () => unlisten?.()
+  }, [])
 
   return (
     <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border bg-card/95 px-5 py-3 shadow-sm">
@@ -62,6 +83,17 @@ export function StatusBar({ onStop, onGenerateMOM }: Props) {
             <span className="font-mono">{elapsed}</span>
           </span>
         )}
+        {isRecording && audioLevels && (
+          <span
+            className="inline-flex h-8 items-center gap-2 rounded-lg border border-border bg-background px-2.5 text-xs font-medium text-foreground"
+            title={`${audioLevels.outputs} speaker output device(s) monitored`}
+          >
+            <span>Mic {formatLevel(audioLevels.mic)}</span>
+            <span className={audioLevels.system > 0.003 ? 'text-emerald-600' : 'text-destructive'}>
+              System {formatLevel(audioLevels.system)}
+            </span>
+          </span>
+        )}
         {hasTranscriptContent && (
           <Button variant="outline" size="sm" onClick={handleSave}>
             <FileText className="w-4 h-4 mr-1.5" />
@@ -83,4 +115,8 @@ export function StatusBar({ onStop, onGenerateMOM }: Props) {
       </div>
     </div>
   )
+}
+
+function formatLevel(value: number) {
+  return `${Math.min(99, Math.round(value * 300))}%`
 }

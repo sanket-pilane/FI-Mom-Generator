@@ -198,8 +198,9 @@ function actionParagraphs(items: MOMActionItem[]) {
 }
 
 async function saveBinary(fileName: string, content: ArrayBuffer, type: string) {
-  if ('__TAURI__' in window) {
-    const { invoke } = await import('@tauri-apps/api/core')
+  const { invoke, isTauri } = await import('@tauri-apps/api/core')
+
+  if (isTauri()) {
     return invoke<string>('save_export_file', {
       fileName,
       contentBase64: arrayBufferToBase64(content),

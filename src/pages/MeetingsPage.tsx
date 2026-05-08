@@ -1,22 +1,49 @@
 import { useEffect, useMemo, useState } from 'react'
-import { ArrowLeft, Cloud, CloudOff, FileText, Folder, RefreshCw, Trash2, Users } from 'lucide-react'
+import { ArrowLeft, Calendar, Cloud, CloudOff, FileText, Folder, RefreshCw, Search, Trash2, Users } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { useMeetingStore, type MeetingRecord } from '../store/meetingStore'
+import { useMOMArchiveStore } from '../store/momArchiveStore'
 import { fetchCloudMeetings, isCloudMeetingsConfigured } from '../utils/cloudMeetings'
 import { formatMeetingRecord } from '../utils/meetingFiles'
+import { formatMOMAsText } from '../utils/momFormatter'
 
 export default function MeetingsPage() {
   const meetings = useMeetingStore(s => s.meetings)
   const deleteMeeting = useMeetingStore(s => s.deleteMeeting)
   const upsertMeetings = useMeetingStore(s => s.upsertMeetings)
+  const generatedMOMs = useMOMArchiveStore(s => s.moms)
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [syncMessage, setSyncMessage] = useState('')
+  const [search, setSearch] = useState('')
+  const [platform, setPlatform] = useState('all')
+  const [attendee, setAttendee] = useState('all')
+  const [fromDate, setFromDate] = useState('')
+  const [toDate, setToDate] = useState('')
   const selectedMeeting = useMemo(
     () => meetings.find(meeting => meeting.id === selectedId) ?? null,
     [meetings, selectedId]
   )
+  const platforms = useMemo(() => unique(meetings.map(meeting => meeting.platform || 'Unknown')), [meetings])
+  const attendees = useMemo(() => unique(meetings.flatMap(meeting => meeting.speakers)), [meetings])
+  const filteredMeetings = useMemo(() => {
+    const query = search.trim().toLowerCase()
+    const from = fromDate ? new Date(fromDate).getTime() : 0
+    const to = toDate ? new Date(`${toDate}T23:59:59`).getTime() : Number.POSITIVE_INFINITY
+
+    return meetings.filter(meeting => {
+      const meetingTime = meeting.startedAt ?? meeting.createdAt
+      const transcript = `${meeting.title} ${meeting.transcriptText || ''} ${meeting.segments.map(segment => `${segment.speakerName} ${segment.text}`).join(' ')}`.toLowerCase()
+      const matchingMOMs = findRelatedMOMs(meeting, generatedMOMs).map(record => formatMOMAsText(record.mom).toLowerCase()).join(' ')
+
+      return (!query || transcript.includes(query) || matchingMOMs.includes(query))
+        && (platform === 'all' || (meeting.platform || 'Unknown') === platform)
+        && (attendee === 'all' || meeting.speakers.includes(attendee))
+        && meetingTime >= from
+        && meetingTime <= to
+    })
+  }, [attendee, fromDate, generatedMOMs, meetings, platform, search, toDate])
 
   const refreshCloudMeetings = async () => {
     if (!isCloudMeetingsConfigured()) {
@@ -47,8 +74,8 @@ export default function MeetingsPage() {
     <div className="flex h-full flex-col bg-background">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border bg-card px-6 py-4">
         <div>
-          <h1 className="text-lg font-semibold">Meetings</h1>
-          <p className="text-sm text-muted-foreground">Stopped recordings are saved locally and synced to the cloud database when configured.</p>
+          <h1 className="text-lg font-semibold">Meeting History</h1>
+          <p className="text-sm text-muted-foreground">Search transcripts and generated MOMs across all saved meetings.</p>
         </div>
         <Button variant="outline" onClick={refreshCloudMeetings}>
           <RefreshCw className="h-4 w-4" />
@@ -62,21 +89,41 @@ export default function MeetingsPage() {
         </div>
       )}
 
+      <div className="grid shrink-0 gap-3 border-b border-border bg-background px-6 py-3 md:grid-cols-[1.5fr_1fr_1fr_1fr_1fr]">
+        <label className="flex h-9 items-center gap-2 rounded-lg border border-border bg-card px-3 text-sm">
+          <Search className="h-4 w-4 text-muted-foreground" />
+          <input value={search} onChange={event => setSearch(event.target.value)} placeholder="Search transcripts or MOMs..." className="min-w-0 flex-1 bg-transparent outline-none" />
+        </label>
+        <select value={platform} onChange={event => setPlatform(event.target.value)} className="h-9 rounded-lg border border-border bg-card px-3 text-sm">
+          <option value="all">All platforms</option>
+          {platforms.map(item => <option key={item} value={item}>{item}</option>)}
+        </select>
+        <select value={attendee} onChange={event => setAttendee(event.target.value)} className="h-9 rounded-lg border border-border bg-card px-3 text-sm">
+          <option value="all">All attendees</option>
+          {attendees.map(item => <option key={item} value={item}>{item}</option>)}
+        </select>
+        <label className="flex h-9 items-center gap-2 rounded-lg border border-border bg-card px-3 text-sm">
+          <Calendar className="h-4 w-4 text-muted-foreground" />
+          <input type="date" value={fromDate} onChange={event => setFromDate(event.target.value)} className="min-w-0 bg-transparent outline-none" />
+        </label>
+        <input type="date" value={toDate} onChange={event => setToDate(event.target.value)} className="h-9 rounded-lg border border-border bg-card px-3 text-sm outline-none" />
+      </div>
+
       <ScrollArea className="flex-1">
         <div className="mx-auto w-full max-w-5xl space-y-3 px-6 py-5">
-          {meetings.length === 0 && (
+          {filteredMeetings.length === 0 && (
             <div className="flex min-h-[300px] flex-col items-center justify-center rounded-lg border border-dashed border-border bg-card px-6 text-center">
               <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-lg bg-primary/10 text-primary">
                 <FileText className="h-5 w-5" />
               </div>
-              <div className="text-sm font-semibold">No saved meetings yet</div>
+              <div className="text-sm font-semibold">{meetings.length === 0 ? 'No saved meetings yet' : 'No matching meetings'}</div>
               <p className="mt-1 max-w-sm text-sm text-muted-foreground">
                 Create a new meeting recording from Transcript, then stop it to save and sync the transcript.
               </p>
             </div>
           )}
 
-          {meetings.map(meeting => (
+          {filteredMeetings.map(meeting => (
             <article
               key={meeting.id}
               role="button"
@@ -92,11 +139,13 @@ export default function MeetingsPage() {
                   <div className="flex flex-wrap items-center gap-2">
                     <h2 className="font-semibold">{meeting.title}</h2>
                     <CloudStatus meeting={meeting} />
+                    <Badge variant="outline" className="rounded-md">{meeting.platform || 'Unknown'}</Badge>
                   </div>
                   <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
                     <span>{new Date(meeting.createdAt).toLocaleString()}</span>
                     <span>{formatDuration(meeting.durationSeconds)}</span>
-                    <span>{meeting.segments.length} transcript segments</span>
+                  <span>{meeting.segments.length} transcript segments</span>
+                    <span>{findRelatedMOMs(meeting, generatedMOMs).length} MOMs</span>
                   </div>
                   <div className="mt-1 flex items-center gap-1.5 text-xs text-muted-foreground">
                     <Folder className="h-3 w-3" />
@@ -143,6 +192,8 @@ export default function MeetingsPage() {
 
 function MeetingDetail({ meeting, onBack }: { meeting: MeetingRecord; onBack: () => void }) {
   const transcriptText = meeting.transcriptText || formatMeetingRecord(meeting)
+  const generatedMOMs = useMOMArchiveStore(s => s.moms)
+  const relatedMOMs = findRelatedMOMs(meeting, generatedMOMs)
 
   return (
     <div className="flex h-full flex-col bg-background">
@@ -161,7 +212,10 @@ function MeetingDetail({ meeting, onBack }: { meeting: MeetingRecord; onBack: ()
             </p>
           </div>
         </div>
-        <Badge variant="outline" className="rounded-md">{meeting.fileName}</Badge>
+        <div className="flex flex-wrap gap-2">
+          <Badge variant="outline" className="rounded-md">{meeting.platform || 'Unknown'}</Badge>
+          <Badge variant="outline" className="rounded-md">{meeting.fileName}</Badge>
+        </div>
       </div>
 
       <ScrollArea className="flex-1">
@@ -178,6 +232,18 @@ function MeetingDetail({ meeting, onBack }: { meeting: MeetingRecord; onBack: ()
             ) : (
               <p className="text-sm text-muted-foreground">No summary was saved for this meeting.</p>
             )}
+            <div className="border-t border-border pt-3">
+              <h2 className="font-semibold">Generated MOMs</h2>
+              <div className="mt-2 space-y-2">
+                {relatedMOMs.length === 0 && <p className="text-sm text-muted-foreground">No generated MOM linked by title or date yet.</p>}
+                {relatedMOMs.map(record => (
+                  <details key={record.id} className="rounded-lg border border-border bg-background p-3">
+                    <summary className="cursor-pointer text-sm font-medium">{record.title}</summary>
+                    <pre className="mt-3 max-h-72 overflow-auto whitespace-pre-wrap text-xs leading-5">{formatMOMAsText(record.mom)}</pre>
+                  </details>
+                ))}
+              </div>
+            </div>
           </section>
 
           <section className="rounded-lg border border-border bg-card p-4 shadow-sm">
@@ -206,6 +272,22 @@ function MeetingDetail({ meeting, onBack }: { meeting: MeetingRecord; onBack: ()
       </ScrollArea>
     </div>
   )
+}
+
+function unique(values: string[]) {
+  return Array.from(new Set(values.filter(Boolean))).sort((a, b) => a.localeCompare(b))
+}
+
+function findRelatedMOMs(meeting: MeetingRecord, records: ReturnType<typeof useMOMArchiveStore.getState>['moms']) {
+  const meetingDate = new Date(meeting.startedAt ?? meeting.createdAt).toLocaleDateString()
+  const meetingTitle = meeting.title.toLowerCase()
+  return records.filter(record => {
+    const recordDate = record.meetingDate ? new Date(record.meetingDate).toLocaleDateString() : ''
+    const recordTitle = record.title.toLowerCase()
+    return (recordDate && recordDate === meetingDate)
+      || recordTitle.includes(meetingTitle)
+      || meetingTitle.includes(recordTitle)
+  })
 }
 
 function CloudStatus({ meeting }: { meeting: MeetingRecord }) {

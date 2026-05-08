@@ -5,6 +5,42 @@ on:
     branches: [main]
 
 jobs:
+  build-mac:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      # ← THIS WAS MISSING — installs cargo tauri
+      - name: Install Tauri CLI
+        run: cargo install tauri-cli --version "^2.0" --locked
+
+      # Cache cargo to avoid reinstalling every run (saves 5min)
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            ~/.cargo/bin
+            src-tauri/target
+          key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
+
+      - name: Install npm deps
+        run: npm install
+
+      - name: Build
+        run: cargo tauri build
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mac-build
+          path: src-tauri/target/release/bundle/dmg/*.dmg
+
   build-windows:
     runs-on: windows-latest
     steps:
@@ -13,24 +49,23 @@ jobs:
         with:
           node-version: 20
       - uses: dtolnay/rust-toolchain@stable
+      
+      - name: Install Tauri CLI
+        run: cargo install tauri-cli --version "^2.0" --locked
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            ~/.cargo/bin
+            src-tauri/target
+          key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
+
       - run: npm install
       - run: cargo tauri build
+
       - uses: actions/upload-artifact@v4
         with:
           name: windows-build
           path: src-tauri/target/release/bundle/msi/*.msi
-
-  build-mac:
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 20
-      - uses: dtolnay/rust-toolchain@stable
-      - run: npm install
-      - run: cargo tauri build
-      - uses: actions/upload-artifact@v4
-        with:
-          name: mac-build
-          path: src-tauri/target/release/bundle/dmg/*.dmg

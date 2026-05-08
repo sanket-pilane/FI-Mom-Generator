@@ -11,6 +11,7 @@ export interface MeetingRecord {
   endedAt: number
   durationSeconds: number
   fileName: string
+  platform?: string
   filePath?: string
   cloudId?: string
   cloudSyncedAt?: number

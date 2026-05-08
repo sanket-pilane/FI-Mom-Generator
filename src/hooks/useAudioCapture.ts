@@ -1,7 +1,5 @@
 import { useState, useRef, useCallback } from 'react'
 
-const IS_TAURI = typeof window !== 'undefined' && '__TAURI__' in window
-
 interface UseAudioCaptureOptions {
   onChunk: (buffer: ArrayBuffer) => void
 }
@@ -11,22 +9,22 @@ export function useAudioCapture({ onChunk }: UseAudioCaptureOptions) {
   const unlistenRef = useRef<(() => void) | null>(null)
   const processorRef = useRef<ScriptProcessorNode | null>(null)
   const contextRef = useRef<AudioContext | null>(null)
-  const streamRef = useRef<MediaStream | null>(null)
+  const micStreamRef = useRef<MediaStream | null>(null)
+  const systemStreamRef = useRef<MediaStream | null>(null)
 
   const startCapture = useCallback(async () => {
-    if (IS_TAURI) {
-      // Tauri mode: invoke Rust command, listen for audio-chunk events
-      const { invoke } = await import('@tauri-apps/api/core')
+    const { invoke, isTauri } = await import('@tauri-apps/api/core')
+
+    if (isTauri()) {
       const { listen } = await import('@tauri-apps/api/event')
-      
+
       const unlisten = await listen<string>('audio-chunk', (event) => {
-        // Decode base64 → ArrayBuffer
         const binary = atob(event.payload)
         const bytes = new Uint8Array(binary.length)
-        for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i)
+        for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i)
         onChunk(bytes.buffer)
       })
-      
+
       unlistenRef.current = unlisten
 
       try {
@@ -37,48 +35,90 @@ export function useAudioCapture({ onChunk }: UseAudioCaptureOptions) {
         throw err
       }
     } else {
-      // Browser mode: getUserMedia (mic only — for development testing)
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+      const micStream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true,
+        },
+      })
+      const systemStream = await navigator.mediaDevices.getDisplayMedia({
+        video: true,
+        audio: {
+          echoCancellation: false,
+          noiseSuppression: false,
+          autoGainControl: false,
+        } as MediaTrackConstraints,
+      })
+
+      systemStream.getVideoTracks().forEach(track => {
+        track.enabled = false
+        track.stop()
+      })
+
+      if (systemStream.getAudioTracks().length === 0) {
+        micStream.getTracks().forEach(track => track.stop())
+        systemStream.getTracks().forEach(track => track.stop())
+        throw new Error('No system audio was shared. Select the meeting Chrome tab and enable "Share tab audio".')
+      }
+
       const context = new AudioContext({ sampleRate: 48000 })
-      streamRef.current = stream
+      micStreamRef.current = micStream
+      systemStreamRef.current = systemStream
       contextRef.current = context
-      
-      const source = context.createMediaStreamSource(stream)
+
+      const destination = context.createMediaStreamDestination()
+      const micSource = context.createMediaStreamSource(micStream)
+      const systemSource = context.createMediaStreamSource(systemStream)
+      const micGain = context.createGain()
+      const systemGain = context.createGain()
+      micGain.gain.value = 0.9
+      systemGain.gain.value = 1.0
+
+      micSource.connect(micGain)
+      systemSource.connect(systemGain)
+      micGain.connect(destination)
+      systemGain.connect(destination)
+
+      const source = context.createMediaStreamSource(destination.stream)
       const processor = context.createScriptProcessor(4096, 1, 1)
       const silentOutput = context.createGain()
       silentOutput.gain.value = 0
       processorRef.current = processor
-      
+
       processor.onaudioprocess = (e) => {
         const float32 = e.inputBuffer.getChannelData(0)
         const int16 = new Int16Array(float32.length)
-        for (let i = 0; i < float32.length; i++) {
+        for (let i = 0; i < float32.length; i += 1) {
           int16[i] = Math.max(-32768, Math.min(32767, float32[i] * 32767))
         }
         onChunk(int16.buffer)
       }
-      
+
       source.connect(processor)
       processor.connect(silentOutput)
       silentOutput.connect(context.destination)
     }
-    
+
     setIsCapturing(true)
   }, [onChunk])
 
   const stopCapture = useCallback(async () => {
-    if (IS_TAURI) {
-      const { invoke } = await import('@tauri-apps/api/core')
+    const { invoke, isTauri } = await import('@tauri-apps/api/core')
+
+    if (isTauri()) {
       await invoke('stop_audio_capture')
       unlistenRef.current?.()
       unlistenRef.current = null
     } else {
       processorRef.current?.disconnect()
       await contextRef.current?.close()
-      streamRef.current?.getTracks().forEach(track => track.stop())
+      micStreamRef.current?.getTracks().forEach(track => track.stop())
+      systemStreamRef.current?.getTracks().forEach(track => track.stop())
       processorRef.current = null
       contextRef.current = null
-      streamRef.current = null
+      micStreamRef.current = null
+      systemStreamRef.current = null
     }
     setIsCapturing(false)
   }, [])

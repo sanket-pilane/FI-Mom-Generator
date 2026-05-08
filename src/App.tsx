@@ -12,21 +12,25 @@ import MeetingsPage from './pages/MeetingsPage'
 import AnalyticsPage from './pages/AnalyticsPage'
 import MOMPage from './pages/MOMPage'
 import GeneratedMOMsPage from './pages/GeneratedMOMsPage'
+import PreMeetingBriefPage from './pages/PreMeetingBriefPage'
+import MOMTemplatesPage from './pages/MOMTemplatesPage'
 import { SetupModal } from './components/SetupModal'
 import { MeetingDetectedBanner } from './components/MeetingDetectedBanner'
-import { BarChart3, Bot, ClipboardList, FileText, Folder, ListChecks, Settings } from 'lucide-react'
+import { BarChart3, Bot, ClipboardList, FileText, Folder, LayoutTemplate, ListChecks, Settings, Sparkles } from 'lucide-react'
 import { buildLocalSummary } from './utils/meetingAi'
 import { createMeetingFileName, createMeetingTitle, formatMeetingRecord, saveMeetingFile } from './utils/meetingFiles'
 import { saveMeetingToCloud } from './utils/cloudMeetings'
 import { useMOMStore } from './store/momStore'
 import { formatTranscriptAsTxt } from './utils/transcriptFormatter'
 
-type View = 'transcript' | 'mom' | 'generatedMoms' | 'settings' | 'analytics' | 'meetings' | 'insights'
+type View = 'transcript' | 'mom' | 'generatedMoms' | 'brief' | 'templates' | 'settings' | 'analytics' | 'meetings' | 'insights'
 
 const navItems = [
   { id: 'transcript' as const, label: 'Transcript', icon: FileText },
   { id: 'mom' as const, label: 'MOM', icon: ClipboardList },
   { id: 'generatedMoms' as const, label: 'Generated MOMs', icon: ListChecks },
+  { id: 'brief' as const, label: 'Brief', icon: Sparkles },
+  { id: 'templates' as const, label: 'Templates', icon: LayoutTemplate },
   { id: 'meetings' as const, label: 'Meetings', icon: Folder },
   { id: 'analytics' as const, label: 'Analytics', icon: BarChart3 },
   { id: 'insights' as const, label: 'AI Insights', icon: Bot },
@@ -76,11 +80,14 @@ export default function App() {
 
   // Listen for Tauri meeting events (only in Tauri mode)
   useEffect(() => {
-    if (!('__TAURI__' in window)) return
     let unlistenDetected: (() => void) | undefined
     let unlistenEnded: (() => void) | undefined
 
-    import('@tauri-apps/api/event').then(({ listen }) => {
+    Promise.all([
+      import('@tauri-apps/api/core'),
+      import('@tauri-apps/api/event'),
+    ]).then(([{ isTauri }, { listen }]) => {
+      if (!isTauri()) return
       listen<{ platform: string, window_title: string }>('meeting-detected', (e) => {
         setDetectedMeeting(e.payload)
         if (settings.autoStart) setSetupOpen(true)
@@ -134,6 +141,7 @@ export default function App() {
       stopRepairLoop()
       setRecording(false)
       console.error('Failed to start recording:', err)
+      alert(err instanceof Error ? err.message : String(err))
       throw err
     }
   }, [settings, connect, disconnect, startCapture, startRepairLoop, stopRepairLoop, clearAll, setMeetingContext, setRecording])
@@ -152,6 +160,7 @@ export default function App() {
         endedAt,
         durationSeconds: startedAt ? Math.max(0, Math.round((endedAt - startedAt) / 1000)) : 0,
         fileName: createMeetingFileName(startedAt, endedAt),
+        platform: detectedMeeting?.platform ?? 'Unknown',
         cloudSyncStatus: 'pending' as const,
         summary,
         segments: snapshot.segments.map(segment => ({ ...segment, words: [...segment.words] })),
@@ -199,7 +208,7 @@ export default function App() {
     stopRepairLoop()
     setRecording(false)
     setInterim('')
-  }, [addMeeting, updateMeeting, stopCapture, disconnect, stopRepairLoop, setRecording, setInterim])
+  }, [addMeeting, updateMeeting, stopCapture, disconnect, stopRepairLoop, setRecording, setInterim, detectedMeeting?.platform])
 
   const handleGenerateMOM = useCallback(() => {
     const { segments, meetingStartTime } = useTranscriptStore.getState()
@@ -258,6 +267,8 @@ export default function App() {
         )}
         {view === 'mom' && <MOMPage onStartNewMOM={() => setView('transcript')} />}
         {view === 'generatedMoms' && <GeneratedMOMsPage />}
+        {view === 'brief' && <PreMeetingBriefPage />}
+        {view === 'templates' && <MOMTemplatesPage />}
         {view === 'meetings' && <MeetingsPage />}
         {view === 'analytics' && <AnalyticsPage />}
         {view === 'insights' && (

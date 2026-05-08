@@ -4,6 +4,7 @@ import { useMOMStore } from '../../store/momStore'
 import { useSettingsStore } from '../../store/settingsStore'
 import { useTranscriptStore } from '../../store/transcriptStore'
 import { detectMOMGaps, repairTranscriptForMOM } from '../../utils/momAi'
+import { pickMOMSourceFile } from '../../utils/momFileLoader'
 
 export function TranscriptReview() {
   const transcriptText = useMOMStore(s => s.transcriptText)
@@ -22,12 +23,12 @@ export function TranscriptReview() {
 
   const handleLoadTranscript = async () => {
     try {
-      const text = await loadTranscriptFile()
-      if (text.trim()) setTranscript(text, 'Loaded transcript file')
+      const file = await pickMOMSourceFile()
+      if (file.text.trim()) setTranscript(file.text, `Loaded file: ${file.name}`)
     } catch (err) {
       if (err !== 'Open cancelled') {
-        console.error('Failed to load transcript:', err)
-        alert('Failed to load transcript. Check the console for details.')
+        console.error('Failed to load MOM source file:', err)
+        alert('Failed to load file. Supported files: TXT, PDF, DOCX.')
       }
     }
   }
@@ -59,11 +60,11 @@ export function TranscriptReview() {
         </div>
         <h2 className="text-base font-semibold">No transcript loaded</h2>
         <p className="mt-1 max-w-md text-sm text-muted-foreground">
-          Load a saved transcript file to begin MOM generation.
+          Upload a transcript, previous MOM, or meeting notes file to begin MOM generation.
         </p>
         <Button className="mt-4" onClick={handleLoadTranscript}>
           <FolderOpen className="h-4 w-4" />
-          Load Transcript
+          Upload File
         </Button>
       </div>
     )
@@ -76,10 +77,16 @@ export function TranscriptReview() {
           <h2 className="font-semibold">Transcript Review</h2>
           <p className="text-xs text-muted-foreground">{transcriptSource || 'Current transcript'}</p>
         </div>
-        <Button onClick={handleProceed} disabled={isProcessing}>
-          {isProcessing && <Loader2 className="h-4 w-4 animate-spin" />}
-          Proceed to MOM Generation
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          <Button variant="outline" onClick={handleLoadTranscript} disabled={isProcessing}>
+            <FolderOpen className="h-4 w-4" />
+            Upload File
+          </Button>
+          <Button onClick={handleProceed} disabled={isProcessing}>
+            {isProcessing && <Loader2 className="h-4 w-4 animate-spin" />}
+            Proceed to MOM Generation
+          </Button>
+        </div>
       </div>
       {(isProcessing || processingError) && (
         <div className="border-b border-border bg-background px-4 py-2 text-sm">
@@ -98,26 +105,4 @@ export function TranscriptReview() {
       </pre>
     </section>
   )
-}
-
-async function loadTranscriptFile() {
-  if ('__TAURI__' in window) {
-    const { invoke } = await import('@tauri-apps/api/core')
-    return invoke<string>('load_transcript')
-  }
-
-  return new Promise<string>((resolve, reject) => {
-    const input = document.createElement('input')
-    input.type = 'file'
-    input.accept = '.txt,text/plain'
-    input.onchange = async () => {
-      const file = input.files?.[0]
-      if (!file) {
-        reject('Open cancelled')
-        return
-      }
-      resolve(await file.text())
-    }
-    input.click()
-  })
 }

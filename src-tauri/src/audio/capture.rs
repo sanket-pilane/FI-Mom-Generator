@@ -1,3 +1,6 @@
+#[cfg(target_os = "windows")]
+use crate::audio::processor::{build_collector_stream, run_mixer_emitter};
+#[cfg(not(target_os = "windows"))]
 use crate::audio::processor::build_and_run_stream;
 use cpal::traits::{DeviceTrait, HostTrait};
 use std::sync::{Arc, Mutex};
@@ -37,40 +40,106 @@ pub fn start_capture(app: AppHandle, capture: Arc<Mutex<AudioCapture>>) -> anyho
             .ok();
         }
 
-        let host = cpal::default_host();
-
         #[cfg(target_os = "windows")]
         {
-            // WASAPI loopback: use output device as input (captures system audio)
-            // Step 1: get default output device
-            let output_device = host
-                .default_output_device()
-                .expect("No output device found");
+            use std::collections::VecDeque;
 
-            // Step 2: get supported config for loopback
-            let config = output_device
-                .default_output_config()
-                .expect("No output config");
+            let mic_buf: Arc<Mutex<VecDeque<f32>>> = Arc::new(Mutex::new(VecDeque::new()));
+            type SharedAudioBuffer = Arc<Mutex<VecDeque<f32>>>;
+            let loopback_bufs: Arc<Mutex<Vec<SharedAudioBuffer>>> =
+                Arc::new(Mutex::new(Vec::new()));
 
-            // Step 3: build INPUT stream on OUTPUT device (WASAPI loopback trick)
-            // Note: this works because WASAPI allows loopback capture from output devices
-            let sample_rate = config.sample_rate().0;
-            let channels = config.channels();
+            // --- Thread 1: microphone (local speaker's voice) ---
+            let mic_buf_c = mic_buf.clone();
+            let mic_running = is_running.clone();
+            std::thread::spawn(move || {
+                unsafe {
+                    windows::Win32::System::Com::CoInitializeEx(
+                        None,
+                        windows::Win32::System::Com::COINIT_MULTITHREADED,
+                    )
+                    .ok();
+                }
+                let h = cpal::default_host();
+                if let Some(dev) = h.default_input_device() {
+                    if let Ok(cfg) = dev.default_input_config() {
+                        if let Ok(name) = dev.name() {
+                            eprintln!("mic capture device: {name} ({:?})", cfg.sample_format());
+                        }
+                        build_collector_stream(&dev, cfg, mic_running, mic_buf_c);
+                    } else {
+                        eprintln!("mic: could not get default input config");
+                    }
+                } else {
+                    eprintln!("mic: no input device found");
+                }
+            });
 
-            build_and_run_stream(
-                &output_device,
-                config.into(),
-                app,
-                is_running,
-                sample_rate,
-                channels,
-            );
+            // --- Thread 2: WASAPI loopback for every output endpoint ---
+            let loopback_bufs_c = loopback_bufs.clone();
+            let lb_running = is_running.clone();
+            std::thread::spawn(move || {
+                unsafe {
+                    windows::Win32::System::Com::CoInitializeEx(
+                        None,
+                        windows::Win32::System::Com::COINIT_MULTITHREADED,
+                    )
+                    .ok();
+                }
+                let h = cpal::default_host();
+
+                match h.output_devices() {
+                    Ok(devices) => {
+                        let mut started = 0usize;
+                        for dev in devices {
+                            let cfg = match dev.default_output_config() {
+                                Ok(cfg) => cfg,
+                                Err(err) => {
+                                    eprintln!("loopback: output config failed: {err}");
+                                    continue;
+                                }
+                            };
+                            let name = dev.name().unwrap_or_else(|_| "Unknown output".to_string());
+                            let buf: Arc<Mutex<VecDeque<f32>>> = Arc::new(Mutex::new(VecDeque::new()));
+                            loopback_bufs_c.lock().unwrap().push(buf.clone());
+                            let running = lb_running.clone();
+                            started += 1;
+                            std::thread::spawn(move || {
+                                unsafe {
+                                    windows::Win32::System::Com::CoInitializeEx(
+                                        None,
+                                        windows::Win32::System::Com::COINIT_MULTITHREADED,
+                                    )
+                                    .ok();
+                                }
+                                eprintln!(
+                                    "loopback capture device: {name} ({:?})",
+                                    cfg.sample_format()
+                                );
+                                build_collector_stream(&dev, cfg, running, buf);
+                            });
+                        }
+                        if started == 0 {
+                            eprintln!("loopback: no output devices could be started");
+                        }
+                    }
+                    Err(err) => {
+                        eprintln!("loopback: could not enumerate output devices: {err}");
+                    }
+                }
+            });
+
+            // Give both streams ~150 ms to initialise before emitting begins
+            std::thread::sleep(std::time::Duration::from_millis(150));
+
+            // --- Thread 3 (this thread): timer-based mixer + emitter ---
+            run_mixer_emitter(app, is_running, mic_buf, loopback_bufs);
         }
 
         #[cfg(target_os = "macos")]
         {
             // TODO Phase 2: implement ScreenCaptureKit for system audio
-            // MVP: mic only
+            let host = cpal::default_host();
             let input_device = host.default_input_device().expect("No input device found");
             let config = input_device
                 .default_input_config()

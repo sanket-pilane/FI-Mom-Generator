@@ -11,9 +11,9 @@ export function createMeetingFileName(startedAt: number | null, endedAt = Date.n
 
 export async function saveMeetingFile(record: MeetingRecord) {
   const content = formatMeetingRecord(record)
+  const { invoke, isTauri } = await import('@tauri-apps/api/core')
 
-  if ('__TAURI__' in window) {
-    const { invoke } = await import('@tauri-apps/api/core')
+  if (isTauri()) {
     return invoke<string>('save_meeting_file', {
       fileName: record.fileName,
       content,

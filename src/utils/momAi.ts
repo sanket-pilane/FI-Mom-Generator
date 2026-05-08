@@ -1,6 +1,6 @@
 import { MOM_PROMPTS } from './momPrompts'
 import type { GapAnalysis, GapQuestion } from '../store/momStore'
-import { buildMOMGenerationPrompt, type MOMGenerationPromptData } from './momPrompts'
+import { buildMOMGenerationPrompt, buildPreMeetingBriefPrompt, type MOMGenerationPromptData } from './momPrompts'
 import type { GeneratedMOM, MOMActionItem } from './momFormatter'
 
 const GEMINI_MODEL = 'gemini-3-flash-preview'
@@ -39,6 +39,11 @@ export async function lookupGapFieldInTranscript(transcript: string, question: G
 export async function generateFinalMOM(data: MOMGenerationPromptData, geminiApiKey: string): Promise<GeneratedMOM> {
   const text = await callGemini(geminiApiKey, buildMOMGenerationPrompt(data), 0.05, 8192)
   return normalizeGeneratedMOM(parseJson(text))
+}
+
+export async function generatePreMeetingBrief(input: string, geminiApiKey: string) {
+  if (!input.trim()) return ''
+  return callGemini(geminiApiKey, buildPreMeetingBriefPrompt(input), 0.2, 3072)
 }
 
 async function callGemini(geminiApiKey: string, prompt: string, temperature: number, maxOutputTokens: number) {

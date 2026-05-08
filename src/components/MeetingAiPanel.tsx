@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Bot, Loader2, Send, Sparkles } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -26,6 +26,7 @@ interface Props {
 
 export function MeetingAiPanel({ summaryRequestId }: Props) {
   const segments = useTranscriptStore(s => s.segments)
+  const isRecording = useTranscriptStore(s => s.isRecording)
   const meetingAttendees = useTranscriptStore(s => s.meetingAttendees)
   const meetingDomainTerms = useTranscriptStore(s => s.meetingDomainTerms)
   const meetingDomainContext = useTranscriptStore(s => s.meetingDomainContext)
@@ -35,6 +36,9 @@ export function MeetingAiPanel({ summaryRequestId }: Props) {
   const [summary, setSummary] = useState<MeetingSummary | null>(null)
   const [loadingSummary, setLoadingSummary] = useState(false)
   const [loadingChat, setLoadingChat] = useState(false)
+  const [liveEnabled, setLiveEnabled] = useState(true)
+  const lastLiveSegmentCountRef = useRef(0)
+  const lastLiveAtRef = useRef(0)
 
   const handleGenerateSummary = async () => {
     setLoadingSummary(true)
@@ -58,6 +62,31 @@ export function MeetingAiPanel({ summaryRequestId }: Props) {
     if (summaryRequestId > 0) handleGenerateSummary()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [summaryRequestId])
+
+  useEffect(() => {
+    if (!isRecording || !liveEnabled || loadingChat || segments.length < 4) return
+    const enoughNewSegments = segments.length - lastLiveSegmentCountRef.current >= 5
+    const enoughTime = Date.now() - lastLiveAtRef.current > 45_000
+    if (!enoughNewSegments || !enoughTime) return
+
+    lastLiveSegmentCountRef.current = segments.length
+    lastLiveAtRef.current = Date.now()
+    setLoadingChat(true)
+    askMeetingAi(
+      segments.slice(-12),
+      'Give one concise live meeting insight: current topic, any decision, blocker, action item, or follow-up. If nothing important changed, say "No major update yet."',
+      geminiApiKey,
+      {
+        attendees: meetingAttendees,
+        domainTerms: meetingDomainTerms,
+        domainContext: meetingDomainContext,
+      }
+    )
+      .then(answer => {
+        setMessages(current => [...current, { role: 'assistant', text: `Live update\n${answer}` }])
+      })
+      .finally(() => setLoadingChat(false))
+  }, [geminiApiKey, isRecording, liveEnabled, loadingChat, meetingAttendees, meetingDomainContext, meetingDomainTerms, segments])
 
   const handleAsk = async (override?: string) => {
     const prompt = (override ?? question).trim()
@@ -90,6 +119,15 @@ export function MeetingAiPanel({ summaryRequestId }: Props) {
             <p className="text-xs text-muted-foreground">Ask about decisions, speakers, blockers, or dates.</p>
           </div>
         </div>
+        {isRecording && (
+          <button
+            type="button"
+            onClick={() => setLiveEnabled(value => !value)}
+            className={`mt-3 rounded-md border px-2 py-1 text-xs font-medium ${liveEnabled ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-600' : 'border-border text-muted-foreground'}`}
+          >
+            Live Gemini {liveEnabled ? 'On' : 'Off'}
+          </button>
+        )}
       </div>
 
       <ScrollArea className="min-h-0 flex-1">

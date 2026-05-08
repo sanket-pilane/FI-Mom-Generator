@@ -2,9 +2,11 @@ import { useEffect } from 'react'
 import { Check, ClipboardList } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { useMOMStore, MOM_STEPS, type MOMStep } from '../store/momStore'
+import { useMOMTemplateStore } from '../store/momTemplateStore'
 import { useTranscriptStore } from '../store/transcriptStore'
 import { useSettingsStore } from '../store/settingsStore'
 import { formatTranscriptAsTxt } from '../utils/transcriptFormatter'
+import { MOM_TEMPLATES } from '../utils/momTemplates'
 import { TranscriptReview } from '../components/mom/TranscriptReview'
 import { GapChatInterface } from '../components/mom/GapChatInterface'
 import { MOMPreview } from '../components/mom/MOMPreview'
@@ -28,6 +30,8 @@ export default function MOMPage({ onStartNewMOM }: Props) {
   const segments = useTranscriptStore(s => s.segments)
   const meetingStartTime = useTranscriptStore(s => s.meetingStartTime)
   const defaultAttendees = useSettingsStore(s => s.defaultAttendees)
+  const selectedTemplateId = useMOMTemplateStore(s => s.selectedTemplateId)
+  const setSelectedTemplateId = useMOMTemplateStore(s => s.setSelectedTemplateId)
 
   useEffect(() => {
     if (!transcriptText.trim() && segments.length > 0) {
@@ -62,6 +66,16 @@ export default function MOMPage({ onStartNewMOM }: Props) {
               </Button>
             )
           })}
+          <select
+            value={selectedTemplateId}
+            onChange={event => setSelectedTemplateId(event.target.value)}
+            className="h-8 rounded-lg border border-border bg-background px-2 text-sm"
+            title="MOM template"
+          >
+            {MOM_TEMPLATES.map(template => (
+              <option key={template.id} value={template.id}>{template.name}</option>
+            ))}
+          </select>
         </div>
       </div>
 
