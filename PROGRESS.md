@@ -16,6 +16,8 @@
 | TRN-01 | Timestamp-only transcript export | Done | Saved/generated transcript text now omits speaker names and keeps timestamps |
 | AI-02 | Live Gemini during recording | Done | Added optional live Gemini updates in transcript AI chat while recording |
 | REC-01 | Mic + speaker audio both captured | Done | Rewrote Windows capture to 3-thread architecture: mic collector + WASAPI loopback collector + timer-based mixer/emitter; both sources mixed before sending to Deepgram |
+| 13 | AI Meeting Chat + Auto Summary + Smart Repair | ✅ Done | Gemini streaming for chat |
+| Debug | Added production logging | ✅ Done | Log writes to Desktop/mom-ai-debug.log |
 
 ## File Tree
 

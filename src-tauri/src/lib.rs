@@ -5,6 +5,7 @@ pub mod detection;
 use audio::capture::AudioCapture;
 use commands::AppState;
 use std::sync::{Arc, Mutex};
+use tauri::Manager;
 
 // Learn more about Tauri commands at https://tauri.app/develop/calling-rust/
 #[tauri::command]
@@ -14,10 +15,21 @@ fn greet(name: &str) -> String {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    log::info!("run() called - setting up Tauri builder");
+
     tauri::Builder::default()
         .setup(|app| {
+            log::info!("Tauri setup started");
+
+            if let Ok(dir) = app.path().app_data_dir() {
+                log::info!("App data dir: {:?}", dir);
+            }
+
+            log::info!("Starting meeting detector...");
             let handle = app.handle().clone();
             crate::detection::meeting_detector::start_detection_loop(handle);
+            log::info!("Meeting detector started");
+
             Ok(())
         })
         .manage(AppState {
@@ -31,6 +43,7 @@ pub fn run() {
             commands::start_audio_capture,
             commands::stop_audio_capture,
             commands::get_meeting_status,
+            commands::get_runtime_diagnostics,
             commands::save_transcript,
             commands::load_transcript,
             commands::save_meeting_file,

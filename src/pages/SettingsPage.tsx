@@ -1,5 +1,5 @@
-import { useState } from 'react'
-import { Bot, Check, Eye, EyeOff, Mic2, MonitorCog, Palette, Plug, Settings } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { Bot, Check, CheckCircle2, Eye, EyeOff, Mic2, MonitorCog, Palette, Plug, RefreshCw, Settings, XCircle } from 'lucide-react'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -11,6 +11,16 @@ import { useSettingsStore, type AppTheme } from '../store/settingsStore'
 import { normalizeApiKeyInput } from '../utils/apiKeys'
 
 type SettingsTab = 'general' | 'ai' | 'audio' | 'meeting' | 'integrations' | 'appearance'
+
+interface RuntimeDiagnostics {
+  webview2_found: boolean
+  webview2_path: string | null
+  microphone_found: boolean
+  microphone_name: string | null
+  output_device_count: number
+  output_devices: string[]
+  microphone_note: string
+}
 
 const tabs: Array<{ id: SettingsTab; label: string; icon: typeof Settings }> = [
   { id: 'general', label: 'General', icon: Settings },
@@ -36,6 +46,8 @@ export default function SettingsPage() {
   const [newName, setNewName] = useState('')
   const [newRole, setNewRole] = useState('')
   const [localTerms, setLocalTerms] = useState(settings.domainTerms.join(', '))
+  const [diagnostics, setDiagnostics] = useState<RuntimeDiagnostics | null>(null)
+  const [diagnosticsLoading, setDiagnosticsLoading] = useState(false)
 
   const handleSave = () => {
     settings.updateSettings({
@@ -44,6 +56,39 @@ export default function SettingsPage() {
     setSaved(true)
     setTimeout(() => setSaved(false), 2000)
   }
+
+  const loadDiagnostics = async () => {
+    setDiagnosticsLoading(true)
+    try {
+      const { invoke, isTauri } = await import('@tauri-apps/api/core')
+      if (!isTauri()) {
+        setDiagnostics({
+          webview2_found: true,
+          webview2_path: 'Browser preview',
+          microphone_found: Boolean(navigator.mediaDevices),
+          microphone_name: 'Browser microphone permission required',
+          output_device_count: 0,
+          output_devices: [],
+          microphone_note: 'In browser preview, allow microphone access when prompted.',
+        })
+        return
+      }
+
+      setDiagnostics(await invoke<RuntimeDiagnostics>('get_runtime_diagnostics'))
+    } catch (err) {
+      console.error('Failed to load runtime diagnostics:', err)
+      setDiagnostics(null)
+    } finally {
+      setDiagnosticsLoading(false)
+    }
+  }
+
+  useEffect(() => {
+    if (activeTab === 'audio' && !diagnostics && !diagnosticsLoading) {
+      loadDiagnostics()
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeTab])
 
   return (
     <div className="h-full overflow-auto bg-background">
@@ -149,6 +194,49 @@ export default function SettingsPage() {
                 })}
               />
               <Separator />
+              <div className="space-y-3 rounded-lg border border-border bg-background p-3">
+                <div className="flex items-center justify-between gap-3">
+                  <div>
+                    <Label>Runtime requirements</Label>
+                    <p className="text-xs text-muted-foreground">Checks the installed machine for audio access and WebView2.</p>
+                  </div>
+                  <Button variant="outline" size="sm" onClick={loadDiagnostics} disabled={diagnosticsLoading}>
+                    <RefreshCw className={`h-3.5 w-3.5 ${diagnosticsLoading ? 'animate-spin' : ''}`} />
+                    Check
+                  </Button>
+                </div>
+
+                {diagnostics ? (
+                  <div className="space-y-2 text-sm">
+                    <DiagnosticRow
+                      ok={diagnostics.webview2_found}
+                      label="WebView2 runtime"
+                      detail={diagnostics.webview2_path || 'Not found in common install paths'}
+                    />
+                    <DiagnosticRow
+                      ok={diagnostics.microphone_found}
+                      label="Microphone"
+                      detail={diagnostics.microphone_name || 'No default microphone detected'}
+                    />
+                    <DiagnosticRow
+                      ok={diagnostics.output_device_count > 0}
+                      label="Speaker/system audio"
+                      detail={`${diagnostics.output_device_count} output device(s) detected`}
+                    />
+                    {diagnostics.output_devices.length > 0 && (
+                      <div className="max-h-24 overflow-y-auto rounded-md border border-border bg-card p-2 text-xs text-muted-foreground">
+                        {diagnostics.output_devices.map(device => (
+                          <div key={device} className="truncate">{device}</div>
+                        ))}
+                      </div>
+                    )}
+                    <p className="text-xs text-muted-foreground">{diagnostics.microphone_note}</p>
+                  </div>
+                ) : (
+                  <p className="text-xs text-muted-foreground">Run the check on the installed app to verify machine access.</p>
+                )}
+              </div>
+              <Separator />
               <div className="space-y-1.5">
                 <Label>Confidence threshold: {settings.confidenceThreshold}</Label>
                 <input
@@ -186,19 +274,21 @@ export default function SettingsPage() {
                   }
                 }}>Add</Button>
               </div>
-              <div className="flex flex-wrap gap-1.5">
-                {settings.defaultAttendees.map((attendee, index) => (
-                  <Badge
-                    key={`${attendee.name}-${index}`}
-                    variant="secondary"
-                    className="cursor-pointer rounded-md"
-                    onClick={() => settings.updateSettings({
-                      defaultAttendees: settings.defaultAttendees.filter((_, attendeeIndex) => attendeeIndex !== index)
-                    })}
-                  >
-                    {attendee.name} {attendee.role && `- ${attendee.role}`} x
-                  </Badge>
-                ))}
+              <div className="max-h-48 overflow-y-auto rounded-lg border border-border bg-background/60 p-2">
+                <div className="flex flex-wrap gap-1.5">
+                  {settings.defaultAttendees.map((attendee, index) => (
+                    <Badge
+                      key={`${attendee.name}-${index}`}
+                      variant="secondary"
+                      className="cursor-pointer rounded-md"
+                      onClick={() => settings.updateSettings({
+                        defaultAttendees: settings.defaultAttendees.filter((_, attendeeIndex) => attendeeIndex !== index)
+                      })}
+                    >
+                      {attendee.name} {attendee.role && `- ${attendee.role}`} x
+                    </Badge>
+                  ))}
+                </div>
               </div>
             </CardContent>
           </Card>
@@ -255,6 +345,18 @@ export default function SettingsPage() {
           {saved ? 'Saved' : 'Save Settings'}
         </Button>
       </div>
+    </div>
+  )
+}
+
+function DiagnosticRow({ ok, label, detail }: { ok: boolean; label: string; detail: string }) {
+  return (
+    <div className="flex items-center justify-between gap-3 rounded-md border border-border bg-card px-3 py-2">
+      <span className="flex min-w-0 items-center gap-2">
+        {ok ? <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-500" /> : <XCircle className="h-4 w-4 shrink-0 text-destructive" />}
+        <span className="font-medium">{label}</span>
+      </span>
+      <span className="min-w-0 truncate text-right text-xs text-muted-foreground">{detail}</span>
     </div>
   )
 }

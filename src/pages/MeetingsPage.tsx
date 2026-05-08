@@ -109,7 +109,7 @@ export default function MeetingsPage() {
         <input type="date" value={toDate} onChange={event => setToDate(event.target.value)} className="h-9 rounded-lg border border-border bg-card px-3 text-sm outline-none" />
       </div>
 
-      <ScrollArea className="flex-1">
+      <ScrollArea className="min-h-0 flex-1">
         <div className="mx-auto w-full max-w-5xl space-y-3 px-6 py-5">
           {filteredMeetings.length === 0 && (
             <div className="flex min-h-[300px] flex-col items-center justify-center rounded-lg border border-dashed border-border bg-card px-6 text-center">
@@ -218,7 +218,7 @@ function MeetingDetail({ meeting, onBack }: { meeting: MeetingRecord; onBack: ()
         </div>
       </div>
 
-      <ScrollArea className="flex-1">
+      <ScrollArea className="min-h-0 flex-1">
         <div className="mx-auto grid w-full max-w-6xl gap-4 px-6 py-5 xl:grid-cols-[0.9fr_1.1fr]">
           <section className="space-y-3 rounded-lg border border-border bg-card p-4 shadow-sm">
             <h2 className="font-semibold">Chat Summary</h2>

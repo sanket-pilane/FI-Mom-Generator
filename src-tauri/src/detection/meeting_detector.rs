@@ -17,34 +17,37 @@ pub struct MeetingInfo {
 
 #[cfg(target_os = "windows")]
 fn get_running_processes() -> Vec<String> {
+    use std::os::windows::process::CommandExt;
+
+    const CREATE_NO_WINDOW: u32 = 0x08000000;
+
     let output = std::process::Command::new("tasklist")
         .args(["/FO", "CSV", "/NH"])
-        .output()
-        .unwrap_or_else(|_| std::process::Output {
-            status: std::process::ExitStatus::default(),
-            stdout: vec![],
-            stderr: vec![],
-        });
-    String::from_utf8_lossy(&output.stdout)
-        .lines()
-        .map(|l| l.to_lowercase())
-        .collect()
+        .creation_flags(CREATE_NO_WINDOW)
+        .output();
+
+    match output {
+        Ok(o) => String::from_utf8_lossy(&o.stdout)
+            .lines()
+            .map(|l| l.to_lowercase())
+            .collect(),
+        Err(_) => vec![],
+    }
 }
 
 #[cfg(target_os = "macos")]
 fn get_running_processes() -> Vec<String> {
-    let output = std::process::Command::new("tasklist")
-        .args(["/FO", "CSV", "/NH"])
-        .output()
-        .unwrap_or_else(|_| std::process::Output {
-            status: std::process::ExitStatus::default(),
-            stdout: vec![],
-            stderr: vec![],
-        });
-    String::from_utf8_lossy(&output.stdout)
-        .lines()
-        .map(|l| l.to_lowercase())
-        .collect()
+    let output = std::process::Command::new("ps")
+        .args(["-axo", "comm"])
+        .output();
+
+    match output {
+        Ok(o) => String::from_utf8_lossy(&o.stdout)
+            .lines()
+            .map(|l| l.to_lowercase())
+            .collect(),
+        Err(_) => vec![],
+    }
 }
 
 #[cfg(not(any(target_os = "windows", target_os = "macos")))]

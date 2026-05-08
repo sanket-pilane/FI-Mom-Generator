@@ -19,10 +19,28 @@ impl AudioCapture {
 }
 
 pub fn start_capture(app: AppHandle, capture: Arc<Mutex<AudioCapture>>) -> anyhow::Result<()> {
+    let host = cpal::default_host();
+    let has_input = host.default_input_device().is_some();
+    let output_count = host.output_devices().map(|devices| devices.count()).unwrap_or(0);
+
+    log::info!(
+        "Audio capture requested. default_input_present={}, output_device_count={}",
+        has_input,
+        output_count
+    );
+
+    if !has_input && output_count == 0 {
+        log::error!("No microphone or output audio devices are available to CPAL.");
+        return Err(anyhow::anyhow!(
+            "No microphone or speaker output devices are available. Check Windows sound devices and microphone privacy settings."
+        ));
+    }
+
     let is_running = capture.lock().unwrap().is_running.clone();
     {
         let mut running = is_running.lock().unwrap();
         if *running {
+            log::info!("Audio capture start ignored because capture is already running.");
             return Ok(());
         }
         *running = true;
@@ -64,14 +82,14 @@ pub fn start_capture(app: AppHandle, capture: Arc<Mutex<AudioCapture>>) -> anyho
                 if let Some(dev) = h.default_input_device() {
                     if let Ok(cfg) = dev.default_input_config() {
                         if let Ok(name) = dev.name() {
-                            eprintln!("mic capture device: {name} ({:?})", cfg.sample_format());
+                            log::info!("Mic capture device: {name} ({:?})", cfg.sample_format());
                         }
                         build_collector_stream(&dev, cfg, mic_running, mic_buf_c);
                     } else {
-                        eprintln!("mic: could not get default input config");
+                        log::error!("Mic capture failed: could not get default input config");
                     }
                 } else {
-                    eprintln!("mic: no input device found");
+                    log::error!("Mic capture failed: no input device found");
                 }
             });
 
@@ -95,7 +113,7 @@ pub fn start_capture(app: AppHandle, capture: Arc<Mutex<AudioCapture>>) -> anyho
                             let cfg = match dev.default_output_config() {
                                 Ok(cfg) => cfg,
                                 Err(err) => {
-                                    eprintln!("loopback: output config failed: {err}");
+                                    log::error!("Loopback output config failed: {err}");
                                     continue;
                                 }
                             };
@@ -112,19 +130,21 @@ pub fn start_capture(app: AppHandle, capture: Arc<Mutex<AudioCapture>>) -> anyho
                                     )
                                     .ok();
                                 }
-                                eprintln!(
-                                    "loopback capture device: {name} ({:?})",
+                                log::info!(
+                                    "Loopback capture device: {name} ({:?})",
                                     cfg.sample_format()
                                 );
                                 build_collector_stream(&dev, cfg, running, buf);
                             });
                         }
                         if started == 0 {
-                            eprintln!("loopback: no output devices could be started");
+                            log::error!("Loopback capture failed: no output devices could be started");
+                        } else {
+                            log::info!("Loopback capture started for {started} output device(s)");
                         }
                     }
                     Err(err) => {
-                        eprintln!("loopback: could not enumerate output devices: {err}");
+                        log::error!("Loopback capture failed: could not enumerate output devices: {err}");
                     }
                 }
             });
@@ -162,6 +182,7 @@ pub fn start_capture(app: AppHandle, capture: Arc<Mutex<AudioCapture>>) -> anyho
 }
 
 pub fn stop_capture(capture: Arc<Mutex<AudioCapture>>) -> anyhow::Result<()> {
+    log::info!("Audio capture stop requested.");
     *capture.lock().unwrap().is_running.lock().unwrap() = false;
     Ok(())
 }

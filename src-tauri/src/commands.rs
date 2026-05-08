@@ -1,4 +1,6 @@
 use crate::audio::capture::{start_capture, stop_capture, AudioCapture};
+use cpal::traits::{DeviceTrait, HostTrait};
+use serde::Serialize;
 use std::sync::{Arc, Mutex};
 use tauri::Manager;
 
@@ -24,6 +26,44 @@ use crate::detection::meeting_detector::MeetingInfo;
 #[tauri::command]
 pub fn get_meeting_status() -> Option<MeetingInfo> {
     crate::detection::meeting_detector::get_current_meeting()
+}
+
+#[derive(Serialize)]
+pub struct RuntimeDiagnostics {
+    pub webview2_found: bool,
+    pub webview2_path: Option<String>,
+    pub microphone_found: bool,
+    pub microphone_name: Option<String>,
+    pub output_device_count: usize,
+    pub output_devices: Vec<String>,
+    pub microphone_note: String,
+}
+
+#[tauri::command]
+pub fn get_runtime_diagnostics() -> RuntimeDiagnostics {
+    let host = cpal::default_host();
+    let default_input = host.default_input_device();
+    let microphone_name = default_input
+        .as_ref()
+        .and_then(|device| device.name().ok());
+    let output_devices = host
+        .output_devices()
+        .map(|devices| {
+            devices
+                .filter_map(|device| device.name().ok())
+                .collect::<Vec<String>>()
+        })
+        .unwrap_or_default();
+
+    RuntimeDiagnostics {
+        webview2_found: webview2_runtime_path().is_some(),
+        webview2_path: webview2_runtime_path().map(|path| path.to_string_lossy().to_string()),
+        microphone_found: default_input.is_some(),
+        microphone_name,
+        output_device_count: output_devices.len(),
+        output_devices,
+        microphone_note: "On Windows, enable Settings > Privacy & security > Microphone > Let desktop apps access your microphone.".to_string(),
+    }
 }
 
 #[tauri::command]
@@ -141,4 +181,53 @@ fn sanitize_file_name(file_name: &str) -> String {
         .collect::<String>()
         .trim_matches('_')
         .to_string()
+}
+
+#[cfg(target_os = "windows")]
+fn webview2_runtime_path() -> Option<std::path::PathBuf> {
+    webview2_candidate_paths()
+        .into_iter()
+        .find(|path| path.exists())
+}
+
+#[cfg(not(target_os = "windows"))]
+fn webview2_runtime_path() -> Option<std::path::PathBuf> {
+    None
+}
+
+#[cfg(target_os = "windows")]
+fn webview2_candidate_paths() -> Vec<std::path::PathBuf> {
+    let mut paths = Vec::new();
+
+    if let Some(program_files_x86) = std::env::var_os("ProgramFiles(x86)") {
+        paths.push(
+            std::path::PathBuf::from(program_files_x86)
+                .join("Microsoft")
+                .join("EdgeWebView")
+                .join("Application")
+                .join("msedgewebview2.exe"),
+        );
+    }
+
+    if let Some(program_files) = std::env::var_os("ProgramFiles") {
+        paths.push(
+            std::path::PathBuf::from(program_files)
+                .join("Microsoft")
+                .join("EdgeWebView")
+                .join("Application")
+                .join("msedgewebview2.exe"),
+        );
+    }
+
+    if let Some(local_app_data) = std::env::var_os("LOCALAPPDATA") {
+        paths.push(
+            std::path::PathBuf::from(local_app_data)
+                .join("Microsoft")
+                .join("EdgeWebView")
+                .join("Application")
+                .join("msedgewebview2.exe"),
+        );
+    }
+
+    paths
 }

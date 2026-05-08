@@ -1,243 +1,220 @@
-import { useEffect, useRef, useState } from 'react'
-import { Bot, Loader2, Send, Sparkles } from 'lucide-react'
+import { useMemo, useRef, useState } from 'react'
+import { Bot, Send, Sparkles } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { ScrollArea } from '@/components/ui/scroll-area'
-import { Badge } from '@/components/ui/badge'
+import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { useSettingsStore } from '../store/settingsStore'
 import { useTranscriptStore } from '../store/transcriptStore'
-import { askMeetingAi, generateMeetingSummary, type MeetingSummary } from '../utils/meetingAi'
+import { streamMeetingAiAnswer } from '../utils/meetingAi'
 
 interface ChatMessage {
+  id: string
   role: 'user' | 'assistant'
   text: string
 }
 
-const examples = [
-  'What decisions were made?',
-  'Who mentioned Zoho?',
-  "Summarize Rahul's points",
-  'What deadlines were discussed?',
-]
-
 interface Props {
-  summaryRequestId: number
+  open: boolean
+  onOpenChange: (open: boolean) => void
 }
 
-export function MeetingAiPanel({ summaryRequestId }: Props) {
+export function MeetingAiPanel({ open, onOpenChange }: Props) {
   const segments = useTranscriptStore(s => s.segments)
-  const isRecording = useTranscriptStore(s => s.isRecording)
-  const meetingAttendees = useTranscriptStore(s => s.meetingAttendees)
-  const meetingDomainTerms = useTranscriptStore(s => s.meetingDomainTerms)
-  const meetingDomainContext = useTranscriptStore(s => s.meetingDomainContext)
   const geminiApiKey = useSettingsStore(s => s.geminiApiKey)
   const [question, setQuestion] = useState('')
   const [messages, setMessages] = useState<ChatMessage[]>([])
-  const [summary, setSummary] = useState<MeetingSummary | null>(null)
-  const [loadingSummary, setLoadingSummary] = useState(false)
   const [loadingChat, setLoadingChat] = useState(false)
-  const [liveEnabled, setLiveEnabled] = useState(true)
-  const lastLiveSegmentCountRef = useRef(0)
-  const lastLiveAtRef = useRef(0)
+  const [waitingForFirstToken, setWaitingForFirstToken] = useState(false)
+  const [followUps, setFollowUps] = useState<string[]>([])
+  const scrollRef = useRef<HTMLDivElement>(null)
 
-  const handleGenerateSummary = async () => {
-    setLoadingSummary(true)
-    try {
-      const nextSummary = await generateMeetingSummary(segments, geminiApiKey, {
-        attendees: meetingAttendees,
-        domainTerms: meetingDomainTerms,
-        domainContext: meetingDomainContext,
-      })
-      setSummary(nextSummary)
-      setMessages(current => [
-        ...current,
-        { role: 'assistant', text: formatSummaryForChat(nextSummary) }
-      ])
-    } finally {
-      setLoadingSummary(false)
-    }
-  }
-
-  useEffect(() => {
-    if (summaryRequestId > 0) handleGenerateSummary()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [summaryRequestId])
-
-  useEffect(() => {
-    if (!isRecording || !liveEnabled || loadingChat || segments.length < 4) return
-    const enoughNewSegments = segments.length - lastLiveSegmentCountRef.current >= 5
-    const enoughTime = Date.now() - lastLiveAtRef.current > 45_000
-    if (!enoughNewSegments || !enoughTime) return
-
-    lastLiveSegmentCountRef.current = segments.length
-    lastLiveAtRef.current = Date.now()
-    setLoadingChat(true)
-    askMeetingAi(
-      segments.slice(-12),
-      'Give one concise live meeting insight: current topic, any decision, blocker, action item, or follow-up. If nothing important changed, say "No major update yet."',
-      geminiApiKey,
-      {
-        attendees: meetingAttendees,
-        domainTerms: meetingDomainTerms,
-        domainContext: meetingDomainContext,
-      }
-    )
-      .then(answer => {
-        setMessages(current => [...current, { role: 'assistant', text: `Live update\n${answer}` }])
-      })
-      .finally(() => setLoadingChat(false))
-  }, [geminiApiKey, isRecording, liveEnabled, loadingChat, meetingAttendees, meetingDomainContext, meetingDomainTerms, segments])
+  const suggestions = useMemo(() => {
+    const speaker = getPrimarySpeaker(segments.map(segment => segment.speakerName))
+    return followUps.length > 0 ? followUps : [
+      'What decisions were made?',
+      'Who mentioned Zoho?',
+      `Summarize ${speaker}'s points`,
+      'What deadlines were discussed?',
+    ]
+  }, [followUps, segments])
 
   const handleAsk = async (override?: string) => {
     const prompt = (override ?? question).trim()
     if (!prompt || loadingChat) return
 
+    const assistantId = createMessageId()
     setQuestion('')
-    setMessages(current => [...current, { role: 'user', text: prompt }])
+    setFollowUps([])
     setLoadingChat(true)
+    setWaitingForFirstToken(true)
+    setMessages(current => [
+      ...current,
+      { id: createMessageId(), role: 'user', text: prompt },
+      { id: assistantId, role: 'assistant', text: '' },
+    ])
+
+    let answer = ''
     try {
-      const answer = await askMeetingAi(segments, prompt, geminiApiKey, {
-        attendees: meetingAttendees,
-        domainTerms: meetingDomainTerms,
-        domainContext: meetingDomainContext,
+      answer = await streamMeetingAiAnswer(segments, prompt, geminiApiKey, delta => {
+        setWaitingForFirstToken(false)
+        setMessages(current => current.map(message =>
+          message.id === assistantId ? { ...message, text: `${message.text}${delta}` } : message
+        ))
+        requestAnimationFrame(() => scrollRef.current?.scrollIntoView({ behavior: 'smooth' }))
       })
-      setMessages(current => [...current, { role: 'assistant', text: answer }])
+
+      if (!answer) {
+        answer = 'This was not discussed in the meeting.'
+        setMessages(current => current.map(message =>
+          message.id === assistantId ? { ...message, text: answer } : message
+        ))
+      }
+
+      setFollowUps(buildFollowUps(prompt, answer))
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Gemini could not answer this question.'
+      setWaitingForFirstToken(false)
+      setMessages(current => current.map(item =>
+        item.id === assistantId ? { ...item, text: message } : item
+      ))
     } finally {
       setLoadingChat(false)
+      setWaitingForFirstToken(false)
     }
   }
 
   return (
-    <aside className="hidden h-full w-[360px] shrink-0 border-l border-border bg-card/95 lg:flex lg:flex-col">
-      <div className="border-b border-border px-4 py-3">
-        <div className="flex items-center gap-2">
-          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-gradient-to-br from-blue-600 to-violet-600 text-white">
-            <Bot className="h-4 w-4" />
-          </div>
-          <div>
-            <h2 className="text-sm font-semibold">AI Meeting Chat</h2>
-            <p className="text-xs text-muted-foreground">Ask about decisions, speakers, blockers, or dates.</p>
-          </div>
-        </div>
-        {isRecording && (
-          <button
-            type="button"
-            onClick={() => setLiveEnabled(value => !value)}
-            className={`mt-3 rounded-md border px-2 py-1 text-xs font-medium ${liveEnabled ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-600' : 'border-border text-muted-foreground'}`}
-          >
-            Live Gemini {liveEnabled ? 'On' : 'Off'}
-          </button>
-        )}
-      </div>
-
-      <ScrollArea className="min-h-0 flex-1">
-        <div className="space-y-4 p-4">
-          {summary && (
-            <div className="space-y-3 rounded-lg border border-border bg-background/70 p-3">
-              <SummarySection title="Key discussion" items={summary.keyDiscussion} />
-              <SummarySection title="Decisions" items={summary.decisions} />
-              <SummarySection title="Blockers" items={summary.blockers} />
-              <SummarySection title="Next steps" items={summary.nextSteps} />
+    <Sheet open={open} onOpenChange={onOpenChange}>
+      <SheetContent
+        side="right"
+        className="w-full max-w-[440px] gap-0 border-l border-slate-700 bg-[#0B1020] p-0 text-slate-100 sm:max-w-[440px]"
+      >
+        <SheetHeader className="border-b border-slate-800 px-5 py-4">
+          <div className="flex items-start gap-3 pr-9">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-violet-600 text-white shadow-sm">
+              <Bot className="h-5 w-5" />
             </div>
-          )}
+            <div className="min-w-0">
+              <SheetTitle className="text-base font-semibold text-white">AI Meeting Chat</SheetTitle>
+              <SheetDescription className="mt-0.5 text-xs text-slate-400">
+                Ask about decisions, speakers, blockers, or dates.
+              </SheetDescription>
+            </div>
+          </div>
 
-          <div className="flex flex-wrap gap-1.5">
-            {examples.map(example => (
+          <div className="mt-4 flex flex-wrap gap-2">
+            {suggestions.map(suggestion => (
               <button
-                key={example}
+                key={suggestion}
                 type="button"
-                onClick={() => handleAsk(example)}
-                className="rounded-full border border-border bg-background px-2.5 py-1 text-left text-xs text-muted-foreground transition hover:bg-muted hover:text-foreground"
+                onClick={() => handleAsk(suggestion)}
+                disabled={loadingChat}
+                className="rounded-full border border-slate-700 bg-slate-900 px-3 py-1 text-left text-xs font-medium text-slate-300 transition hover:border-violet-500/60 hover:bg-violet-500/10 hover:text-white disabled:opacity-50"
               >
-                {example}
+                {suggestion}
               </button>
             ))}
           </div>
+        </SheetHeader>
 
-          <div className="space-y-3">
+        <ScrollArea className="min-h-0 flex-1 bg-[#0B1020]">
+          <div className="space-y-4 px-5 py-5">
             {messages.length === 0 && (
-              <div className="rounded-lg border border-dashed border-border bg-background/60 px-3 py-5 text-center text-sm text-muted-foreground">
+              <div className="rounded-lg border border-dashed border-slate-700 bg-slate-900/70 px-4 py-8 text-center text-sm text-slate-400">
                 Ask meeting AI...
               </div>
             )}
-            {messages.map((message, index) => (
+
+            {messages.map(message => (
               <div
-                key={`${message.role}-${index}`}
-                className={`rounded-lg px-3 py-2 text-sm leading-6 ${
-                  message.role === 'user'
-                    ? 'ml-8 bg-primary text-primary-foreground'
-                    : 'mr-8 whitespace-pre-wrap border border-border bg-background text-foreground'
-                }`}
+                key={message.id}
+                className={`flex ${message.role === 'user' ? 'justify-end' : 'justify-start'}`}
               >
-                {message.text}
+                <div
+                  className={`max-w-[82%] rounded-lg px-3 py-2 text-sm leading-6 shadow-sm ${
+                    message.role === 'user'
+                      ? 'bg-violet-600 text-white'
+                      : 'whitespace-pre-wrap border border-slate-700 bg-slate-900 text-slate-100'
+                  }`}
+                >
+                  {message.text || (waitingForFirstToken && message.role === 'assistant' ? <TypingDots /> : null)}
+                </div>
               </div>
             ))}
-            {loadingChat && (
-              <div className="mr-8 flex items-center gap-2 rounded-lg border border-border bg-background px-3 py-2 text-sm text-muted-foreground">
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                Thinking
-              </div>
-            )}
+            <div ref={scrollRef} />
           </div>
-        </div>
-      </ScrollArea>
+        </ScrollArea>
 
-      <div className="space-y-2 border-t border-border bg-card p-3">
-        <Button
-          className="h-9 w-full bg-gradient-to-r from-blue-600 to-violet-600 text-white hover:opacity-95"
-          onClick={handleGenerateSummary}
-          disabled={loadingSummary || segments.length === 0}
-        >
-          {loadingSummary ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
-          Generate Summary
-        </Button>
-        <form
-          className="flex gap-2"
-          onSubmit={(event) => {
-            event.preventDefault()
-            handleAsk()
-          }}
-        >
-          <Input
-            value={question}
-            onChange={event => setQuestion(event.target.value)}
-            placeholder="Ask meeting AI..."
-            className="min-w-0 bg-background"
-          />
-          <Button type="submit" size="icon" disabled={!question.trim() || loadingChat} title="Send question">
-            <Send className="h-4 w-4" />
+        <div className="space-y-3 border-t border-slate-800 bg-[#0B1020] p-4">
+          <Button
+            className="h-9 w-full bg-violet-600 text-white hover:bg-violet-500"
+            onClick={() => handleAsk('Generate a concise meeting summary covering main topics, decisions, action items, blockers, and deadlines.')}
+            disabled={loadingChat || segments.length === 0}
+          >
+            <Sparkles className="h-4 w-4" />
+            Generate Summary
           </Button>
-        </form>
-      </div>
-    </aside>
+          <form
+            className="flex gap-2"
+            onSubmit={(event) => {
+              event.preventDefault()
+              handleAsk()
+            }}
+          >
+            <Input
+              value={question}
+              onChange={event => setQuestion(event.target.value)}
+              placeholder="Ask meeting AI..."
+              className="h-10 min-w-0 border-slate-700 bg-slate-950 text-slate-100 placeholder:text-slate-500"
+            />
+            <Button
+              type="submit"
+              size="icon-lg"
+              disabled={!question.trim() || loadingChat}
+              title="Send question"
+              className="bg-violet-600 text-white hover:bg-violet-500"
+            >
+              <Send className="h-4 w-4" />
+            </Button>
+          </form>
+        </div>
+      </SheetContent>
+    </Sheet>
   )
 }
 
-function formatSummaryForChat(summary: MeetingSummary) {
-  return [
-    formatSection('Key discussion', summary.keyDiscussion),
-    formatSection('Decisions', summary.decisions),
-    formatSection('Blockers', summary.blockers),
-    formatSection('Next steps', summary.nextSteps),
-  ].join('\n\n')
-}
-
-function formatSection(title: string, items: string[]) {
-  return `${title}\n${items.map(item => `- ${item}`).join('\n')}`
-}
-
-function SummarySection({ title, items }: { title: string; items: string[] }) {
+function TypingDots() {
   return (
-    <div className="space-y-1.5">
-      <div className="flex items-center justify-between gap-2">
-        <h3 className="text-xs font-semibold uppercase tracking-normal text-muted-foreground">{title}</h3>
-        <Badge variant="secondary" className="h-5 rounded-md px-1.5 text-[11px]">{items.length}</Badge>
-      </div>
-      <ul className="space-y-1 text-sm leading-5 text-foreground">
-        {items.map((item, index) => (
-          <li key={`${title}-${index}`}>{item}</li>
-        ))}
-      </ul>
-    </div>
+    <span className="inline-flex items-center gap-1 py-1">
+      <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-slate-400 [animation-delay:-0.2s]" />
+      <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-slate-400 [animation-delay:-0.1s]" />
+      <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-slate-400" />
+    </span>
   )
+}
+
+function getPrimarySpeaker(names: string[]) {
+  const name = names.find(candidate => {
+    const clean = candidate.trim()
+    return clean && !/^unknown/i.test(clean) && !/^speaker\s*\d+$/i.test(clean)
+  })
+
+  return name?.trim() || 'Speaker 1'
+}
+
+function buildFollowUps(question: string, answer: string) {
+  const lower = `${question} ${answer}`.toLowerCase()
+  const followUps = ['What action items came from that?']
+
+  if (lower.includes('decision')) followUps.push('Who owns the next step?')
+  if (lower.includes('deadline') || lower.includes('date')) followUps.push('Which dates need follow-up?')
+  if (lower.includes('blocker') || lower.includes('issue') || lower.includes('risk')) followUps.push('What blockers need escalation?')
+  if (!followUps.includes('What was discussed next?')) followUps.push('What was discussed next?')
+
+  return followUps.slice(0, 3)
+}
+
+function createMessageId() {
+  return crypto.randomUUID()
 }

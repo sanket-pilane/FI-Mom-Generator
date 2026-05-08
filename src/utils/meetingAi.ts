@@ -102,6 +102,102 @@ ${formatSegmentsForAi(segments)}`
   return answerLocally(segments, cleanQuestion)
 }
 
+export async function streamMeetingAiAnswer(
+  segments: TranscriptSegment[],
+  question: string,
+  geminiApiKey: string,
+  onDelta: (text: string) => void
+) {
+  const cleanQuestion = question.trim()
+  if (!cleanQuestion) return ''
+  if (segments.length === 0) return 'No transcript is available yet.'
+  if (!geminiApiKey.trim()) throw new Error('Gemini API key is missing. Add it in Settings to use AI Meeting Chat.')
+
+  const prompt = `You are an AI assistant analyzing a live meeting transcript.
+Answer the user's question based ONLY on what was discussed in the transcript below.
+Be concise, accurate, and specific. Cite speaker names when relevant.
+If the answer is not in the transcript, say 'This was not discussed in the meeting.'
+Do not hallucinate or add information not present.
+
+Current transcript:
+${formatSegmentsForAi(segments)}
+
+User question: ${cleanQuestion}`
+
+  const response = await fetch(
+    `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:streamGenerateContent?alt=sse&key=${geminiApiKey}`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        contents: [{ parts: [{ text: prompt }] }],
+        generationConfig: { temperature: 0.1, maxOutputTokens: 3072 }
+      })
+    }
+  )
+
+  if (!response.ok) throw new Error(`Gemini stream failed: ${response.status}`)
+  if (!response.body) throw new Error('Gemini stream did not return a body.')
+
+  const reader = response.body.getReader()
+  const decoder = new TextDecoder()
+  let buffer = ''
+  let fullText = ''
+
+  while (true) {
+    const { value, done } = await reader.read()
+    if (done) break
+
+    buffer += decoder.decode(value, { stream: true })
+    const events = buffer.split('\n\n')
+    buffer = events.pop() ?? ''
+
+    for (const event of events) {
+      const delta = parseGeminiSseText(event)
+      if (!delta) continue
+      fullText += delta
+      onDelta(delta)
+    }
+  }
+
+  const finalDelta = parseGeminiSseText(buffer)
+  if (finalDelta) {
+    fullText += finalDelta
+    onDelta(finalDelta)
+  }
+
+  return fullText.trim()
+}
+
+export async function generateRunningMeetingSummary(
+  previousSummary: string,
+  segments: TranscriptSegment[],
+  geminiApiKey: string
+) {
+  if (segments.length === 0) return previousSummary
+
+  if (!geminiApiKey.trim()) {
+    return formatSummaryForText(buildLocalSummary(segments))
+  }
+
+  const prompt = `You are summarizing a live business meeting in progress.
+Given the transcript from the last 5 minutes, update the running meeting summary.
+
+Previous summary (if any): ${previousSummary || 'None yet'}
+New transcript segment: ${formatSegmentsForAi(segments)}
+
+Generate a updated summary in 3-5 bullet points covering:
+- Main topics discussed
+- Any decisions made
+- Any action items mentioned
+- Any blockers or issues raised
+
+Keep it concise. Use speaker names. Professional language only.`
+
+  const text = await callGemini(geminiApiKey, prompt, 0.2)
+  return text.trim()
+}
+
 async function callGemini(geminiApiKey: string, prompt: string, temperature: number) {
   const response = await fetch(
     `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${geminiApiKey}`,
@@ -118,6 +214,26 @@ async function callGemini(geminiApiKey: string, prompt: string, temperature: num
   if (!response.ok) throw new Error(`Gemini request failed: ${response.status}`)
   const data = await response.json()
   return data?.candidates?.[0]?.content?.parts?.[0]?.text || ''
+}
+
+function parseGeminiSseText(event: string) {
+  return event
+    .split('\n')
+    .map(line => line.trim())
+    .filter(line => line.startsWith('data:'))
+    .map(line => line.slice(5).trim())
+    .filter(data => data && data !== '[DONE]')
+    .map(data => {
+      try {
+        const json = JSON.parse(data)
+        return json?.candidates?.[0]?.content?.parts
+          ?.map((part: { text?: string }) => part.text ?? '')
+          .join('') ?? ''
+      } catch {
+        return ''
+      }
+    })
+    .join('')
 }
 
 function formatAttendees(attendees: MeetingAiContext['attendees']) {
@@ -279,6 +395,19 @@ function escapeRegExp(value: string) {
 
 function formatAnswerList(title: string, items: string[]) {
   return `${title}\n${items.map(item => `- ${item}`).join('\n')}`
+}
+
+function formatSummaryForText(summary: MeetingSummary) {
+  return [
+    ...summary.keyDiscussion,
+    ...summary.decisions,
+    ...summary.nextSteps,
+    ...summary.blockers,
+  ]
+    .filter(Boolean)
+    .slice(0, 5)
+    .map(item => `- ${item}`)
+    .join('\n')
 }
 
 function findSpeakerTurns(segments: Array<{ speakerName: string; text: string }>, target: string) {

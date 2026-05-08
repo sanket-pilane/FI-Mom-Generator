@@ -1,10 +1,14 @@
 [package]
 name = "mom-ai"
 version = "0.1.0"
+
 description = "A Tauri App"
 authors = ["you"]
 edition = "2021"
 
+[[bin]]
+name = "mom-ai"
+path = "src/main.rs"
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
 [lib]
@@ -28,6 +32,9 @@ tokio = { version = "1", features = ["full"] }
 cpal = "0.15"
 base64 = "0.21"
 anyhow = "1"
+dirs = "5"
+log = "0.4"
+simplelog = "0.12"
 
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.52", features = ["Win32_Media_Audio", "Win32_System_Com"] }

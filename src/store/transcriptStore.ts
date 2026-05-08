@@ -23,6 +23,8 @@ export interface MeetingAttendee {
   role: string
 }
 
+export type RepairStatus = 'idle' | 'repairing' | 'allClear'
+
 interface TranscriptState {
   segments: TranscriptSegment[]
   interimText: string
@@ -31,11 +33,18 @@ interface TranscriptState {
   meetingAttendees: MeetingAttendee[]
   meetingDomainTerms: string[]
   meetingDomainContext: string
+  runingSummary: string
+  lastSummaryAt: number | null
+  isSummaryUpdating: boolean
+  repairStatus: RepairStatus
   addSegment: (data: Omit<TranscriptSegment, 'id' | 'originalText' | 'isRepaired' | 'isManuallyEdited'>) => void
   updateSegment: (id: string, patch: Partial<TranscriptSegment>) => void
   setMeetingContext: (context: { attendees: MeetingAttendee[]; domainTerms: string[]; domainContext: string }) => void
   setInterim: (text: string) => void
   setRecording: (val: boolean) => void
+  setRunningSummary: (summary: string, updatedAt?: number) => void
+  setSummaryUpdating: (val: boolean) => void
+  setRepairStatus: (status: RepairStatus) => void
   clearAll: () => void
   getLastNSeconds: (n: number) => TranscriptSegment[]
 }
@@ -50,6 +59,10 @@ export const useTranscriptStore = create<TranscriptState>()(
       meetingAttendees: [],
       meetingDomainTerms: [],
       meetingDomainContext: '',
+      runingSummary: '',
+      lastSummaryAt: null,
+      isSummaryUpdating: false,
+      repairStatus: 'idle',
 
       addSegment: (data) => set(state => ({
         segments: [...state.segments, {
@@ -78,7 +91,23 @@ export const useTranscriptStore = create<TranscriptState>()(
         meetingStartTime: val ? Date.now() : null
       }),
 
-      clearAll: () => set({ segments: [], interimText: '' }),
+      setRunningSummary: (summary, updatedAt = Date.now()) => set({
+        runingSummary: summary,
+        lastSummaryAt: updatedAt,
+      }),
+
+      setSummaryUpdating: (val) => set({ isSummaryUpdating: val }),
+
+      setRepairStatus: (status) => set({ repairStatus: status }),
+
+      clearAll: () => set({
+        segments: [],
+        interimText: '',
+        runingSummary: '',
+        lastSummaryAt: null,
+        isSummaryUpdating: false,
+        repairStatus: 'idle',
+      }),
 
       getLastNSeconds: (n) => {
         const cutoff = Date.now() - n * 1000
@@ -92,6 +121,8 @@ export const useTranscriptStore = create<TranscriptState>()(
         meetingAttendees: s.meetingAttendees,
         meetingDomainTerms: s.meetingDomainTerms,
         meetingDomainContext: s.meetingDomainContext,
+        runingSummary: s.runingSummary,
+        lastSummaryAt: s.lastSummaryAt,
       })
     }
   )

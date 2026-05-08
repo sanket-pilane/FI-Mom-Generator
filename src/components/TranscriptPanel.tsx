@@ -1,13 +1,18 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { SpeakerBubble } from './SpeakerBubble'
 import { useTranscriptStore } from '../store/transcriptStore'
-import { FileText, Radio } from 'lucide-react'
+import { useSettingsStore } from '../store/settingsStore'
+import { generateRunningMeetingSummary } from '../utils/meetingAi'
+import { ChevronDown, ChevronUp, FileText, Radio, Sparkles } from 'lucide-react'
 
 export function TranscriptPanel() {
-  const { segments, interimText, isRecording } = useTranscriptStore()
+  const { segments, interimText, isRecording, runingSummary, lastSummaryAt, isSummaryUpdating } = useTranscriptStore()
+  const geminiApiKey = useSettingsStore(s => s.geminiApiKey)
   const bottomRef = useRef<HTMLDivElement>(null)
   const userScrolledRef = useRef(false)
+  const [summaryOpen, setSummaryOpen] = useState(false)
+  const [now, setNow] = useState(Date.now())
 
   // Auto-scroll to bottom unless user has scrolled up
   useEffect(() => {
@@ -15,6 +20,38 @@ export function TranscriptPanel() {
       bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
     }
   }, [segments])
+
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 30_000)
+    return () => clearInterval(timer)
+  }, [])
+
+  useEffect(() => {
+    if (!isRecording) return
+
+    const updateSummary = async () => {
+      const state = useTranscriptStore.getState()
+      const lastFiveMinutes = state.getLastNSeconds(300)
+      if (lastFiveMinutes.length === 0) return
+
+      state.setSummaryUpdating(true)
+      try {
+        const summary = await generateRunningMeetingSummary(
+          state.runingSummary,
+          lastFiveMinutes,
+          geminiApiKey
+        )
+        useTranscriptStore.getState().setRunningSummary(summary)
+      } catch (err) {
+        console.error('MOM AI running summary failed:', err)
+      } finally {
+        useTranscriptStore.getState().setSummaryUpdating(false)
+      }
+    }
+
+    const timer = setInterval(updateSummary, 300_000)
+    return () => clearInterval(timer)
+  }, [geminiApiKey, isRecording])
 
   return (
     <ScrollArea
@@ -25,6 +62,43 @@ export function TranscriptPanel() {
       }}
     >
       <div className="mx-auto w-full max-w-3xl space-y-3 px-4 py-5">
+        {(isRecording || runingSummary) && (
+          <div className="rounded-lg border border-border bg-card shadow-sm">
+            <button
+              type="button"
+              onClick={() => setSummaryOpen(open => !open)}
+              className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left"
+            >
+              <span className="flex min-w-0 items-center gap-2">
+                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+                  <Sparkles className="h-4 w-4" />
+                </span>
+                <span className="min-w-0">
+                  <span className="block text-sm font-semibold text-foreground">
+                    {isRecording ? 'Meeting Summary' : 'Final Meeting Summary'}
+                  </span>
+                  <span className="block truncate text-xs text-muted-foreground">
+                    {lastSummaryAt ? `Last updated ${formatRelativeTime(lastSummaryAt, now)} ago` : 'Waiting for first 5-minute update'}
+                  </span>
+                </span>
+              </span>
+              <span className="flex shrink-0 items-center gap-2 text-muted-foreground">
+                {isSummaryUpdating && <span className="h-2 w-2 rounded-full bg-primary animate-pulse" />}
+                {summaryOpen ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
+              </span>
+            </button>
+            {summaryOpen && (
+              <div className="border-t border-border px-4 py-3 text-sm leading-6 text-foreground">
+                {runingSummary ? (
+                  <div className="whitespace-pre-wrap">{runingSummary}</div>
+                ) : (
+                  <p className="text-muted-foreground">Summary will appear after the first automatic update.</p>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+
         {segments.length === 0 && (
           <div className="flex min-h-[320px] flex-col items-center justify-center rounded-lg border border-dashed border-border bg-card px-6 text-center shadow-sm">
             <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-lg bg-primary/10 text-primary">
@@ -52,4 +126,15 @@ export function TranscriptPanel() {
       </div>
     </ScrollArea>
   )
+}
+
+function formatRelativeTime(timestamp: number, now: number) {
+  const seconds = Math.max(0, Math.floor((now - timestamp) / 1000))
+  if (seconds < 60) return 'just now'
+
+  const minutes = Math.floor(seconds / 60)
+  if (minutes < 60) return `${minutes} min`
+
+  const hours = Math.floor(minutes / 60)
+  return `${hours} hr`
 }

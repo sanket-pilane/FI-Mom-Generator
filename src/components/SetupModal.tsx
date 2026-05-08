@@ -45,7 +45,7 @@ export function SetupModal({ open, onOpenChange, onStart }: Props) {
           <DialogTitle>Quick setup for best accuracy</DialogTitle>
         </DialogHeader>
 
-        <div className="space-y-4 py-2">
+        <div className="max-h-[min(68vh,520px)] space-y-4 overflow-y-auto py-2 pr-1">
           <div>
             <Label className="text-sm mb-2 block">Attendees today</Label>
             <div className="flex gap-2 mb-2">
@@ -53,13 +53,15 @@ export function SetupModal({ open, onOpenChange, onStart }: Props) {
               <Input placeholder="Role" value={newRole} onChange={e => setNewRole(e.target.value)} className="w-28" />
               <Button variant="outline" size="sm" onClick={addAttendee}>Add</Button>
             </div>
-            <div className="flex flex-wrap gap-1.5">
-              {attendees.map((a, i) => (
-                <Badge key={i} variant="secondary" className="cursor-pointer"
-                  onClick={() => setAttendees(attendees.filter((_, j) => j !== i))}>
-                  {a.name} {a.role && `· ${a.role}`} ×
-                </Badge>
-              ))}
+            <div className="max-h-32 overflow-y-auto rounded-lg border border-border bg-background/60 p-2">
+              <div className="flex flex-wrap gap-1.5">
+                {attendees.map((a, i) => (
+                  <Badge key={i} variant="secondary" className="cursor-pointer"
+                    onClick={() => setAttendees(attendees.filter((_, j) => j !== i))}>
+                    {a.name} {a.role && `- ${a.role}`} x
+                  </Badge>
+                ))}
+              </div>
             </div>
           </div>
 

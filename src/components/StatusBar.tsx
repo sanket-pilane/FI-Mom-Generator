@@ -11,7 +11,7 @@ interface Props {
 }
 
 export function StatusBar({ onStop, onGenerateMOM }: Props) {
-  const { isRecording, meetingStartTime } = useTranscriptStore()
+  const { isRecording, meetingStartTime, repairStatus } = useTranscriptStore()
   const hasSegments = useTranscriptStore(s => s.segments.length > 0)
   const hasTranscriptContent = useTranscriptStore(s => s.segments.length > 0 || s.interimText.trim().length > 0)
   const [elapsed, setElapsed] = useState('00:00')
@@ -94,6 +94,7 @@ export function StatusBar({ onStop, onGenerateMOM }: Props) {
             </span>
           </span>
         )}
+        {isRecording && <RepairStatusIndicator status={repairStatus} />}
         {hasTranscriptContent && (
           <Button variant="outline" size="sm" onClick={handleSave}>
             <FileText className="w-4 h-4 mr-1.5" />
@@ -119,4 +120,20 @@ export function StatusBar({ onStop, onGenerateMOM }: Props) {
 
 function formatLevel(value: number) {
   return `${Math.min(99, Math.round(value * 300))}%`
+}
+
+function RepairStatusIndicator({ status }: { status: 'idle' | 'repairing' | 'allClear' }) {
+  const label = status === 'repairing' ? 'Repairing...' : status === 'allClear' ? 'All clear' : 'Repair idle'
+  const dotClass = status === 'repairing'
+    ? 'bg-yellow-400 animate-pulse'
+    : status === 'allClear'
+      ? 'bg-emerald-500'
+      : 'bg-slate-400'
+
+  return (
+    <span className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border bg-background px-2.5 text-xs font-medium text-foreground">
+      <span className={`h-2 w-2 rounded-full ${dotClass}`} />
+      {label}
+    </span>
+  )
 }
