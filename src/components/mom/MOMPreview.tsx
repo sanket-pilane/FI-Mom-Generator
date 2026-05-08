@@ -1,4 +1,5 @@
 import { Clipboard, FileText, RotateCcw } from 'lucide-react'
+import { useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { useMOMStore } from '../../store/momStore'
 import { copyMOMToClipboard, exportMOMToDOCX, exportMOMToPDF } from '../../utils/momExport'
@@ -12,6 +13,7 @@ export function MOMPreview({ onStartNewMOM }: Props) {
   const generatedMOM = useMOMStore(s => s.generatedMOM)
   const updateGeneratedMOM = useMOMStore(s => s.updateGeneratedMOM)
   const resetMOM = useMOMStore(s => s.resetMOM)
+  const [notice, setNotice] = useState('')
 
   if (!generatedMOM) {
     return (
@@ -26,6 +28,26 @@ export function MOMPreview({ onStartNewMOM }: Props) {
     resetMOM()
     onStartNewMOM()
   }
+  const notify = (message: string) => {
+    setNotice(message)
+    window.setTimeout(() => setNotice(''), 3500)
+  }
+  const runExport = async (type: 'pdf' | 'docx') => {
+    try {
+      const path = type === 'pdf' ? await exportMOMToPDF(generatedMOM) : await exportMOMToDOCX(generatedMOM)
+      notify(`MOM ${type.toUpperCase()} saved${path ? `: ${path}` : '.'}`)
+    } catch (err) {
+      if (err !== 'Save cancelled') notify(`Failed to save MOM ${type.toUpperCase()}: ${err instanceof Error ? err.message : String(err)}`)
+    }
+  }
+  const copyText = async () => {
+    try {
+      await copyMOMToClipboard(generatedMOM)
+      notify('MOM copied to clipboard.')
+    } catch (err) {
+      notify(`Failed to copy MOM: ${err instanceof Error ? err.message : String(err)}`)
+    }
+  }
 
   return (
     <section className="flex h-full min-h-0 flex-col overflow-hidden rounded-lg border border-border bg-card shadow-sm">
@@ -35,14 +57,14 @@ export function MOMPreview({ onStartNewMOM }: Props) {
           <p className="text-xs text-muted-foreground">Click any field to edit before export.</p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <Button onClick={() => exportMOMToPDF(generatedMOM)}>
+          <Button onClick={() => runExport('pdf')}>
             <FileText className="h-4 w-4" />
             Export PDF
           </Button>
-          <Button variant="outline" onClick={() => exportMOMToDOCX(generatedMOM)}>
+          <Button variant="outline" onClick={() => runExport('docx')}>
             Export DOCX
           </Button>
-          <Button variant="ghost" onClick={() => copyMOMToClipboard(generatedMOM)}>
+          <Button variant="ghost" onClick={copyText}>
             <Clipboard className="h-4 w-4" />
             Copy to Clipboard
           </Button>
@@ -52,6 +74,11 @@ export function MOMPreview({ onStartNewMOM }: Props) {
           </Button>
         </div>
       </div>
+      {notice && (
+        <div className="shrink-0 border-b border-border bg-emerald-500/10 px-4 py-2 text-sm font-medium text-emerald-700 dark:text-emerald-400">
+          {notice}
+        </div>
+      )}
 
       <div className="min-h-0 flex-1 overflow-auto bg-background p-5">
         <div className="mx-auto max-w-4xl rounded-lg border border-border bg-card p-6 shadow-sm">

@@ -11,20 +11,22 @@ import SettingsPage from './pages/SettingsPage'
 import MeetingsPage from './pages/MeetingsPage'
 import AnalyticsPage from './pages/AnalyticsPage'
 import MOMPage from './pages/MOMPage'
+import GeneratedMOMsPage from './pages/GeneratedMOMsPage'
 import { SetupModal } from './components/SetupModal'
 import { MeetingDetectedBanner } from './components/MeetingDetectedBanner'
-import { BarChart3, Bot, ClipboardList, FileText, Folder, Settings } from 'lucide-react'
+import { BarChart3, Bot, ClipboardList, FileText, Folder, ListChecks, Settings } from 'lucide-react'
 import { buildLocalSummary } from './utils/meetingAi'
 import { createMeetingFileName, createMeetingTitle, formatMeetingRecord, saveMeetingFile } from './utils/meetingFiles'
 import { saveMeetingToCloud } from './utils/cloudMeetings'
 import { useMOMStore } from './store/momStore'
 import { formatTranscriptAsTxt } from './utils/transcriptFormatter'
 
-type View = 'transcript' | 'mom' | 'settings' | 'analytics' | 'meetings' | 'insights'
+type View = 'transcript' | 'mom' | 'generatedMoms' | 'settings' | 'analytics' | 'meetings' | 'insights'
 
 const navItems = [
   { id: 'transcript' as const, label: 'Transcript', icon: FileText },
   { id: 'mom' as const, label: 'MOM', icon: ClipboardList },
+  { id: 'generatedMoms' as const, label: 'Generated MOMs', icon: ListChecks },
   { id: 'meetings' as const, label: 'Meetings', icon: Folder },
   { id: 'analytics' as const, label: 'Analytics', icon: BarChart3 },
   { id: 'insights' as const, label: 'AI Insights', icon: Bot },
@@ -255,6 +257,7 @@ export default function App() {
           />
         )}
         {view === 'mom' && <MOMPage onStartNewMOM={() => setView('transcript')} />}
+        {view === 'generatedMoms' && <GeneratedMOMsPage />}
         {view === 'meetings' && <MeetingsPage />}
         {view === 'analytics' && <AnalyticsPage />}
         {view === 'insights' && (

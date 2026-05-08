@@ -9,6 +9,12 @@ export interface MeetingSummary {
 
 type SummarySegment = Pick<TranscriptSegment, 'speakerName' | 'text' | 'timestamp'>
 
+interface MeetingAiContext {
+  attendees?: Array<{ name: string; role: string }>
+  domainTerms?: string[]
+  domainContext?: string
+}
+
 const emptySummary: MeetingSummary = {
   keyDiscussion: [],
   decisions: [],
@@ -18,16 +24,18 @@ const emptySummary: MeetingSummary = {
 
 export function formatSegmentsForAi(segments: TranscriptSegment[]) {
   return segments
-    .map(segment => `${normalizeSpeakerName(segment.speakerName)}: ${segment.text}`)
+    .map(segment => `[${new Date(segment.timestamp).toLocaleTimeString()}] ${normalizeSpeakerName(segment.speakerName)}: ${segment.text}`)
     .join('\n')
 }
 
-export async function generateMeetingSummary(segments: TranscriptSegment[], geminiApiKey: string) {
+export async function generateMeetingSummary(segments: TranscriptSegment[], geminiApiKey: string, context: MeetingAiContext = {}) {
   if (segments.length === 0) return emptySummary
 
   if (geminiApiKey.trim()) {
     try {
-      const prompt = `Summarize this meeting transcript into strict JSON.
+      const prompt = `You are FI MOM's meeting intelligence assistant for Indian professional meetings.
+
+Use the attendee roles, domain terms, timestamps, and complete transcript to produce a grounded summary.
 
 Return only:
 {
@@ -38,6 +46,11 @@ Return only:
 }
 
 Keep each item short, specific, and grounded only in the transcript.
+Do not invent information. Preserve names and business terms exactly.
+
+Meeting context: ${context.domainContext || 'General business meeting'}
+Known attendees: ${formatAttendees(context.attendees)}
+Domain terms: ${context.domainTerms?.length ? context.domainTerms.join(', ') : 'None provided'}
 
 Transcript:
 ${formatSegmentsForAi(segments)}`
@@ -53,23 +66,33 @@ ${formatSegmentsForAi(segments)}`
   return buildLocalSummary(segments)
 }
 
-export async function askMeetingAi(segments: TranscriptSegment[], question: string, geminiApiKey: string) {
+export async function askMeetingAi(segments: TranscriptSegment[], question: string, geminiApiKey: string, context: MeetingAiContext = {}) {
   const cleanQuestion = question.trim()
   if (!cleanQuestion) return ''
   if (segments.length === 0) return 'No transcript is available yet.'
 
   if (geminiApiKey.trim()) {
     try {
-      const prompt = `You are a meeting assistant. Answer the question using only this transcript.
-If the transcript does not contain the answer, say that it was not mentioned.
-Keep the answer concise and include speaker names when useful.
+      const prompt = `You are FI MOM's Gemini-powered meeting chat assistant.
+
+Answer the user's question using only the transcript and meeting context below.
+Accuracy rules:
+- If the transcript does not contain the answer, say it was not mentioned.
+- Include speaker names and timestamps when useful.
+- Resolve references using attendee roles and domain terms.
+- Keep the answer concise, formal, and specific.
+- Do not invent decisions, deadlines, owners, or attendees.
+
+Meeting context: ${context.domainContext || 'General business meeting'}
+Known attendees: ${formatAttendees(context.attendees)}
+Domain terms: ${context.domainTerms?.length ? context.domainTerms.join(', ') : 'None provided'}
 
 Question: ${cleanQuestion}
 
 Transcript:
 ${formatSegmentsForAi(segments)}`
 
-      const text = await callGemini(geminiApiKey, prompt, 0.2)
+      const text = await callGemini(geminiApiKey, prompt, 0.1)
       if (text.trim()) return text.trim()
     } catch (err) {
       console.error('MOM AI chat failed, using local fallback:', err)
@@ -87,7 +110,7 @@ async function callGemini(geminiApiKey: string, prompt: string, temperature: num
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         contents: [{ parts: [{ text: prompt }] }],
-        generationConfig: { temperature, maxOutputTokens: 1536 }
+        generationConfig: { temperature, maxOutputTokens: 3072 }
       })
     }
   )
@@ -95,6 +118,12 @@ async function callGemini(geminiApiKey: string, prompt: string, temperature: num
   if (!response.ok) throw new Error(`Gemini request failed: ${response.status}`)
   const data = await response.json()
   return data?.candidates?.[0]?.content?.parts?.[0]?.text || ''
+}
+
+function formatAttendees(attendees: MeetingAiContext['attendees']) {
+  return attendees?.length
+    ? attendees.map(attendee => attendee.role ? `${attendee.name} (${attendee.role})` : attendee.name).join(', ')
+    : 'Unknown'
 }
 
 function parseSummaryJson(text: string): MeetingSummary | null {

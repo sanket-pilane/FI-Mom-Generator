@@ -71,7 +71,7 @@ export async function exportMOMToPDF(mom: GeneratedMOM) {
   y = actionTable(doc, 'Action Items for Client', mom.actionItemsClient, y)
 
   addPdfFooters(doc)
-  await saveBinary(sanitizeMOMFileName(mom, 'pdf'), doc.output('arraybuffer'), 'application/pdf')
+  return saveBinary(sanitizeMOMFileName(mom, 'pdf'), doc.output('arraybuffer'), 'application/pdf')
 }
 
 export async function exportMOMToDOCX(mom: GeneratedMOM) {
@@ -108,7 +108,7 @@ export async function exportMOMToDOCX(mom: GeneratedMOM) {
   })
 
   const blob = await Packer.toBlob(doc)
-  await saveBinary(sanitizeMOMFileName(mom, 'docx'), await blob.arrayBuffer(), 'application/vnd.openxmlformats-officedocument.wordprocessingml.document')
+  return saveBinary(sanitizeMOMFileName(mom, 'docx'), await blob.arrayBuffer(), 'application/vnd.openxmlformats-officedocument.wordprocessingml.document')
 }
 
 export async function copyMOMToClipboard(mom: GeneratedMOM) {
@@ -200,11 +200,10 @@ function actionParagraphs(items: MOMActionItem[]) {
 async function saveBinary(fileName: string, content: ArrayBuffer, type: string) {
   if ('__TAURI__' in window) {
     const { invoke } = await import('@tauri-apps/api/core')
-    await invoke('save_export_file', {
+    return invoke<string>('save_export_file', {
       fileName,
       contentBase64: arrayBufferToBase64(content),
     })
-    return
   }
 
   const blob = new Blob([content], { type })
@@ -216,6 +215,7 @@ async function saveBinary(fileName: string, content: ArrayBuffer, type: string) 
   anchor.click()
   anchor.remove()
   URL.revokeObjectURL(url)
+  return fileName
 }
 
 function arrayBufferToBase64(buffer: ArrayBuffer) {

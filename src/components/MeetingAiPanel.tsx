@@ -26,6 +26,9 @@ interface Props {
 
 export function MeetingAiPanel({ summaryRequestId }: Props) {
   const segments = useTranscriptStore(s => s.segments)
+  const meetingAttendees = useTranscriptStore(s => s.meetingAttendees)
+  const meetingDomainTerms = useTranscriptStore(s => s.meetingDomainTerms)
+  const meetingDomainContext = useTranscriptStore(s => s.meetingDomainContext)
   const geminiApiKey = useSettingsStore(s => s.geminiApiKey)
   const [question, setQuestion] = useState('')
   const [messages, setMessages] = useState<ChatMessage[]>([])
@@ -36,7 +39,11 @@ export function MeetingAiPanel({ summaryRequestId }: Props) {
   const handleGenerateSummary = async () => {
     setLoadingSummary(true)
     try {
-      const nextSummary = await generateMeetingSummary(segments, geminiApiKey)
+      const nextSummary = await generateMeetingSummary(segments, geminiApiKey, {
+        attendees: meetingAttendees,
+        domainTerms: meetingDomainTerms,
+        domainContext: meetingDomainContext,
+      })
       setSummary(nextSummary)
       setMessages(current => [
         ...current,
@@ -60,7 +67,11 @@ export function MeetingAiPanel({ summaryRequestId }: Props) {
     setMessages(current => [...current, { role: 'user', text: prompt }])
     setLoadingChat(true)
     try {
-      const answer = await askMeetingAi(segments, prompt, geminiApiKey)
+      const answer = await askMeetingAi(segments, prompt, geminiApiKey, {
+        attendees: meetingAttendees,
+        domainTerms: meetingDomainTerms,
+        domainContext: meetingDomainContext,
+      })
       setMessages(current => [...current, { role: 'assistant', text: answer }])
     } finally {
       setLoadingChat(false)

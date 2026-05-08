@@ -3,8 +3,10 @@ import { Bot, Loader2, Send, UserRound } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { useMOMStore } from '../../store/momStore'
+import { useMOMArchiveStore } from '../../store/momArchiveStore'
 import { useSettingsStore } from '../../store/settingsStore'
 import { generateFinalMOM, lookupGapFieldInTranscript } from '../../utils/momAi'
+import { saveGeneratedMOMToCloud } from '../../utils/cloudMoms'
 
 export function GapChatInterface() {
   const transcriptText = useMOMStore(s => s.transcriptText)
@@ -23,6 +25,8 @@ export function GapChatInterface() {
   const setGeneratingMOM = useMOMStore(s => s.setGeneratingMOM)
   const setGenerationError = useMOMStore(s => s.setGenerationError)
   const setGeneratedMOM = useMOMStore(s => s.setGeneratedMOM)
+  const addGeneratedMOM = useMOMArchiveStore(s => s.addGeneratedMOM)
+  const updateGeneratedMOMRecord = useMOMArchiveStore(s => s.updateGeneratedMOMRecord)
   const previousStep = useMOMStore(s => s.previousStep)
   const geminiApiKey = useSettingsStore(s => s.geminiApiKey)
   const [answer, setAnswer] = useState('')
@@ -109,6 +113,26 @@ export function GapChatInterface() {
         userAnswers,
       }, geminiApiKey)
       setGeneratedMOM(mom)
+      const record = addGeneratedMOM(mom)
+      saveGeneratedMOMToCloud(record)
+        .then(result => {
+          if (result.status === 'synced') {
+            updateGeneratedMOMRecord(record.id, {
+              cloudId: result.cloudId,
+              cloudSyncStatus: 'synced',
+              cloudSyncError: undefined,
+            })
+          } else {
+            updateGeneratedMOMRecord(record.id, {
+              cloudSyncStatus: 'skipped',
+              cloudSyncError: result.reason,
+            })
+          }
+        })
+        .catch(err => updateGeneratedMOMRecord(record.id, {
+          cloudSyncStatus: 'failed',
+          cloudSyncError: err instanceof Error ? err.message : String(err),
+        }))
     } catch (err) {
       setGenerationError(err instanceof Error ? err.message : String(err))
     }
