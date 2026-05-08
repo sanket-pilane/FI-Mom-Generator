@@ -185,49 +185,71 @@ fn sanitize_file_name(file_name: &str) -> String {
 
 #[cfg(target_os = "windows")]
 fn webview2_runtime_path() -> Option<std::path::PathBuf> {
-    webview2_candidate_paths()
-        .into_iter()
-        .find(|path| path.exists())
+    // 1. Registry check (most reliable — covers Evergreen installs managed by EdgeUpdate)
+    if webview2_registry_present() {
+        // The app is already running which proves WebView2 is present.
+        // Return a descriptive path so the UI shows something useful.
+        return Some(std::path::PathBuf::from("Installed (Evergreen via EdgeUpdate)"));
+    }
+
+    // 2. Filesystem scan — modern installs use a versioned subdirectory under Application\
+    for base in webview2_application_dirs() {
+        // Direct path (older fixed-version installs)
+        let direct = base.join("msedgewebview2.exe");
+        if direct.exists() {
+            return Some(direct);
+        }
+        // Versioned subdirectory (standard Evergreen install layout)
+        if let Ok(entries) = std::fs::read_dir(&base) {
+            for entry in entries.flatten() {
+                let candidate = entry.path().join("msedgewebview2.exe");
+                if candidate.exists() {
+                    return Some(candidate);
+                }
+            }
+        }
+    }
+
+    None
+}
+
+#[cfg(target_os = "windows")]
+fn webview2_registry_present() -> bool {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+    // Three registry locations Microsoft uses for WebView2 Evergreen installs
+    let keys = [
+        r"HKCU\Software\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}",
+        r"HKLM\SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}",
+        r"HKLM\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}",
+    ];
+
+    keys.iter().any(|key| {
+        std::process::Command::new("reg")
+            .args(["query", key, "/v", "pv"])
+            .creation_flags(CREATE_NO_WINDOW)
+            .output()
+            .map(|o| o.status.success())
+            .unwrap_or(false)
+    })
+}
+
+#[cfg(target_os = "windows")]
+fn webview2_application_dirs() -> Vec<std::path::PathBuf> {
+    ["ProgramFiles(x86)", "ProgramFiles", "LOCALAPPDATA"]
+        .iter()
+        .filter_map(|var| std::env::var_os(var))
+        .map(|p| {
+            std::path::PathBuf::from(p)
+                .join("Microsoft")
+                .join("EdgeWebView")
+                .join("Application")
+        })
+        .collect()
 }
 
 #[cfg(not(target_os = "windows"))]
 fn webview2_runtime_path() -> Option<std::path::PathBuf> {
     None
-}
-
-#[cfg(target_os = "windows")]
-fn webview2_candidate_paths() -> Vec<std::path::PathBuf> {
-    let mut paths = Vec::new();
-
-    if let Some(program_files_x86) = std::env::var_os("ProgramFiles(x86)") {
-        paths.push(
-            std::path::PathBuf::from(program_files_x86)
-                .join("Microsoft")
-                .join("EdgeWebView")
-                .join("Application")
-                .join("msedgewebview2.exe"),
-        );
-    }
-
-    if let Some(program_files) = std::env::var_os("ProgramFiles") {
-        paths.push(
-            std::path::PathBuf::from(program_files)
-                .join("Microsoft")
-                .join("EdgeWebView")
-                .join("Application")
-                .join("msedgewebview2.exe"),
-        );
-    }
-
-    if let Some(local_app_data) = std::env::var_os("LOCALAPPDATA") {
-        paths.push(
-            std::path::PathBuf::from(local_app_data)
-                .join("Microsoft")
-                .join("EdgeWebView")
-                .join("Application")
-                .join("msedgewebview2.exe"),
-        );
-    }
-
-    paths
 }

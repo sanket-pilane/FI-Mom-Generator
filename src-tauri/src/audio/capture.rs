@@ -4,7 +4,7 @@ use crate::audio::processor::{build_collector_stream, run_mixer_emitter};
 use crate::audio::processor::build_and_run_stream;
 use cpal::traits::{DeviceTrait, HostTrait};
 use std::sync::{Arc, Mutex};
-use tauri::AppHandle;
+use tauri::{AppHandle, Emitter};
 
 pub struct AudioCapture {
     pub is_running: Arc<Mutex<bool>>,
@@ -46,6 +46,10 @@ pub fn start_capture(app: AppHandle, capture: Arc<Mutex<AudioCapture>>) -> anyho
         *running = true;
     }
 
+    // Clone app handle so inner threads can emit error events
+    #[cfg(target_os = "windows")]
+    let app_for_mic = app.clone();
+
     // MUST spawn dedicated thread for CPAL on Windows
     std::thread::spawn(move || {
         // Initialize COM on this thread (required for WASAPI on Windows)
@@ -79,17 +83,31 @@ pub fn start_capture(app: AppHandle, capture: Arc<Mutex<AudioCapture>>) -> anyho
                     .ok();
                 }
                 let h = cpal::default_host();
-                if let Some(dev) = h.default_input_device() {
-                    if let Ok(cfg) = dev.default_input_config() {
-                        if let Ok(name) = dev.name() {
-                            log::info!("Mic capture device: {name} ({:?})", cfg.sample_format());
+                match h.default_input_device() {
+                    Some(dev) => {
+                        match dev.default_input_config() {
+                            Ok(cfg) => {
+                                if let Ok(name) = dev.name() {
+                                    log::info!("Mic capture device: {name} ({:?})", cfg.sample_format());
+                                }
+                                build_collector_stream(&dev, cfg, mic_running, mic_buf_c);
+                            }
+                            Err(e) => {
+                                log::error!("Mic capture failed: could not get default input config: {e}");
+                                app_for_mic.emit(
+                                    "audio-capture-error",
+                                    format!("Microphone config error: {e}. Try unplugging and reconnecting your microphone, then restart the app."),
+                                ).ok();
+                            }
                         }
-                        build_collector_stream(&dev, cfg, mic_running, mic_buf_c);
-                    } else {
-                        log::error!("Mic capture failed: could not get default input config");
                     }
-                } else {
-                    log::error!("Mic capture failed: no input device found");
+                    None => {
+                        log::error!("Mic capture failed: no input device found");
+                        app_for_mic.emit(
+                            "audio-capture-error",
+                            "No microphone detected. Please connect a microphone and enable microphone access: Settings → Privacy & security → Microphone → Let desktop apps access your microphone.",
+                        ).ok();
+                    }
                 }
             });
 

@@ -48,7 +48,17 @@ export const useMOMArchiveStore = create<MOMArchiveState>()(
 
       upsertGeneratedMOMs: (records) => set(state => {
         const next = new Map(state.moms.map(record => [record.id, record]))
-        records.forEach(record => next.set(record.id, { ...next.get(record.id), ...record }))
+        records.forEach(incoming => {
+          const local = next.get(incoming.id)
+          if (!local) {
+            next.set(incoming.id, incoming)
+          } else {
+            next.set(incoming.id, incoming.updatedAt > local.updatedAt
+              ? { ...local, ...incoming }
+              : { ...incoming, ...local }
+            )
+          }
+        })
         return { moms: Array.from(next.values()).sort((a, b) => b.createdAt - a.createdAt) }
       }),
 

@@ -78,16 +78,18 @@ function mapRowToMeeting(row: CloudMeetingRow): MeetingRecord {
   const startedAt = row.started_at ? Date.parse(row.started_at) : null
   const endedAt = Date.parse(row.ended_at)
 
+  const cloudSyncedAt = Date.now()
   return {
     id: row.id,
     title: row.title,
     createdAt: Number.isFinite(createdAt) ? createdAt : Date.now(),
+    updatedAt: Number.isFinite(endedAt) ? endedAt : Date.now(),
     startedAt: startedAt && Number.isFinite(startedAt) ? startedAt : null,
     endedAt: Number.isFinite(endedAt) ? endedAt : Date.now(),
     durationSeconds: row.duration_seconds ?? 0,
     fileName: row.file_name,
     cloudId: row.id,
-    cloudSyncedAt: Date.now(),
+    cloudSyncedAt,
     cloudSyncStatus: 'synced',
     transcriptText: row.transcript_text,
     summary: row.summary ?? buildLocalSummary(segments),

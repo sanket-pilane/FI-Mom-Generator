@@ -1,0 +1,189 @@
+# FI MOM — CLAUDE.md
+
+Project context for resuming work efficiently. Owner: Pritam@fristinetech.com. Dev: sanket-pilane.
+
+---
+
+## Project Summary
+
+**FI MOM** is a Windows desktop app (Tauri v2) for Fristine Tech's internal operations team. It records meeting audio (mic + system audio), transcribes live via Deepgram, repairs transcripts with Gemini, and generates structured Minutes of Meeting (MOM) documents through a 3-step AI workflow. MOMs can be exported to PDF/DOCX and optionally synced to Supabase.
+
+Primary users: Indian B2B operations team. Transcripts contain Hinglish, Indian names, domain-specific jargon.
+
+---
+
+## Tech Stack
+
+| Layer | Technology |
+|---|---|
+| Desktop shell | Tauri v2 (Rust backend) |
+| Frontend | React 19, TypeScript, Vite 7 |
+| Styling | Tailwind CSS v4, shadcn/ui primitives |
+| State | Zustand v5 (persist middleware to localStorage) |
+| STT | Deepgram Nova-3 (WebSocket, diarization) |
+| AI | Gemini (configurable model, default `gemini-2.0-flash`) |
+| Audio (Windows) | CPAL + WASAPI loopback (3-thread: mic + loopback + mixer) |
+| Cloud (optional) | Supabase (meetings + MOMs sync) |
+| Exports | jsPDF, docx library |
+
+**Rust crates**: tauri 2, cpal 0.15, anyhow, serde, base64, simplelog, windows 0.52 (`Win32_Media_Audio`, `Win32_System_Com`).
+
+---
+
+## Directory Layout
+
+```
+src/
+  pages/          TranscriptPage, MOMPage, MeetingsPage, GeneratedMOMsPage,
+                  SettingsPage, AnalyticsPage, PreMeetingBriefPage, MOMTemplatesPage
+  components/
+    mom/          TranscriptReview, GapChatInterface, MOMPreview
+    ui/           shadcn primitives (button, badge, card, scroll-area, etc.)
+    SetupModal, TranscriptPanel, MeetingAiPanel, StatusBar, MeetingDetectedBanner
+  store/          meetingStore, transcriptStore, momStore, momArchiveStore,
+                  settingsStore, momTemplateStore
+  hooks/          useDeepgram, useAudioCapture, useGeminiRepair
+  utils/          momAi, momPrompts, momFormatter, momExport, momTemplates,
+                  meetingAi, meetingFiles, cloudMeetings, cloudMoms,
+                  speakerMapper, transcriptFormatter, momFileLoader, apiKeys
+src-tauri/src/
+  commands.rs     Tauri commands (audio, file I/O, diagnostics)
+  audio/          capture.rs (3-thread Windows audio), processor.rs
+  detection/      meeting_detector.rs (Zoom/Teams/Webex process polling)
+  lib.rs, main.rs
+```
+
+---
+
+## Key Data Flows
+
+**Recording**: SetupModal → `speakerMapper.init()` → Deepgram WebSocket connect → `start_audio_capture` (CPAL threads) → `audio-chunk` events → Deepgram WebSocket → `addSegment()` in transcriptStore. Parallel: `useGeminiRepair` loop every 90s (fires only if ≥5 new segments and low-confidence segments exist).
+
+**Stop recording**: Snapshot transcriptStore → `addMeeting()` → `saveMeetingFile()` (Tauri) → `saveMeetingToCloud()` (Supabase, debounced).
+
+**MOM generation**: TranscriptPage "Generate MOM" → `momStore.setTranscript()` → MOMPage. Step 1 (Review): Gemini repairs transcript. Step 2 (Gaps): Gemini detects missing fields → dynamic Q&A fills gaps. Step 3 (Preview): Gemini generates final MOM JSON → editable preview → export PDF/DOCX → save to `momArchiveStore`.
+
+---
+
+## Zustand Stores
+
+| Store | localStorage key | Persists |
+|---|---|---|
+| settingsStore | `mom-ai-settings` | all fields |
+| meetingStore | `mom-ai-meetings` | meetings[] (max 100) |
+| transcriptStore | `mom-ai-transcript` | segments, attendees, speakerMap, summary |
+| momStore | `fi-mom-workflow` | step, transcript, gapAnalysis, questions, chatHistory, generatedMOM |
+| momArchiveStore | `fi-mom-generated-moms` | moms[] |
+| momTemplateStore | `fi-mom-template` | selectedTemplateId |
+
+`momStore` excludes `isProcessing`, `processingMessage`, `processingError`, `isGeneratingMOM`, `generationError` from persistence (transient UI state).
+
+---
+
+## Settings / Environment Variables
+
+API keys are stored in `settingsStore` (localStorage) — UI-entered, not env vars for production. Env var fallbacks exist for dev:
+- `VITE_GEMINI_API_KEY`, `VITE_DEEPGRAM_API_KEY` — dev fallback via `normalizeApiKeyInput()`
+- `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` — required to enable cloud sync
+- `VITE_SUPABASE_MEETINGS_TABLE` (default: `mom_ai_meetings`), `VITE_SUPABASE_MOMS_TABLE` (default: `fi_generated_moms`)
+
+Settings → AI tab has: Gemini API key, Gemini model selector (gemini-2.0-flash default), domain terms.
+Settings → Audio tab has: Deepgram key, confidence threshold, runtime diagnostics.
+
+---
+
+## Code Style & Conventions
+
+- **TypeScript strict mode.** No `any` except where Gemini JSON responses are being normalized.
+- **React**: functional components only, hooks for logic. No class components.
+- **State**: all shared state in Zustand stores. No prop-drilling beyond 1 level.
+- **Utils**: pure functions, no class instances, no side effects beyond explicit async calls.
+- **Naming**: `camelCase` for functions/variables, `PascalCase` for components/types. Store files: `useXxxStore`. Hook files: `useXxx`.
+- **Comments**: only when WHY is non-obvious. No JSDoc, no task-tracking comments.
+- **Tailwind**: utility classes only, no CSS modules, no inline style objects.
+- **Rust**: `match` over `unwrap()`. All new Tauri commands go in `commands.rs`. Audio code stays in `audio/`. Silent failures must emit a Tauri event — no `eprintln!` in production paths.
+- **No test files exist.** No test framework configured. Manual QA only.
+
+---
+
+## Active Features & Status
+
+| Feature | Status | Notes |
+|---|---|---|
+| Live transcription | ✅ Done | Deepgram Nova-3, diarization, en-IN default |
+| Live Gemini repair | ✅ Done | Background 90s loop, ≥5 new segments gate |
+| MOM 3-step workflow | ✅ Done | Review → Gaps → Preview |
+| PDF/DOCX export | ✅ Done | jsPDF + docx |
+| Meeting history | ✅ Done | Full-text search across transcripts + MOMs |
+| MOM archive | ✅ Done | Local + Supabase sync |
+| Pre-meeting brief | ✅ Done | Gemini from pasted MOM/agenda |
+| MOM templates | ✅ Done | Operation Team Doubts (default) + Client Review |
+| File upload for MOM | ✅ Done | TXT/PDF/DOCX → MOM generation |
+| Google Meet detection | ❌ Removed | Was false-positive on any Chrome/Edge open; removed in this session. No replacement yet. |
+| macOS audio | ⚠️ Partial | Mic only. WASAPI loopback is Windows-only. ScreenCaptureKit TODO in processor.rs. |
+| Linux | ❌ Not supported | `get_running_processes()` returns empty on Linux |
+
+---
+
+## Known Bugs & Issues
+
+1. **`runingSummary` typo** — `transcriptStore.ts` has `runingSummary` (missing second 'n'). Renaming requires updating all consumers (TranscriptPanel, meetingAi.ts, App.tsx). Not critical, just cosmetic.
+
+2. **`momAi.parseJson` throws on malformed Gemini response** — if Gemini returns non-JSON text (rare, but happens on quota errors or network hiccups), the entire MOM step fails with an uncaught exception. Should be wrapped in a try/catch with a user-friendly error.
+
+3. **Meeting detector 5s poll** — `start_detection_loop` polls every 5 seconds and never stops, even after the app window is closed. No cleanup/cancellation mechanism. Low impact but wastes a thread.
+
+4. **WebView2 bundling** — `tauri.conf.json` uses `embedBootstrapper` which requires internet on target machine during install. On offline machines, WebView2 may not install. Consider switching to `offlineInstaller` for distribution (increases installer size ~150MB).
+
+5. **`upsertMeetings` `updatedAt` fallback** — Older meetings in localStorage predate the `updatedAt` field addition. They'll have `undefined` for `updatedAt` and the conflict resolution uses `createdAt` as fallback. Works correctly but worth noting if schema evolves.
+
+6. **Deepgram `multi` language mode** — The settings allow `multi` (Hinglish/auto-detect) but Deepgram Nova-3 behavior with `language=multi` is not well-tested for Indian English. May degrade diarization accuracy.
+
+---
+
+## Next TODOs (Unimplemented / Planned)
+
+- **Google Meet detection** — Need a replacement for removed browser-based detection. Options: user-triggered "I'm in a meeting" button, window title inspection via Win32 API (`EnumWindows`), or audio-activity-gated detection.
+- **API key security** — Keys stored in localStorage (plaintext). Next step: `tauri-plugin-keyring` to store in Windows Credential Manager. UI only needs a boolean "key saved" indicator.
+- **Meeting 100-record cap warning** — Before truncating, check if unsynced meetings are about to be dropped; warn the user or force sync first.
+- **macOS system audio** — `processor.rs` has `// TODO Phase 2: implement ScreenCaptureKit`. Blocked on Swift bridge or ScreenCaptureKit Rust bindings.
+- **`momAi.ts` error UX** — Wrap `parseJson` and `callGemini` with user-visible error recovery (retry button, clearer message in `MOMPage`).
+- **Analytics page** — Page stub exists (`AnalyticsPage.tsx`) but no content. Planned: meeting frequency, avg duration, top speakers, action item completion rate.
+- **AI Insights page** — Nav item exists, routes to `PlaceholderPage`. Planned: cross-meeting insights, speaker trend analysis.
+
+---
+
+## Dev Commands
+
+```bash
+# Frontend + Tauri dev (run together)
+npm run tauri dev
+
+# Frontend only (browser preview)
+npm run dev
+
+# TypeScript check
+npx tsc --noEmit
+
+# Rust check (in src-tauri/)
+cargo check
+
+# Production build
+npm run tauri build
+```
+
+Logs in production write to `Desktop/mom-ai-debug.log` (configured in `main.rs` via simplelog).
+
+---
+
+## Tauri Capabilities
+
+`src-tauri/capabilities/default.json` grants: `core:default`, event listen/emit, window dragging, dialog save/open, `fs:allow-write-text-file`. No microphone capability declared — audio access goes through Rust CPAL directly (OS-level), not browser Web APIs.
+
+---
+
+## Supabase Schema
+
+**`mom_ai_meetings`**: id, title, file_name, transcript_text, created_at, started_at, ended_at, duration_seconds, speakers[], summary{}, segments[], interim_text.
+
+**`fi_generated_moms`**: id, title, meeting_date, mom_json{}, created_at, updated_at.

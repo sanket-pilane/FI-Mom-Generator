@@ -56,6 +56,14 @@ export default function App() {
     document.documentElement.dataset.theme = settings.theme
   }, [settings.theme])
 
+  // Restore in-memory speaker map from persisted store on app load
+  useEffect(() => {
+    const { speakerMap } = useTranscriptStore.getState()
+    if (speakerMap.length > 0) {
+      speakerMapper.restoreFromPersisted(speakerMap)
+    }
+  }, [])
+
   // Register transcript callback once
   useEffect(() => {
     onTranscript((event) => {
@@ -82,24 +90,32 @@ export default function App() {
   useEffect(() => {
     let unlistenDetected: (() => void) | undefined
     let unlistenEnded: (() => void) | undefined
+    let unlistenAudioError: (() => void) | undefined
 
     Promise.all([
       import('@tauri-apps/api/core'),
       import('@tauri-apps/api/event'),
     ]).then(([{ isTauri }, { listen }]) => {
       if (!isTauri()) return
-      listen<{ platform: string, window_title: string }>('meeting-detected', (e) => {
-        setDetectedMeeting(e.payload)
-        if (settings.autoStart) setSetupOpen(true)
+      listen<{ platform: string, process_name: string, is_dedicated_app: boolean }>('meeting-detected', (e) => {
+        setDetectedMeeting({ platform: e.payload.platform, window_title: e.payload.process_name })
+        if (settings.autoStart && e.payload.is_dedicated_app) setSetupOpen(true)
       }).then(fn => { unlistenDetected = fn })
 
       listen('meeting-ended', () => {
         setDetectedMeeting(undefined)
         handleStopRecording()
       }).then(fn => { unlistenEnded = fn })
+
+      listen<string>('audio-capture-error', (e) => {
+        stopRepairLoop()
+        setRecording(false)
+        setInterim('')
+        alert(`Audio capture failed\n\n${e.payload}`)
+      }).then(fn => { unlistenAudioError = fn })
     })
 
-    return () => { unlistenDetected?.(); unlistenEnded?.() }
+    return () => { unlistenDetected?.(); unlistenEnded?.(); unlistenAudioError?.() }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [settings.autoStart])
 
@@ -156,6 +172,7 @@ export default function App() {
       const meetingRecord = {
         title: createMeetingTitle(startedAt, endedAt),
         createdAt: endedAt,
+        updatedAt: endedAt,
         startedAt,
         endedAt,
         durationSeconds: startedAt ? Math.max(0, Math.round((endedAt - startedAt) / 1000)) : 0,

@@ -8,6 +8,7 @@ export type AppTheme = 'light' | 'dark' | 'purple'
 interface SettingsState {
   deepgramApiKey: string
   geminiApiKey: string
+  geminiModel: string
   defaultAttendees: Attendee[]
   domainTerms: string[]
   confidenceThreshold: number
@@ -22,6 +23,7 @@ export const useSettingsStore = create<SettingsState>()(
     (set) => ({
       deepgramApiKey: '',
       geminiApiKey: '',
+      geminiModel: 'gemini-2.0-flash',
       defaultAttendees: [],
       domainTerms: [],
       confidenceThreshold: 0.75,

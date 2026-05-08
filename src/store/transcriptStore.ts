@@ -23,6 +23,13 @@ export interface MeetingAttendee {
   role: string
 }
 
+export interface SpeakerEntry {
+  id: number
+  name: string
+  role: string
+  color: string
+}
+
 export type RepairStatus = 'idle' | 'repairing' | 'allClear'
 
 interface TranscriptState {
@@ -33,6 +40,7 @@ interface TranscriptState {
   meetingAttendees: MeetingAttendee[]
   meetingDomainTerms: string[]
   meetingDomainContext: string
+  speakerMap: SpeakerEntry[]
   runingSummary: string
   lastSummaryAt: number | null
   isSummaryUpdating: boolean
@@ -45,6 +53,8 @@ interface TranscriptState {
   setRunningSummary: (summary: string, updatedAt?: number) => void
   setSummaryUpdating: (val: boolean) => void
   setRepairStatus: (status: RepairStatus) => void
+  initSpeakerMap: (entries: SpeakerEntry[]) => void
+  updateSpeakerEntry: (entry: SpeakerEntry) => void
   clearAll: () => void
   getLastNSeconds: (n: number) => TranscriptSegment[]
 }
@@ -59,6 +69,7 @@ export const useTranscriptStore = create<TranscriptState>()(
       meetingAttendees: [],
       meetingDomainTerms: [],
       meetingDomainContext: '',
+      speakerMap: [],
       runingSummary: '',
       lastSummaryAt: null,
       isSummaryUpdating: false,
@@ -100,6 +111,14 @@ export const useTranscriptStore = create<TranscriptState>()(
 
       setRepairStatus: (status) => set({ repairStatus: status }),
 
+      initSpeakerMap: (entries) => set({ speakerMap: entries }),
+
+      updateSpeakerEntry: (entry) => set(state => ({
+        speakerMap: state.speakerMap.some(e => e.id === entry.id)
+          ? state.speakerMap.map(e => e.id === entry.id ? entry : e)
+          : [...state.speakerMap, entry],
+      })),
+
       clearAll: () => set({
         segments: [],
         interimText: '',
@@ -121,6 +140,7 @@ export const useTranscriptStore = create<TranscriptState>()(
         meetingAttendees: s.meetingAttendees,
         meetingDomainTerms: s.meetingDomainTerms,
         meetingDomainContext: s.meetingDomainContext,
+        speakerMap: s.speakerMap,
         runingSummary: s.runingSummary,
         lastSummaryAt: s.lastSummaryAt,
       })

@@ -7,6 +7,7 @@ export interface MeetingRecord {
   id: string
   title: string
   createdAt: number
+  updatedAt: number
   startedAt: number | null
   endedAt: number
   durationSeconds: number
@@ -39,19 +40,30 @@ export const useMeetingStore = create<MeetingState>()(
 
       addMeeting: (record) => {
         const id = crypto.randomUUID()
+        const now = Date.now()
         set(state => ({
-          meetings: [{ ...record, id }, ...state.meetings].slice(0, 100)
+          meetings: [{ ...record, id, updatedAt: record.updatedAt ?? now }, ...state.meetings].slice(0, 100)
         }))
         return id
       },
 
       upsertMeetings: (records) => set(state => {
-        const byId = new Map<string, MeetingRecord>()
-        ;[...records, ...state.meetings].forEach(meeting => {
-          const existing = byId.get(meeting.id)
-          byId.set(meeting.id, existing ? { ...meeting, ...existing } : meeting)
+        const byId = new Map<string, MeetingRecord>(
+          state.meetings.map(m => [m.id, m])
+        )
+        records.forEach(incoming => {
+          const local = byId.get(incoming.id)
+          if (!local) {
+            byId.set(incoming.id, incoming)
+          } else {
+            const localTime = local.updatedAt ?? local.createdAt
+            const cloudTime = incoming.updatedAt ?? incoming.createdAt
+            byId.set(incoming.id, cloudTime > localTime
+              ? { ...local, ...incoming }
+              : { ...incoming, ...local }
+            )
+          }
         })
-
         return {
           meetings: Array.from(byId.values())
             .sort((a, b) => (b.startedAt ?? b.createdAt) - (a.startedAt ?? a.createdAt))
@@ -60,7 +72,9 @@ export const useMeetingStore = create<MeetingState>()(
       }),
 
       updateMeeting: (id, patch) => set(state => ({
-        meetings: state.meetings.map(meeting => meeting.id === id ? { ...meeting, ...patch } : meeting)
+        meetings: state.meetings.map(meeting =>
+          meeting.id === id ? { ...meeting, ...patch, updatedAt: Date.now() } : meeting
+        )
       })),
 
       deleteMeeting: (id) => set(state => ({

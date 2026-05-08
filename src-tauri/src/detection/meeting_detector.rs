@@ -13,6 +13,7 @@ pub enum Platform {
 pub struct MeetingInfo {
     pub platform: Platform,
     pub process_name: String,
+    pub is_dedicated_app: bool,
 }
 
 #[cfg(target_os = "windows")]
@@ -56,37 +57,28 @@ fn get_running_processes() -> Vec<String> {
 }
 
 pub fn detect_meeting(processes: Vec<String>) -> Option<MeetingInfo> {
-    let mut has_browser = false;
-
     for process in processes.iter() {
         if process.contains("zoom") {
             return Some(MeetingInfo {
                 platform: Platform::Zoom,
                 process_name: process.clone(),
+                is_dedicated_app: true,
             });
         }
         if process.contains("teams") {
             return Some(MeetingInfo {
                 platform: Platform::MicrosoftTeams,
                 process_name: process.clone(),
+                is_dedicated_app: true,
             });
         }
         if process.contains("webex") {
             return Some(MeetingInfo {
                 platform: Platform::Webex,
                 process_name: process.clone(),
+                is_dedicated_app: true,
             });
         }
-        if process.contains("chrome") || process.contains("msedge") {
-            has_browser = true;
-        }
-    }
-
-    if has_browser {
-        return Some(MeetingInfo {
-            platform: Platform::GoogleMeet,
-            process_name: "browser".to_string(),
-        });
     }
 
     None

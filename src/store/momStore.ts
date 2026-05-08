@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { persist } from 'zustand/middleware'
 import type { GeneratedMOM } from '../utils/momFormatter'
 
 export type MOMStep = 'review' | 'gaps' | 'preview'
@@ -49,6 +50,7 @@ interface MOMState {
   transcriptText: string
   originalTranscriptText: string
   transcriptSource: string
+  workflowStartedAt: number | null
   isProcessing: boolean
   processingMessage: string
   processingError: string
@@ -82,12 +84,15 @@ interface MOMState {
 
 const defaultQuestions: GapQuestion[] = []
 
-export const useMOMStore = create<MOMState>((set, get) => ({
+export const useMOMStore = create<MOMState>()(
+  persist(
+    (set, get) => ({
   currentStep: 'review',
   maxStepIndex: 0,
   transcriptText: '',
   originalTranscriptText: '',
   transcriptSource: '',
+  workflowStartedAt: null,
   isProcessing: false,
   processingMessage: '',
   processingError: '',
@@ -104,6 +109,7 @@ export const useMOMStore = create<MOMState>((set, get) => ({
     transcriptText: text,
     originalTranscriptText: text,
     transcriptSource: source,
+    workflowStartedAt: Date.now(),
     isProcessing: false,
     processingMessage: '',
     processingError: '',
@@ -238,6 +244,7 @@ export const useMOMStore = create<MOMState>((set, get) => ({
     transcriptText: '',
     originalTranscriptText: '',
     transcriptSource: '',
+    workflowStartedAt: null,
     isProcessing: false,
     processingMessage: '',
     processingError: '',
@@ -250,7 +257,26 @@ export const useMOMStore = create<MOMState>((set, get) => ({
     generationError: '',
     generatedMOM: null,
   }),
-}))
+    }),
+    {
+      name: 'fi-mom-workflow',
+      partialize: (s) => ({
+        currentStep: s.currentStep,
+        maxStepIndex: s.maxStepIndex,
+        transcriptText: s.transcriptText,
+        originalTranscriptText: s.originalTranscriptText,
+        transcriptSource: s.transcriptSource,
+        workflowStartedAt: s.workflowStartedAt,
+        gapAnalysis: s.gapAnalysis,
+        questions: s.questions,
+        currentQuestionIndex: s.currentQuestionIndex,
+        chatHistory: s.chatHistory,
+        chatComplete: s.chatComplete,
+        generatedMOM: s.generatedMOM,
+      }),
+    }
+  )
+)
 
 function buildQuestionsFromGaps(gapAnalysis: GapAnalysis) {
   const missing = new Set(gapAnalysis.missingFields)

@@ -1,5 +1,9 @@
 import { useCallback, useRef } from 'react'
 import { useTranscriptStore } from '../store/transcriptStore'
+import { useSettingsStore } from '../store/settingsStore'
+
+const FALLBACK_MODEL = 'gemini-2.0-flash'
+const MIN_NEW_SEGMENTS_FOR_REPAIR = 5
 
 interface RepairOptions {
   geminiApiKey: string
@@ -10,15 +14,19 @@ interface RepairOptions {
 
 export function useGeminiRepair() {
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null)
+  const lastProcessedSegmentCount = useRef(0)
   const { getLastNSeconds, updateSegment, setRepairStatus } = useTranscriptStore.getState()
 
   const repairChunk = useCallback(async (options: RepairOptions) => {
     const segments = getLastNSeconds(90)
     if (segments.length < 3) return
 
+    if (segments.length - lastProcessedSegmentCount.current < MIN_NEW_SEGMENTS_FOR_REPAIR) {
+      return
+    }
+
     const hasLowConfidence = segments.some(s => s.lowConfidence === true)
     if (!hasLowConfidence) {
-      console.log('MOM AI: skipping repair - all segments high confidence')
       setRepairStatus('idle')
       return
     }
@@ -26,6 +34,8 @@ export function useGeminiRepair() {
     const rawText = segments
       .map(s => `[${s.speakerName}]: ${s.text}`)
       .join('\n')
+
+    const model = useSettingsStore.getState().geminiModel || FALLBACK_MODEL
 
     const prompt = `You are an expert transcript corrector for Indian business meetings.
 
@@ -49,7 +59,7 @@ Instructions:
     try {
       setRepairStatus('repairing')
       const response = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${options.geminiApiKey}`,
+        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${options.geminiApiKey}`,
         {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -65,7 +75,6 @@ Instructions:
       const lines = corrected.split('\n').filter((line: string) => line.trim())
 
       if (lines.length !== segments.length) {
-        console.warn(`MOM AI Repair: line count mismatch (${lines.length} vs ${segments.length}), skipping`)
         setRepairStatus('idle')
         return
       }
@@ -84,6 +93,7 @@ Instructions:
         }
       })
 
+      lastProcessedSegmentCount.current = useTranscriptStore.getState().segments.length
       setRepairStatus(changeCount === 0 ? 'allClear' : 'idle')
     } catch (err) {
       console.error('MOM AI Gemini repair failed:', err)
@@ -93,6 +103,7 @@ Instructions:
 
   const startRepairLoop = useCallback((options: RepairOptions) => {
     if (intervalRef.current) clearInterval(intervalRef.current)
+    lastProcessedSegmentCount.current = useTranscriptStore.getState().segments.length
     intervalRef.current = setInterval(() => repairChunk(options), 90_000)
   }, [repairChunk])
 

@@ -1,4 +1,7 @@
 import type { TranscriptSegment } from '../store/transcriptStore'
+import { useSettingsStore } from '../store/settingsStore'
+
+const FALLBACK_MODEL = 'gemini-2.0-flash'
 
 export interface MeetingSummary {
   keyDiscussion: string[]
@@ -124,8 +127,10 @@ ${formatSegmentsForAi(segments)}
 
 User question: ${cleanQuestion}`
 
+  const model = useSettingsStore.getState().geminiModel || FALLBACK_MODEL
+
   const response = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:streamGenerateContent?alt=sse&key=${geminiApiKey}`,
+    `https://generativelanguage.googleapis.com/v1beta/models/${model}:streamGenerateContent?alt=sse&key=${geminiApiKey}`,
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -136,7 +141,8 @@ User question: ${cleanQuestion}`
     }
   )
 
-  if (!response.ok) throw new Error(`Gemini stream failed: ${response.status}`)
+  if (response.status === 429) throw new Error('Gemini rate limit reached. Wait a moment or switch to a different model in Settings → AI.')
+  if (!response.ok) throw new Error(`Gemini stream failed: ${response.status} (model: ${model})`)
   if (!response.body) throw new Error('Gemini stream did not return a body.')
 
   const reader = response.body.getReader()
@@ -199,8 +205,10 @@ Keep it concise. Use speaker names. Professional language only.`
 }
 
 async function callGemini(geminiApiKey: string, prompt: string, temperature: number) {
+  const model = useSettingsStore.getState().geminiModel || FALLBACK_MODEL
+
   const response = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${geminiApiKey}`,
+    `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${geminiApiKey}`,
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -211,7 +219,8 @@ async function callGemini(geminiApiKey: string, prompt: string, temperature: num
     }
   )
 
-  if (!response.ok) throw new Error(`Gemini request failed: ${response.status}`)
+  if (response.status === 429) throw new Error('Gemini rate limit reached. Wait a moment or switch to a different model in Settings → AI.')
+  if (!response.ok) throw new Error(`Gemini request failed: ${response.status} (model: ${model})`)
   const data = await response.json()
   return data?.candidates?.[0]?.content?.parts?.[0]?.text || ''
 }

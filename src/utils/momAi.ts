@@ -2,8 +2,10 @@ import { MOM_PROMPTS } from './momPrompts'
 import type { GapAnalysis, GapQuestion } from '../store/momStore'
 import { buildMOMGenerationPrompt, buildPreMeetingBriefPrompt, type MOMGenerationPromptData } from './momPrompts'
 import type { GeneratedMOM, MOMActionItem } from './momFormatter'
+import { useSettingsStore } from '../store/settingsStore'
 
-const GEMINI_MODEL = 'gemini-3-flash-preview'
+const FALLBACK_GEMINI_MODEL = 'gemini-2.0-flash'
+const MAX_TRANSCRIPT_CHARS = 200_000
 
 interface MOMContext {
   geminiApiKey: string
@@ -12,9 +14,20 @@ interface MOMContext {
   domainContext: string
 }
 
+function truncateTranscriptIfNeeded(transcript: string): { text: string; truncated: boolean } {
+  if (transcript.length <= MAX_TRANSCRIPT_CHARS) return { text: transcript, truncated: false }
+
+  const kept = transcript.slice(-MAX_TRANSCRIPT_CHARS)
+  const firstNewline = kept.indexOf('\n')
+  const trimmed = firstNewline > 0 ? kept.slice(firstNewline + 1) : kept
+  const note = `[Transcript truncated: showing last ${Math.round(trimmed.length / 1000)}k characters of a ${Math.round(transcript.length / 1000)}k character transcript]\n\n`
+  return { text: note + trimmed, truncated: true }
+}
+
 export async function repairTranscriptForMOM(transcript: string, context: MOMContext) {
+  const { text } = truncateTranscriptIfNeeded(transcript)
   const prompt = MOM_PROMPTS.transcriptRepair({
-    transcript,
+    transcript: text,
     attendees: context.attendees,
     domainTerms: context.domainTerms,
     domainContext: context.domainContext,
@@ -24,21 +37,27 @@ export async function repairTranscriptForMOM(transcript: string, context: MOMCon
 }
 
 export async function detectMOMGaps(repairedTranscript: string, geminiApiKey: string): Promise<GapAnalysis> {
-  const text = await callGemini(geminiApiKey, MOM_PROMPTS.gapDetection(repairedTranscript), 0.1, 4096)
-  return normalizeGapAnalysis(parseJson(text))
+  const { text } = truncateTranscriptIfNeeded(repairedTranscript)
+  const raw = await callGemini(geminiApiKey, MOM_PROMPTS.gapDetection(text), 0.1, 4096)
+  return normalizeGapAnalysis(parseJson(raw))
 }
 
 export async function lookupGapFieldInTranscript(transcript: string, question: GapQuestion, geminiApiKey: string) {
-  const text = await callGemini(geminiApiKey, MOM_PROMPTS.fieldLookup(transcript, question.field, question.question), 0.05, 512)
-  const parsed = parseJson(text)
+  const { text } = truncateTranscriptIfNeeded(transcript)
+  const raw = await callGemini(geminiApiKey, MOM_PROMPTS.fieldLookup(text, question.field, question.question), 0.05, 512)
+  const parsed = parseJson(raw)
   const found = Boolean(parsed?.found)
   const value = typeof parsed?.value === 'string' ? parsed.value.trim() : ''
   return found && value ? value : ''
 }
 
 export async function generateFinalMOM(data: MOMGenerationPromptData, geminiApiKey: string): Promise<GeneratedMOM> {
-  const text = await callGemini(geminiApiKey, buildMOMGenerationPrompt(data), 0.05, 8192)
-  return normalizeGeneratedMOM(parseJson(text))
+  const truncated = truncateTranscriptIfNeeded(data.transcript ?? '')
+  const safeData: MOMGenerationPromptData = truncated.truncated
+    ? { ...data, transcript: truncated.text }
+    : data
+  const raw = await callGemini(geminiApiKey, buildMOMGenerationPrompt(safeData), 0.05, 8192)
+  return normalizeGeneratedMOM(parseJson(raw))
 }
 
 export async function generatePreMeetingBrief(input: string, geminiApiKey: string) {
@@ -49,8 +68,10 @@ export async function generatePreMeetingBrief(input: string, geminiApiKey: strin
 async function callGemini(geminiApiKey: string, prompt: string, temperature: number, maxOutputTokens: number) {
   if (!geminiApiKey.trim()) throw new Error('Gemini API key is missing.')
 
+  const model = useSettingsStore.getState().geminiModel || FALLBACK_GEMINI_MODEL
+
   const response = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${geminiApiKey}`,
+    `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${geminiApiKey}`,
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -61,7 +82,8 @@ async function callGemini(geminiApiKey: string, prompt: string, temperature: num
     }
   )
 
-  if (!response.ok) throw new Error(`Gemini request failed: ${response.status}`)
+  if (response.status === 429) throw new Error('Gemini rate limit reached. Wait a moment or switch to a different model in Settings → AI.')
+  if (!response.ok) throw new Error(`Gemini request failed: ${response.status} (model: ${model})`)
   const data = await response.json()
   return data?.candidates?.[0]?.content?.parts?.[0]?.text || ''
 }

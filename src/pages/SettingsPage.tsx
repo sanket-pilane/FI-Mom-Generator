@@ -46,6 +46,8 @@ export default function SettingsPage() {
   const [newName, setNewName] = useState('')
   const [newRole, setNewRole] = useState('')
   const [localTerms, setLocalTerms] = useState(settings.domainTerms.join(', '))
+  const [localGeminiKey, setLocalGeminiKey] = useState(settings.geminiApiKey)
+  const [localDgKey, setLocalDgKey] = useState(settings.deepgramApiKey)
   const [diagnostics, setDiagnostics] = useState<RuntimeDiagnostics | null>(null)
   const [diagnosticsLoading, setDiagnosticsLoading] = useState(false)
 
@@ -107,9 +109,8 @@ export default function SettingsPage() {
                 key={tab.id}
                 type="button"
                 onClick={() => setActiveTab(tab.id)}
-                className={`flex h-9 items-center gap-2 rounded-md px-3 text-sm font-medium transition-colors ${
-                  active ? 'bg-primary text-primary-foreground shadow-sm' : 'text-muted-foreground hover:bg-muted hover:text-foreground'
-                }`}
+                className={`flex h-9 items-center gap-2 rounded-md px-3 text-sm font-medium transition-colors ${active ? 'bg-primary text-primary-foreground shadow-sm' : 'text-muted-foreground hover:bg-muted hover:text-foreground'
+                  }`}
               >
                 <Icon className="h-4 w-4" />
                 {tab.label}
@@ -159,13 +160,39 @@ export default function SettingsPage() {
               <SecretInput
                 label="Gemini API Key"
                 placeholder="AIza..."
-                value={settings.geminiApiKey}
+                value={localGeminiKey}
                 visible={showGemini}
                 onToggle={() => setShowGemini(!showGemini)}
-                onChange={value => settings.updateSettings({
-                  geminiApiKey: normalizeApiKeyInput(value, ['VITE_GEMINI_API_KEY', 'GEMINI_API_KEY'])
+                onChange={setLocalGeminiKey}
+                onBlur={() => settings.updateSettings({
+                  geminiApiKey: normalizeApiKeyInput(localGeminiKey, ['VITE_GEMINI_API_KEY', 'GEMINI_API_KEY'])
                 })}
               />
+              <Separator />
+              <div className="space-y-1.5">
+                <Label>Gemini model</Label>
+                <input
+                  list="gemini-models"
+                  value={settings.geminiModel}
+                  onChange={e => settings.updateSettings({ geminiModel: e.target.value })}
+                  className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                  placeholder="e.g. gemini-2.5-flash"
+                />
+                <datalist id="gemini-models">
+                  <option value="gemini-2.5-flash" />
+                  <option value="gemini-2.5-pro" />
+                  <option value="gemini-2.5-flash-lite" />
+                  <option value="gemini-2.5-flash-preview-04-17" />
+                  <option value="gemini-2.0-flash" />
+                  <option value="gemini-2.0-flash-lite" />
+                  <option value="gemini-1.5-flash" />
+                  <option value="gemini-1.5-pro" />
+                  <option value="gemini-3.0-flash" />
+                  <option value="gemini-3.1-flash-preview" />
+                  <option value="gemini-3.5-flash" />
+                </datalist>
+                <p className="text-xs text-muted-foreground">Type or select a model ID. Used for transcript repair, MOM generation, and summaries.</p>
+              </div>
               <Separator />
               <div className="space-y-1.5">
                 <Label>Domain terms</Label>
@@ -186,11 +213,12 @@ export default function SettingsPage() {
               <SecretInput
                 label="Deepgram API Key"
                 placeholder="dg_..."
-                value={settings.deepgramApiKey}
+                value={localDgKey}
                 visible={showDg}
                 onToggle={() => setShowDg(!showDg)}
-                onChange={value => settings.updateSettings({
-                  deepgramApiKey: normalizeApiKeyInput(value, ['VITE_DEEPGRAM_API_KEY', 'DEEPGRAM_API_KEY'])
+                onChange={setLocalDgKey}
+                onBlur={() => settings.updateSettings({
+                  deepgramApiKey: normalizeApiKeyInput(localDgKey, ['VITE_DEEPGRAM_API_KEY', 'DEEPGRAM_API_KEY'])
                 })}
               />
               <Separator />
@@ -325,9 +353,8 @@ export default function SettingsPage() {
                     key={theme.value}
                     type="button"
                     onClick={() => settings.updateSettings({ theme: theme.value })}
-                    className={`rounded-lg border p-4 text-left transition ${
-                      active ? 'border-primary bg-primary/10 ring-2 ring-primary/30' : 'border-border bg-background hover:bg-muted'
-                    }`}
+                    className={`rounded-lg border p-4 text-left transition ${active ? 'border-primary bg-primary/10 ring-2 ring-primary/30' : 'border-border bg-background hover:bg-muted'
+                      }`}
                   >
                     <div className="flex items-center justify-between gap-3">
                       <div className="font-medium">{theme.label}</div>
@@ -368,6 +395,7 @@ function SecretInput({
   visible,
   onToggle,
   onChange,
+  onBlur,
 }: {
   label: string
   placeholder: string
@@ -375,12 +403,13 @@ function SecretInput({
   visible: boolean
   onToggle: () => void
   onChange: (value: string) => void
+  onBlur?: () => void
 }) {
   return (
     <div className="space-y-1.5">
       <Label>{label}</Label>
       <div className="flex gap-2">
-        <Input type={visible ? 'text' : 'password'} value={value} onChange={e => onChange(e.target.value)} placeholder={placeholder} />
+        <Input type={visible ? 'text' : 'password'} value={value} onChange={e => onChange(e.target.value)} onBlur={onBlur} placeholder={placeholder} />
         <Button variant="outline" size="icon" onClick={onToggle} title={visible ? 'Hide key' : 'Show key'}>
           {visible ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
         </Button>
