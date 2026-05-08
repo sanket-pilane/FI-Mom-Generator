@@ -18,13 +18,22 @@ export interface TranscriptSegment {
   words: Array<{ word: string; confidence: number; start: number; end: number }>
 }
 
+export interface MeetingAttendee {
+  name: string
+  role: string
+}
+
 interface TranscriptState {
   segments: TranscriptSegment[]
   interimText: string
   isRecording: boolean
   meetingStartTime: number | null
+  meetingAttendees: MeetingAttendee[]
+  meetingDomainTerms: string[]
+  meetingDomainContext: string
   addSegment: (data: Omit<TranscriptSegment, 'id' | 'originalText' | 'isRepaired' | 'isManuallyEdited'>) => void
   updateSegment: (id: string, patch: Partial<TranscriptSegment>) => void
+  setMeetingContext: (context: { attendees: MeetingAttendee[]; domainTerms: string[]; domainContext: string }) => void
   setInterim: (text: string) => void
   setRecording: (val: boolean) => void
   clearAll: () => void
@@ -38,6 +47,9 @@ export const useTranscriptStore = create<TranscriptState>()(
       interimText: '',
       isRecording: false,
       meetingStartTime: null,
+      meetingAttendees: [],
+      meetingDomainTerms: [],
+      meetingDomainContext: '',
 
       addSegment: (data) => set(state => ({
         segments: [...state.segments, {
@@ -53,6 +65,12 @@ export const useTranscriptStore = create<TranscriptState>()(
         segments: state.segments.map(s => s.id === id ? { ...s, ...patch } : s)
       })),
 
+      setMeetingContext: (context) => set({
+        meetingAttendees: context.attendees,
+        meetingDomainTerms: context.domainTerms,
+        meetingDomainContext: context.domainContext,
+      }),
+
       setInterim: (text) => set({ interimText: text }),
 
       setRecording: (val) => set({
@@ -67,6 +85,14 @@ export const useTranscriptStore = create<TranscriptState>()(
         return get().segments.filter(s => s.timestamp >= cutoff)
       }
     }),
-    { name: 'mom-ai-transcript', partialize: (s) => ({ segments: s.segments }) }
+    {
+      name: 'mom-ai-transcript',
+      partialize: (s) => ({
+        segments: s.segments,
+        meetingAttendees: s.meetingAttendees,
+        meetingDomainTerms: s.meetingDomainTerms,
+        meetingDomainContext: s.meetingDomainContext,
+      })
+    }
   )
 )

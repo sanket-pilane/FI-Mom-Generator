@@ -56,6 +56,27 @@ pub async fn save_transcript(content: String, app: tauri::AppHandle) -> Result<S
 }
 
 #[tauri::command]
+pub async fn load_transcript(app: tauri::AppHandle) -> Result<String, String> {
+    use tauri_plugin_dialog::DialogExt;
+
+    let file_path = app
+        .dialog()
+        .file()
+        .add_filter("Text file", &["txt"])
+        .blocking_pick_file();
+
+    match file_path {
+        Some(path) => {
+            let path = path
+                .as_path()
+                .ok_or_else(|| "Only local file paths are supported".to_string())?;
+            std::fs::read_to_string(path).map_err(|e| e.to_string())
+        }
+        None => Err("Open cancelled".to_string()),
+    }
+}
+
+#[tauri::command]
 pub async fn save_meeting_file(
     file_name: String,
     content: String,
@@ -78,6 +99,36 @@ pub async fn save_meeting_file(
 
     std::fs::write(&path, content).map_err(|e| e.to_string())?;
     Ok(path.to_string_lossy().to_string())
+}
+
+#[tauri::command]
+pub async fn save_export_file(
+    file_name: String,
+    content_base64: String,
+    app: tauri::AppHandle,
+) -> Result<String, String> {
+    use base64::{engine::general_purpose, Engine as _};
+    use tauri_plugin_dialog::DialogExt;
+
+    let file_path = app
+        .dialog()
+        .file()
+        .set_file_name(&file_name)
+        .blocking_save_file();
+
+    match file_path {
+        Some(path) => {
+            let path = path
+                .as_path()
+                .ok_or_else(|| "Only local file paths are supported".to_string())?;
+            let bytes = general_purpose::STANDARD
+                .decode(content_base64)
+                .map_err(|e| e.to_string())?;
+            std::fs::write(path, bytes).map_err(|e| e.to_string())?;
+            Ok(path.to_string_lossy().to_string())
+        }
+        None => Err("Save cancelled".to_string()),
+    }
 }
 
 fn sanitize_file_name(file_name: &str) -> String {

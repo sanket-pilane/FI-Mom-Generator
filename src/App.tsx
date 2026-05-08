@@ -10,17 +10,21 @@ import TranscriptPage from './pages/TranscriptPage'
 import SettingsPage from './pages/SettingsPage'
 import MeetingsPage from './pages/MeetingsPage'
 import AnalyticsPage from './pages/AnalyticsPage'
+import MOMPage from './pages/MOMPage'
 import { SetupModal } from './components/SetupModal'
 import { MeetingDetectedBanner } from './components/MeetingDetectedBanner'
-import { BarChart3, Bot, FileText, Folder, Settings } from 'lucide-react'
+import { BarChart3, Bot, ClipboardList, FileText, Folder, Settings } from 'lucide-react'
 import { buildLocalSummary } from './utils/meetingAi'
 import { createMeetingFileName, createMeetingTitle, formatMeetingRecord, saveMeetingFile } from './utils/meetingFiles'
 import { saveMeetingToCloud } from './utils/cloudMeetings'
+import { useMOMStore } from './store/momStore'
+import { formatTranscriptAsTxt } from './utils/transcriptFormatter'
 
-type View = 'transcript' | 'settings' | 'analytics' | 'meetings' | 'insights'
+type View = 'transcript' | 'mom' | 'settings' | 'analytics' | 'meetings' | 'insights'
 
 const navItems = [
   { id: 'transcript' as const, label: 'Transcript', icon: FileText },
+  { id: 'mom' as const, label: 'MOM', icon: ClipboardList },
   { id: 'meetings' as const, label: 'Meetings', icon: Folder },
   { id: 'analytics' as const, label: 'Analytics', icon: BarChart3 },
   { id: 'insights' as const, label: 'AI Insights', icon: Bot },
@@ -34,7 +38,7 @@ export default function App() {
   const [detectedMeeting, setDetectedMeeting] = useState<{ platform: string, window_title: string } | undefined>()
 
   const settings = useSettingsStore()
-  const { addSegment, setInterim, setRecording, clearAll } = useTranscriptStore()
+  const { addSegment, setInterim, setRecording, clearAll, setMeetingContext } = useTranscriptStore()
   const addMeeting = useMeetingStore(s => s.addMeeting)
   const updateMeeting = useMeetingStore(s => s.updateMeeting)
   const { connect, disconnect, sendChunk, onTranscript } = useDeepgram()
@@ -97,6 +101,11 @@ export default function App() {
     domainContext: string
   }) => {
     clearAll()
+    setMeetingContext({
+      attendees: setupData.attendees,
+      domainTerms: setupData.domainTerms,
+      domainContext: setupData.domainContext,
+    })
     speakerMapper.init(setupData.attendees.map((a, i) => ({ id: i, name: a.name, role: a.role })))
 
     try {
@@ -125,7 +134,7 @@ export default function App() {
       console.error('Failed to start recording:', err)
       throw err
     }
-  }, [settings, connect, disconnect, startCapture, startRepairLoop, stopRepairLoop, clearAll, setRecording])
+  }, [settings, connect, disconnect, startCapture, startRepairLoop, stopRepairLoop, clearAll, setMeetingContext, setRecording])
 
   const handleStopRecording = useCallback(async () => {
     const snapshot = useTranscriptStore.getState()
@@ -190,6 +199,17 @@ export default function App() {
     setInterim('')
   }, [addMeeting, updateMeeting, stopCapture, disconnect, stopRepairLoop, setRecording, setInterim])
 
+  const handleGenerateMOM = useCallback(() => {
+    const { segments, meetingStartTime } = useTranscriptStore.getState()
+    if (segments.length > 0) {
+      useMOMStore.getState().setTranscript(
+        formatTranscriptAsTxt(segments, meetingStartTime, settings.defaultAttendees),
+        'Current transcript'
+      )
+    }
+    setView('mom')
+  }, [settings.defaultAttendees])
+
   return (
     <div className="flex h-screen bg-background text-foreground">
       {/* Nav sidebar */}
@@ -225,13 +245,16 @@ export default function App() {
 
       {/* Main content */}
       <main className="flex-1 overflow-hidden flex flex-col">
+        <MeetingDetectedBanner platform={detectedMeeting?.platform} />
 
         {view === 'transcript' && (
           <TranscriptPage
             onStartRecording={() => setSetupOpen(true)}
             onStopRecording={handleStopRecording}
+            onGenerateMOM={handleGenerateMOM}
           />
         )}
+        {view === 'mom' && <MOMPage onStartNewMOM={() => setView('transcript')} />}
         {view === 'meetings' && <MeetingsPage />}
         {view === 'analytics' && <AnalyticsPage />}
         {view === 'insights' && (

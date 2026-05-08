@@ -11,9 +11,10 @@ import { useState } from 'react'
 interface Props {
   onStartRecording: () => void
   onStopRecording: () => void
+  onGenerateMOM: () => void
 }
 
-export default function TranscriptPage({ onStartRecording, onStopRecording }: Props) {
+export default function TranscriptPage({ onStartRecording, onStopRecording, onGenerateMOM }: Props) {
   const [saveMessage, setSaveMessage] = useState('')
   const isRecording = useTranscriptStore(s => s.isRecording)
   const hasTranscriptContent = useTranscriptStore(s => s.segments.length > 0 || s.interimText.trim().length > 0)
@@ -35,7 +36,7 @@ export default function TranscriptPage({ onStartRecording, onStopRecording }: Pr
 
   return (
     <div className="relative flex h-full min-w-0 flex-col bg-background">
-      <StatusBar onStop={onStopRecording} />
+      <StatusBar onStop={onStopRecording} onGenerateMOM={onGenerateMOM} />
       <SpeakerPills />
       <div className="min-h-0 flex flex-1">
         <TranscriptPanel />

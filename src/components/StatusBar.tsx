@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { FileText, Mic2, Square, Timer } from 'lucide-react'
+import { ClipboardList, FileText, Mic2, Square, Timer } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { useTranscriptStore } from '../store/transcriptStore'
@@ -7,10 +7,12 @@ import { saveCurrentTranscript } from '../utils/saveTranscript'
 
 interface Props {
   onStop: () => void
+  onGenerateMOM: () => void
 }
 
-export function StatusBar({ onStop }: Props) {
+export function StatusBar({ onStop, onGenerateMOM }: Props) {
   const { isRecording, meetingStartTime } = useTranscriptStore()
+  const hasSegments = useTranscriptStore(s => s.segments.length > 0)
   const hasTranscriptContent = useTranscriptStore(s => s.segments.length > 0 || s.interimText.trim().length > 0)
   const [elapsed, setElapsed] = useState('00:00')
 
@@ -43,7 +45,7 @@ export function StatusBar({ onStop }: Props) {
           <Mic2 className="h-4 w-4" />
         </div>
         <div className="min-w-0">
-          <div className="text-base font-semibold leading-tight text-foreground">MOM AI</div>
+          <div className="text-base font-semibold leading-tight text-foreground">FI MOM</div>
           <div className="text-xs text-muted-foreground">Live meeting transcript</div>
         </div>
         {isRecording && (
@@ -64,6 +66,12 @@ export function StatusBar({ onStop }: Props) {
           <Button variant="outline" size="sm" onClick={handleSave}>
             <FileText className="w-4 h-4 mr-1.5" />
             Save Transcript
+          </Button>
+        )}
+        {!isRecording && hasSegments && (
+          <Button size="sm" onClick={onGenerateMOM}>
+            <ClipboardList className="w-4 h-4 mr-1.5" />
+            Generate MOM
           </Button>
         )}
         {isRecording && (
