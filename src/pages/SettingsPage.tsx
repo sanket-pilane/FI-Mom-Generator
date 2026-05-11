@@ -178,7 +178,9 @@ export default function SettingsPage() {
                   className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
                   placeholder="e.g. gemini-2.5-flash"
                 />
-                <datalist id="gemini-models">
+
+                <datalist id="gemini-models
+                ">
                   <option value="gemini-2.5-flash" />
                   <option value="gemini-2.5-pro" />
                   <option value="gemini-2.5-flash-lite" />

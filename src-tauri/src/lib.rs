@@ -1,6 +1,7 @@
 pub mod audio;
 pub mod commands;
 pub mod detection;
+pub mod meeting_server;
 
 use audio::capture::AudioCapture;
 use commands::AppState;
@@ -29,6 +30,11 @@ pub fn run() {
             let handle = app.handle().clone();
             crate::detection::meeting_detector::start_detection_loop(handle);
             log::info!("Meeting detector started");
+
+            let server_handle = app.handle().clone();
+            tauri::async_runtime::spawn(async move {
+                meeting_server::start_server(server_handle).await;
+            });
 
             Ok(())
         })

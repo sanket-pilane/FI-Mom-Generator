@@ -1,0 +1,59 @@
+{
+  "manifest_version": 3,
+  "name": "FI MOM Meeting Detector",
+  "version": "1.0.0",
+  "description": "Detects meeting sessions and sends participant data to FI MOM desktop app",
+  "permissions": ["tabs", "scripting", "storage"],
+  "host_permissions": [
+    "https://meet.google.com/*",
+    "https://zoom.us/*",
+    "https://meeting.zoho.com/*",
+    "https://meeting.zoho.in/*",
+    "https://teams.microsoft.com/*",
+    "https://teams.live.com/*",
+    "https://*.webex.com/*",
+    "http://localhost:7734/*"
+  ],
+  "background": {
+    "service_worker": "background/service-worker.js",
+    "type": "module"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://meet.google.com/*",
+        "https://zoom.us/wc/*",
+        "https://zoom.us/j/*",
+        "https://meeting.zoho.com/*",
+        "https://meeting.zoho.in/*",
+        "https://teams.microsoft.com/*",
+        "https://teams.live.com/*",
+        "https://*.webex.com/meet/*"
+      ],
+      "js": [
+        "content/utils/waitFor.js",
+        "content/utils/sender.js",
+        "content/scrapers/googleMeet.js",
+        "content/scrapers/zoom.js",
+        "content/scrapers/zohoMeeting.js",
+        "content/scrapers/teams.js",
+        "content/scrapers/webex.js",
+        "content/index.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ],
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "action": {
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    },
+    "default_title": "FI MOM Meeting Detector"
+  }
+}

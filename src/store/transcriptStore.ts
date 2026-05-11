@@ -1,5 +1,46 @@
 import { create } from 'zustand'
-import { persist } from 'zustand/middleware'
+import { persist, createJSONStorage, type StateStorage } from 'zustand/middleware'
+
+// Debounced localStorage adapter — coalesces rapid writes (e.g. Deepgram interim updates 5–10×/sec)
+// into a single localStorage.setItem call. Critical for Hinglish meetings where Devanagari segments
+// are ~3× the byte size of Latin text.
+const DEBOUNCE_MS = 1_000
+const debouncedStorage: StateStorage = (() => {
+  let writeTimer: ReturnType<typeof setTimeout> | null = null
+  let pendingKey: string | null = null
+  let pendingValue: string | null = null
+
+  const flush = () => {
+    if (pendingKey !== null && pendingValue !== null) {
+      try { localStorage.setItem(pendingKey, pendingValue) } catch (err) { console.error('Debounced storage write failed:', err) }
+    }
+    writeTimer = null
+    pendingKey = null
+    pendingValue = null
+  }
+
+  if (typeof window !== 'undefined') {
+    window.addEventListener('beforeunload', flush)
+    window.addEventListener('pagehide', flush)
+  }
+
+  return {
+    getItem: (name) => localStorage.getItem(name),
+    setItem: (name, value) => {
+      pendingKey = name
+      pendingValue = value
+      if (writeTimer) clearTimeout(writeTimer)
+      writeTimer = setTimeout(flush, DEBOUNCE_MS)
+    },
+    removeItem: (name) => {
+      if (writeTimer) clearTimeout(writeTimer)
+      writeTimer = null
+      pendingKey = null
+      pendingValue = null
+      localStorage.removeItem(name)
+    },
+  }
+})()
 
 export interface TranscriptSegment {
   id: string
@@ -15,6 +56,7 @@ export interface TranscriptSegment {
   duration: number
   isRepaired: boolean
   isManuallyEdited: boolean
+  detectedLanguage?: string
   words: Array<{ word: string; confidence: number; start: number; end: number }>
 }
 
@@ -45,6 +87,7 @@ interface TranscriptState {
   lastSummaryAt: number | null
   isSummaryUpdating: boolean
   repairStatus: RepairStatus
+  isFullyRepaired: boolean
   addSegment: (data: Omit<TranscriptSegment, 'id' | 'originalText' | 'isRepaired' | 'isManuallyEdited'>) => void
   updateSegment: (id: string, patch: Partial<TranscriptSegment>) => void
   setMeetingContext: (context: { attendees: MeetingAttendee[]; domainTerms: string[]; domainContext: string }) => void
@@ -53,6 +96,7 @@ interface TranscriptState {
   setRunningSummary: (summary: string, updatedAt?: number) => void
   setSummaryUpdating: (val: boolean) => void
   setRepairStatus: (status: RepairStatus) => void
+  setFullyRepaired: (val: boolean) => void
   initSpeakerMap: (entries: SpeakerEntry[]) => void
   updateSpeakerEntry: (entry: SpeakerEntry) => void
   clearAll: () => void
@@ -74,6 +118,7 @@ export const useTranscriptStore = create<TranscriptState>()(
       lastSummaryAt: null,
       isSummaryUpdating: false,
       repairStatus: 'idle',
+      isFullyRepaired: false,
 
       addSegment: (data) => set(state => ({
         segments: [...state.segments, {
@@ -111,6 +156,8 @@ export const useTranscriptStore = create<TranscriptState>()(
 
       setRepairStatus: (status) => set({ repairStatus: status }),
 
+      setFullyRepaired: (val) => set({ isFullyRepaired: val }),
+
       initSpeakerMap: (entries) => set({ speakerMap: entries }),
 
       updateSpeakerEntry: (entry) => set(state => ({
@@ -126,6 +173,7 @@ export const useTranscriptStore = create<TranscriptState>()(
         lastSummaryAt: null,
         isSummaryUpdating: false,
         repairStatus: 'idle',
+        isFullyRepaired: false,
       }),
 
       getLastNSeconds: (n) => {
@@ -135,6 +183,7 @@ export const useTranscriptStore = create<TranscriptState>()(
     }),
     {
       name: 'mom-ai-transcript',
+      storage: createJSONStorage(() => debouncedStorage),
       partialize: (s) => ({
         segments: s.segments,
         meetingAttendees: s.meetingAttendees,

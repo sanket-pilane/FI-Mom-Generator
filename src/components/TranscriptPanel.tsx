@@ -7,7 +7,13 @@ import { generateRunningMeetingSummary } from '../utils/meetingAi'
 import { ChevronDown, ChevronUp, FileText, Radio, Sparkles } from 'lucide-react'
 
 export function TranscriptPanel() {
-  const { segments, interimText, isRecording, runingSummary, lastSummaryAt, isSummaryUpdating } = useTranscriptStore()
+  // Per-field selectors — avoids re-rendering the whole transcript list on every interim update
+  // from Deepgram (which fires 5–10×/sec). Critical for Hinglish where each Devanagari render is heavier.
+  const segments = useTranscriptStore(s => s.segments)
+  const isRecording = useTranscriptStore(s => s.isRecording)
+  const runingSummary = useTranscriptStore(s => s.runingSummary)
+  const lastSummaryAt = useTranscriptStore(s => s.lastSummaryAt)
+  const isSummaryUpdating = useTranscriptStore(s => s.isSummaryUpdating)
   const geminiApiKey = useSettingsStore(s => s.geminiApiKey)
   const bottomRef = useRef<HTMLDivElement>(null)
   const userScrolledRef = useRef(false)
@@ -117,14 +123,21 @@ export function TranscriptPanel() {
         {segments.map(segment => (
           <SpeakerBubble key={segment.id} segment={segment} />
         ))}
-        {interimText && (
-          <div className="rounded-lg border border-primary/20 bg-primary/10 px-4 py-3 text-sm italic text-primary shadow-sm">
-            {interimText}
-          </div>
-        )}
+        <InterimDisplay />
         <div ref={bottomRef} />
       </div>
     </ScrollArea>
+  )
+}
+
+// Isolated subscription so interim updates don't re-render the segment list.
+function InterimDisplay() {
+  const interimText = useTranscriptStore(s => s.interimText)
+  if (!interimText) return null
+  return (
+    <div className="rounded-lg border border-primary/20 bg-primary/10 px-4 py-3 text-sm italic text-primary shadow-sm">
+      {interimText}
+    </div>
   )
 }
 

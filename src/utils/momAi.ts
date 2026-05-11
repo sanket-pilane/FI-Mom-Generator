@@ -7,6 +7,63 @@ import { useSettingsStore } from '../store/settingsStore'
 const FALLBACK_GEMINI_MODEL = 'gemini-2.0-flash'
 const MAX_TRANSCRIPT_CHARS = 200_000
 
+// JSON schema for Gemini structured output — guarantees valid JSON and eliminates parseJson failures.
+// responseMimeType + responseSchema is supported on Nova-3, gemini-2.0-flash, and gemini-1.5+.
+const MOM_JSON_SCHEMA = {
+  type: 'object',
+  properties: {
+    meetingTitle: { type: 'string' },
+    meetingDate: { type: 'string' },
+    meetingTime: { type: 'string' },
+    mode: { type: 'string' },
+    meetingRecording: { type: 'string' },
+    attendees: {
+      type: 'array',
+      items: { type: 'object', properties: { name: { type: 'string' }, role: { type: 'string' } } },
+    },
+    agenda: { type: 'array', items: { type: 'string' } },
+    pointsDiscussed: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: { topic: { type: 'string' }, discussion: { type: 'string' }, outcome: { type: 'string' } },
+      },
+    },
+    decisions: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: { decision: { type: 'string' }, owner: { type: 'string' }, reason: { type: 'string' } },
+      },
+    },
+    actionItemsVendor: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          serial: { type: 'integer' },
+          task: { type: 'string' },
+          owner: { type: 'string' },
+          priority: { type: 'string', enum: ['High', 'Medium', 'Low'] },
+        },
+      },
+    },
+    actionItemsClient: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          serial: { type: 'integer' },
+          task: { type: 'string' },
+          owner: { type: 'string' },
+          priority: { type: 'string', enum: ['High', 'Medium', 'Low'] },
+        },
+      },
+    },
+    nextMeetingDate: { type: 'string' },
+  },
+}
+
 interface MOMContext {
   geminiApiKey: string
   attendees: Array<{ name: string; role: string }>
@@ -26,11 +83,13 @@ function truncateTranscriptIfNeeded(transcript: string): { text: string; truncat
 
 export async function repairTranscriptForMOM(transcript: string, context: MOMContext) {
   const { text } = truncateTranscriptIfNeeded(transcript)
+  const languageMode = useSettingsStore.getState().language
   const prompt = MOM_PROMPTS.transcriptRepair({
     transcript: text,
     attendees: context.attendees,
     domainTerms: context.domainTerms,
     domainContext: context.domainContext,
+    languageMode,
   })
   const repaired = await callGemini(context.geminiApiKey, prompt, 0.05, 8192)
   return repaired.trim() || transcript
@@ -44,6 +103,29 @@ export async function detectMOMGaps(repairedTranscript: string, geminiApiKey: st
 
 export async function lookupGapFieldInTranscript(transcript: string, question: GapQuestion, geminiApiKey: string) {
   const { text } = truncateTranscriptIfNeeded(transcript)
+  return lookupFieldInText(text, question, geminiApiKey)
+}
+
+export async function batchLookupGapFields(
+  transcript: string,
+  questions: GapQuestion[],
+  geminiApiKey: string,
+): Promise<Record<string, string>> {
+  if (!questions.length) return {}
+  const { text } = truncateTranscriptIfNeeded(transcript)
+  const results = await Promise.allSettled(
+    questions.map(q => lookupFieldInText(text, q, geminiApiKey).then(v => ({ id: q.id, value: v })))
+  )
+  const resolved: Record<string, string> = {}
+  for (const result of results) {
+    if (result.status === 'fulfilled' && result.value.value) {
+      resolved[result.value.id] = result.value.value
+    }
+  }
+  return resolved
+}
+
+async function lookupFieldInText(text: string, question: GapQuestion, geminiApiKey: string): Promise<string> {
   const raw = await callGemini(geminiApiKey, MOM_PROMPTS.fieldLookup(text, question.field, question.question), 0.05, 512)
   const parsed = parseJson(raw)
   const found = Boolean(parsed?.found)
@@ -52,12 +134,49 @@ export async function lookupGapFieldInTranscript(transcript: string, question: G
 }
 
 export async function generateFinalMOM(data: MOMGenerationPromptData, geminiApiKey: string): Promise<GeneratedMOM> {
+  if (!geminiApiKey.trim()) throw new Error('Gemini API key is missing.')
+
   const truncated = truncateTranscriptIfNeeded(data.transcript ?? '')
-  const safeData: MOMGenerationPromptData = truncated.truncated
-    ? { ...data, transcript: truncated.text }
-    : data
-  const raw = await callGemini(geminiApiKey, buildMOMGenerationPrompt(safeData), 0.05, 8192)
-  return normalizeGeneratedMOM(parseJson(raw))
+  const languageMode = useSettingsStore.getState().language
+  const safeData: MOMGenerationPromptData = {
+    ...(truncated.truncated ? { ...data, transcript: truncated.text } : data),
+    languageMode,
+  }
+
+  const model = useSettingsStore.getState().geminiModel || FALLBACK_GEMINI_MODEL
+
+  // Use Gemini JSON mode with responseSchema — guarantees valid structured JSON output
+  // and eliminates the parseJson failure path (Known Bug #2).
+  const response = await fetch(
+    `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${geminiApiKey}`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        contents: [{ parts: [{ text: buildMOMGenerationPrompt(safeData) }] }],
+        generationConfig: {
+          temperature: 0.05,
+          maxOutputTokens: 8192,
+          responseMimeType: 'application/json',
+          responseSchema: MOM_JSON_SCHEMA,
+        },
+      }),
+    },
+  )
+
+  if (response.status === 429) throw new Error('Gemini rate limit reached. Wait a moment or switch to a different model in Settings → AI.')
+  if (!response.ok) throw new Error(`Gemini request failed: ${response.status} (model: ${model})`)
+
+  const result = await response.json()
+  const raw = result?.candidates?.[0]?.content?.parts?.[0]?.text || ''
+
+  // JSON mode returns valid JSON directly — no markdown wrapper to strip.
+  // Fallback to parseJson for models that don't support responseSchema.
+  try {
+    return normalizeGeneratedMOM(JSON.parse(raw))
+  } catch {
+    return normalizeGeneratedMOM(parseJson(raw))
+  }
 }
 
 export async function generatePreMeetingBrief(input: string, geminiApiKey: string) {

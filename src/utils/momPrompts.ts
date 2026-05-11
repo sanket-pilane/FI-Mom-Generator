@@ -4,26 +4,34 @@ export const MOM_PROMPTS = {
     attendees: Array<{ name: string; role: string }>
     domainTerms: string[]
     domainContext: string
-  }) => [
-    'You are an expert full-context transcript repair layer for Indian business meetings.',
-    '',
-    'Goal: fix remaining transcription errors that survived live chunk repair. Return only the repaired transcript.',
-    '',
-    `Speakers and roles: ${input.attendees.length ? input.attendees.map(a => a.role ? `${a.name} (${a.role})` : a.name).join(', ') : 'Unknown'}`,
-    `Domain context: ${input.domainContext || 'General business meeting'}`,
-    `Domain terms: ${input.domainTerms.length ? input.domainTerms.join(', ') : 'None provided'}`,
-    '',
-    'Rules:',
-    '- Preserve every original timestamp exactly.',
-    '- Return the same speaker-tagged transcript format.',
-    '- Fix Indian names, domain terms, and Hinglish phrases using full meeting context.',
-    '- Fix inconsistent cross-references and spelling variants consistently.',
-    '- Fix obvious speaker attribution errors only when context strongly proves it.',
-    '- Do not summarize, add new facts, or remove meaning.',
-    '',
-    'Transcript:',
-    input.transcript,
-  ].join('\n'),
+    languageMode?: string
+  }) => {
+    const isHinglish = input.languageMode === 'multi'
+    return [
+      'You are an expert full-context transcript repair layer for Indian business meetings.',
+      '',
+      'Goal: fix remaining transcription errors that survived live chunk repair. Return only the repaired transcript.',
+      '',
+      `Speakers and roles: ${input.attendees.length ? input.attendees.map(a => a.role ? `${a.name} (${a.role})` : a.name).join(', ') : 'Unknown'}`,
+      `Domain context: ${input.domainContext || 'General business meeting'}`,
+      `Domain terms: ${input.domainTerms.length ? input.domainTerms.join(', ') : 'None provided'}`,
+      `Language mode: ${isHinglish ? 'Hinglish (Hindi-English code-mixing) — speakers switch languages mid-sentence' : 'English (Indian)'}`,
+      '',
+      'Rules:',
+      '- Preserve every original timestamp exactly.',
+      '- Return the same speaker-tagged transcript format.',
+      '- Fix Indian names and domain terms using full meeting context.',
+      isHinglish
+        ? '- Translate ALL Hindi text (Devanagari or Latin script) into professional English. Preserve Hindi proper nouns, person names, and untranslatable business terms exactly as spoken.'
+        : '- Fix Hinglish phrases to clean professional English where meaning is clear.',
+      '- Fix inconsistent cross-references and spelling variants consistently.',
+      '- Fix obvious speaker attribution errors only when context strongly proves it.',
+      '- Do not summarize, add new facts, or remove meaning.',
+      '',
+      'Transcript:',
+      input.transcript,
+    ].join('\n')
+  },
   gapDetection: (transcript: string) => [
     'Analyze this repaired transcript for Minutes of Meeting readiness.',
     'Return strict JSON only. No markdown.',
@@ -111,6 +119,7 @@ export interface MOMGenerationPromptData {
   agenda: string[]
   transcript: string
   userAnswers: Array<{ field: string; question: string; answer: string }>
+  languageMode?: string
   template?: {
     name: string
     agendaFocus: string[]
@@ -119,96 +128,65 @@ export interface MOMGenerationPromptData {
 }
 
 export function buildMOMGenerationPrompt(data: MOMGenerationPromptData) {
-  return `You are an expert meeting minutes writer for professional business meetings.
+  const hinglishNote = data.languageMode === 'multi'
+    ? `LANGUAGE NOTE: The transcript contains Hinglish (Hindi-English code-switching). Generate the MOM entirely in English. Translate Hindi speech to its English meaning. Preserve Hindi proper nouns, names, and untranslatable business terms as-is.\n\n`
+    : ''
 
-Your task is to generate a complete, accurate Minutes of Meeting (MOM) document.
+  return `You are an expert meeting minutes writer for Indian B2B project meetings. Your output will be used as the official record of this meeting.
 
-MEETING CONTEXT:
+${hinglishNote}MEETING CONTEXT:
 Title: ${data.meetingTitle || 'Not provided'}
 Date: ${data.meetingDate || 'Not provided'}
 Time: ${data.meetingTime || 'Not provided'}
 Mode: ${data.mode || 'Not provided'}
 Recording: ${data.meetingRecording || 'Not provided'}
 
-ATTENDEES:
-${data.attendees.length ? data.attendees.map(attendee => `${attendee.name} (${attendee.role || 'Role not provided'})`).join('\n') : 'Not provided'}
+ATTENDEES (preserve roles exactly — Client / Vendor / Dev Team):
+${data.attendees.length ? data.attendees.map(a => `${a.name} (${a.role || 'Unknown'})`).join('\n') : 'Not provided'}
 
 AGENDA:
-${data.agenda.length ? data.agenda.map((item, index) => `${index + 1}. ${item}`).join('\n') : 'Not provided'}
+${data.agenda.length ? data.agenda.map((item, i) => `${i + 1}. ${item}`).join('\n') : 'Not provided'}
 
 MOM TEMPLATE:
-${data.template ? [
-    `Template: ${data.template.name}`,
-    `Agenda focus: ${data.template.agendaFocus.join(', ')}`,
-    `Template guidance: ${data.template.outputGuidance}`,
-  ].join('\n') : 'Template: Default professional MOM'}
+${data.template ? [`Template: ${data.template.name}`, `Agenda focus: ${data.template.agendaFocus.join(', ')}`, `Template guidance: ${data.template.outputGuidance}`].join('\n') : 'Default professional MOM'}
 
 FULL REPAIRED TRANSCRIPT:
 ${data.transcript}
 
 ADDITIONAL CONTEXT FROM USER:
-${data.userAnswers.length ? data.userAnswers.map(item => `${item.field}: ${item.answer} (Question: ${item.question})`).join('\n') : 'None'}
+${data.userAnswers.length ? data.userAnswers.map(item => `${item.field}: ${item.answer}`).join('\n') : 'None'}
 
-YOUR TASK:
-Generate the MOM in EXACTLY this JSON structure -- do not deviate:
+OUTPUT RULES — follow every rule strictly:
 
-{
-  "meetingTitle": "",
-  "meetingDate": "",
-  "meetingTime": "",
-  "mode": "",
-  "meetingRecording": "",
-  "attendees": [{"name": "", "role": ""}],
-  "agenda": [""],
+ATTENDEES:
+- Preserve attendee names and roles exactly from the attendee list above
+- Role format: "Client/Project Lead", "Vendor/Dev Team", "Client (Business Analyst/SME)" etc.
+- If a speaker in the transcript is not in the attendee list, infer role from context
 
-  "pointsDiscussed": [
-    {
-      "topic": "",
-      "discussion": "",
-      "outcome": ""
-    }
-  ],
+POINTS DISCUSSED:
+- topic: Short noun phrase (3–6 words), e.g. "Payment Failure Workflow", "Lead Scoring Logic"
+- discussion: 1–3 sentences describing what was discussed — specific, technical, factual
+- outcome: The concrete result or agreed next step from the discussion. Must be a definite statement, not vague. If no outcome was reached, write "Pending further discussion"
+- Every agenda item must appear as at least one discussion point
 
-  "decisions": [
-    {
-      "decision": "",
-      "owner": "",
-      "reason": ""
-    }
-  ],
+DECISIONS:
+- Capture only explicit decisions made — do NOT include pending items or open questions
+- decision: Clear statement of what was decided
+- owner: The party responsible (use "Vendor Team", "Client", or a specific name)
+- reason: One sentence explaining why this decision was made
+- Joint decisions: list both parties as owner, e.g. "Vendor Team / Client"
 
-  "actionItemsVendor": [
-    {
-      "serial": 1,
-      "task": "",
-      "owner": "",
-      "priority": "High | Medium | Low"
-    }
-  ],
+ACTION ITEMS:
+- Assign each item to either actionItemsVendor (Vendor/Dev team tasks) or actionItemsClient (Client tasks)
+- task: Specific, actionable task description
+- owner: Exact name(s) from attendee list. For joint ownership use slash: "David/Prakesh"
+- priority: High if flagged as urgent/ASAP/critical; Low if informational/optional; Medium otherwise
+- Every action item must have an owner — never leave blank or "TBD"
 
-  "actionItemsClient": [
-    {
-      "serial": 1,
-      "task": "",
-      "owner": "",
-      "priority": "High | Medium | Low"
-    }
-  ],
-
-  "nextMeetingDate": "" or null
-}
-
-ACCURACY RULES -- follow strictly:
-1. Every point discussed must have a clear outcome -- if outcome was not explicit, infer from context
-2. Action items must be assigned to either Vendor/Dev Team or Client -- never leave owner as "TBD"
-3. Decisions must include the reason why the decision was made
-4. Agenda items must map to points discussed -- every agenda item must appear as at least one discussion point
-5. Do not invent information not present in the transcript or user answers
-6. Use professional formal English -- no Hinglish, no casual language
-7. Speaker names in action items must match the attendee names list exactly
-8. Priority must be assigned to every action item -- infer from urgency signals in transcript ("ASAP", "before next meeting", "critical" = High)
-9. Points Discussed topics must be clear noun phrases, not full sentences
-10. Return ONLY valid JSON -- no markdown, no explanation, no preamble`
+GENERAL:
+- Do NOT invent facts not present in the transcript or user answers
+- Use professional formal English throughout
+- nextMeetingDate: extract if mentioned, otherwise null`
 }
 
 export function buildPreMeetingBriefPrompt(input: string) {

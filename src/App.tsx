@@ -16,6 +16,7 @@ import PreMeetingBriefPage from './pages/PreMeetingBriefPage'
 import MOMTemplatesPage from './pages/MOMTemplatesPage'
 import { SetupModal } from './components/SetupModal'
 import { MeetingDetectedBanner } from './components/MeetingDetectedBanner'
+import { MeetingDetectedModal, type MeetingDetectedPayload } from './components/MeetingDetectedModal'
 import { BarChart3, Bot, ClipboardList, FileText, Folder, LayoutTemplate, ListChecks, Settings, Sparkles } from 'lucide-react'
 import { buildLocalSummary } from './utils/meetingAi'
 import { createMeetingFileName, createMeetingTitle, formatMeetingRecord, saveMeetingFile } from './utils/meetingFiles'
@@ -42,6 +43,7 @@ export default function App() {
   const [sidebarExpanded, setSidebarExpanded] = useState(false)
   const [setupOpen, setSetupOpen] = useState(false)
   const [detectedMeeting, setDetectedMeeting] = useState<{ platform: string, window_title: string } | undefined>()
+  const [extensionMeeting, setExtensionMeeting] = useState<MeetingDetectedPayload | null>(null)
 
   const settings = useSettingsStore()
   const { addSegment, setInterim, setRecording, clearAll, setMeetingContext } = useTranscriptStore()
@@ -49,7 +51,7 @@ export default function App() {
   const updateMeeting = useMeetingStore(s => s.updateMeeting)
   const { connect, disconnect, sendChunk, onTranscript } = useDeepgram()
   const { startCapture, stopCapture } = useAudioCapture({ onChunk: sendChunk })
-  const { startRepairLoop, stopRepairLoop } = useGeminiRepair()
+  const { startRepairLoop, stopRepairLoop, finalizeRepair } = useGeminiRepair()
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', settings.theme === 'dark' || settings.theme === 'purple')
@@ -78,6 +80,7 @@ export default function App() {
           timestamp: Date.now(),
           start: event.start,
           duration: event.duration,
+          detectedLanguage: event.detectedLanguage,
           words: event.words,
         })
       } else if (event.type === 'INTERIM') {
@@ -91,6 +94,7 @@ export default function App() {
     let unlistenDetected: (() => void) | undefined
     let unlistenEnded: (() => void) | undefined
     let unlistenAudioError: (() => void) | undefined
+    let unlistenExtension: (() => void) | undefined
 
     Promise.all([
       import('@tauri-apps/api/core'),
@@ -113,9 +117,13 @@ export default function App() {
         setInterim('')
         alert(`Audio capture failed\n\n${e.payload}`)
       }).then(fn => { unlistenAudioError = fn })
+
+      listen<MeetingDetectedPayload>('extension-meeting-detected', (e) => {
+        setExtensionMeeting(e.payload)
+      }).then(fn => { unlistenExtension = fn })
     })
 
-    return () => { unlistenDetected?.(); unlistenEnded?.(); unlistenAudioError?.() }
+    return () => { unlistenDetected?.(); unlistenEnded?.(); unlistenAudioError?.(); unlistenExtension?.() }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [settings.autoStart])
 
@@ -148,6 +156,7 @@ export default function App() {
         domainContext: setupData.domainContext,
         domainTerms: setupData.domainTerms,
         speakerNames: setupData.attendees.map(a => a.name),
+        languageMode: settings.language,
       })
 
       setRecording(true)
@@ -163,69 +172,91 @@ export default function App() {
   }, [settings, connect, disconnect, startCapture, startRepairLoop, stopRepairLoop, clearAll, setMeetingContext, setRecording])
 
   const handleStopRecording = useCallback(async () => {
-    const snapshot = useTranscriptStore.getState()
-    let savedMeetingId = ''
-    if (snapshot.isRecording) {
-      const endedAt = Date.now()
-      const startedAt = snapshot.meetingStartTime
-      const summary = buildLocalSummary(snapshot.segments)
-      const meetingRecord = {
-        title: createMeetingTitle(startedAt, endedAt),
-        createdAt: endedAt,
-        updatedAt: endedAt,
-        startedAt,
-        endedAt,
-        durationSeconds: startedAt ? Math.max(0, Math.round((endedAt - startedAt) / 1000)) : 0,
-        fileName: createMeetingFileName(startedAt, endedAt),
-        platform: detectedMeeting?.platform ?? 'Unknown',
-        cloudSyncStatus: 'pending' as const,
-        summary,
-        segments: snapshot.segments.map(segment => ({ ...segment, words: [...segment.words] })),
-        interimText: snapshot.interimText,
-        speakers: Array.from(new Set(snapshot.segments.map(segment => segment.speakerName))),
-      }
-      const transcriptText = formatMeetingRecord({ ...meetingRecord, id: 'preview' })
-      savedMeetingId = addMeeting({ ...meetingRecord, transcriptText })
+    const wasRecording = useTranscriptStore.getState().isRecording
 
-      const completeRecord = { ...meetingRecord, id: savedMeetingId, transcriptText }
-
-      saveMeetingFile(completeRecord)
-        .then(filePath => {
-          if (filePath) updateMeeting(savedMeetingId, { filePath })
-        })
-        .catch(err => console.error('Failed to save meeting file:', err))
-
-      window.setTimeout(() => {
-        saveMeetingToCloud(completeRecord)
-          .then(result => {
-            if (result.status === 'synced') {
-              updateMeeting(savedMeetingId, {
-                cloudId: result.cloudId,
-                cloudSyncedAt: Date.now(),
-                cloudSyncStatus: 'synced',
-                transcriptText: result.transcriptText,
-                cloudSyncError: undefined,
-              })
-            } else {
-              updateMeeting(savedMeetingId, {
-                cloudSyncStatus: 'skipped',
-                cloudSyncError: result.reason,
-              })
-            }
-          })
-          .catch(err => updateMeeting(savedMeetingId, {
-            cloudSyncStatus: 'failed',
-            cloudSyncError: err instanceof Error ? err.message : String(err),
-          }))
-      }, 2_000)
-    }
-
+    // Always stop streams first (no new segments come in after this)
     await stopCapture()
     disconnect()
     stopRepairLoop()
+
+    // Flip recording UI off immediately — finalize runs after with its own 'repairing' status
     setRecording(false)
     setInterim('')
-  }, [addMeeting, updateMeeting, stopCapture, disconnect, stopRepairLoop, setRecording, setInterim, detectedMeeting?.platform])
+
+    if (!wasRecording) return
+
+    const endedAt = Date.now()
+    const startedAt = useTranscriptStore.getState().meetingStartTime
+
+    // Final AI repair pass — translates/cleans any segments the live loop didn't get to.
+    // Wrapped in try/catch so a Gemini failure doesn't block meeting save.
+    try {
+      const transcriptState = useTranscriptStore.getState()
+      await finalizeRepair({
+        geminiApiKey: settings.geminiApiKey,
+        domainContext: transcriptState.meetingDomainContext,
+        domainTerms: transcriptState.meetingDomainTerms,
+        speakerNames: transcriptState.meetingAttendees.map(a => a.name),
+        languageMode: settings.language,
+      })
+      useTranscriptStore.getState().setFullyRepaired(true)
+    } catch (err) {
+      console.error('Final repair pass failed (continuing to save):', err)
+    }
+
+    // Snapshot the (now repaired) transcript and save the meeting record
+    const snapshot = useTranscriptStore.getState()
+    const summary = buildLocalSummary(snapshot.segments)
+    const meetingRecord = {
+      title: createMeetingTitle(startedAt, endedAt),
+      createdAt: endedAt,
+      updatedAt: endedAt,
+      startedAt,
+      endedAt,
+      durationSeconds: startedAt ? Math.max(0, Math.round((endedAt - startedAt) / 1000)) : 0,
+      fileName: createMeetingFileName(startedAt, endedAt),
+      platform: detectedMeeting?.platform ?? 'Unknown',
+      cloudSyncStatus: 'pending' as const,
+      summary,
+      segments: snapshot.segments.map(segment => ({ ...segment, words: [...segment.words] })),
+      interimText: snapshot.interimText,
+      speakers: Array.from(new Set(snapshot.segments.map(segment => segment.speakerName))),
+    }
+    const transcriptText = formatMeetingRecord({ ...meetingRecord, id: 'preview' })
+    const savedMeetingId = addMeeting({ ...meetingRecord, transcriptText })
+
+    const completeRecord = { ...meetingRecord, id: savedMeetingId, transcriptText }
+
+    saveMeetingFile(completeRecord)
+      .then(filePath => {
+        if (filePath) updateMeeting(savedMeetingId, { filePath })
+      })
+      .catch(err => console.error('Failed to save meeting file:', err))
+
+    window.setTimeout(() => {
+      saveMeetingToCloud(completeRecord)
+        .then(result => {
+          if (result.status === 'synced') {
+            updateMeeting(savedMeetingId, {
+              cloudId: result.cloudId,
+              cloudSyncedAt: Date.now(),
+              cloudSyncStatus: 'synced',
+              transcriptText: result.transcriptText,
+              cloudSyncError: undefined,
+            })
+          } else {
+            updateMeeting(savedMeetingId, {
+              cloudSyncStatus: 'skipped',
+              cloudSyncError: result.reason,
+            })
+          }
+        })
+        .catch(err => updateMeeting(savedMeetingId, {
+          cloudSyncStatus: 'failed',
+          cloudSyncError: err instanceof Error ? err.message : String(err),
+        }))
+    }, 2_000)
+  }, [addMeeting, updateMeeting, stopCapture, disconnect, stopRepairLoop, finalizeRepair, setRecording, setInterim, detectedMeeting?.platform, settings.geminiApiKey, settings.language])
 
   const handleGenerateMOM = useCallback(() => {
     const { segments, meetingStartTime } = useTranscriptStore.getState()
@@ -302,6 +333,14 @@ export default function App() {
         onOpenChange={setSetupOpen}
         onStart={handleStartRecording}
       />
+
+      {extensionMeeting && (
+        <MeetingDetectedModal
+          meeting={extensionMeeting}
+          onStart={() => { setSetupOpen(true); setExtensionMeeting(null) }}
+          onDismiss={() => setExtensionMeeting(null)}
+        />
+      )}
     </div>
   )
 }

@@ -65,7 +65,7 @@ interface MOMState {
   setTranscript: (text: string, source: string) => void
   setProcessing: (message: string) => void
   setProcessingError: (message: string) => void
-  completeLayerOne: (repairedTranscript: string, gapAnalysis: GapAnalysis) => void
+  completeLayerOne: (repairedTranscript: string, gapAnalysis: GapAnalysis, autoResolved?: Record<string, string>) => void
   markCurrentQuestionAsked: () => void
   resolveCurrentQuestionFromTranscript: (answer: string) => void
   appendChatMessage: (role: ChatMessage['role'], text: string) => void
@@ -137,14 +137,22 @@ export const useMOMStore = create<MOMState>()(
     processingError: message,
   }),
 
-  completeLayerOne: (repairedTranscript, gapAnalysis) => {
-    const questions = buildQuestionsFromGaps(gapAnalysis)
+  completeLayerOne: (repairedTranscript, gapAnalysis, autoResolved) => {
+    const allQuestions = buildQuestionsFromGaps(gapAnalysis)
+    const questions = autoResolved
+      ? allQuestions.map(q => {
+          const answer = autoResolved[q.id]
+          return answer ? { ...q, answer, resolvedFromTranscript: answer, asked: true } : q
+        })
+      : allQuestions
+    const firstUnansweredIndex = questions.findIndex(q => !q.answer && !q.skipped)
+    const unansweredCount = questions.filter(q => !q.answer && !q.skipped).length
     set({
       transcriptText: repairedTranscript,
       gapAnalysis,
       questions,
-      currentQuestionIndex: 0,
-      chatHistory: [createMessage('ai', buildGreeting(gapAnalysis, questions.length))],
+      currentQuestionIndex: firstUnansweredIndex >= 0 ? firstUnansweredIndex : questions.length,
+      chatHistory: [createMessage('ai', buildGreeting(gapAnalysis, unansweredCount))],
       chatComplete: false,
       isProcessing: false,
       processingMessage: '',
@@ -278,7 +286,7 @@ export const useMOMStore = create<MOMState>()(
   )
 )
 
-function buildQuestionsFromGaps(gapAnalysis: GapAnalysis) {
+export function buildQuestionsFromGaps(gapAnalysis: GapAnalysis) {
   const missing = new Set(gapAnalysis.missingFields)
   const questions: GapQuestion[] = []
 

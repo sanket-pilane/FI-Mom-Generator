@@ -1,9 +1,9 @@
 import { FileText, FolderOpen, Loader2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { useMOMStore } from '../../store/momStore'
+import { useMOMStore, buildQuestionsFromGaps } from '../../store/momStore'
 import { useSettingsStore } from '../../store/settingsStore'
 import { useTranscriptStore } from '../../store/transcriptStore'
-import { detectMOMGaps, repairTranscriptForMOM } from '../../utils/momAi'
+import { batchLookupGapFields, detectMOMGaps, repairTranscriptForMOM } from '../../utils/momAi'
 import { pickMOMSourceFile } from '../../utils/momFileLoader'
 
 export function TranscriptReview() {
@@ -20,6 +20,7 @@ export function TranscriptReview() {
   const attendees = useTranscriptStore(s => s.meetingAttendees)
   const domainTerms = useTranscriptStore(s => s.meetingDomainTerms)
   const domainContext = useTranscriptStore(s => s.meetingDomainContext)
+  const isFullyRepaired = useTranscriptStore(s => s.isFullyRepaired)
 
   const handleLoadTranscript = async () => {
     try {
@@ -35,17 +36,30 @@ export function TranscriptReview() {
 
   const handleProceed = async () => {
     try {
-      setProcessing('Repairing transcript...')
-      const repairedTranscript = await repairTranscriptForMOM(transcriptText, {
-        geminiApiKey,
-        attendees,
-        domainTerms,
-        domainContext,
-      })
+      // Skip re-repair if the transcript was already finalized after recording stopped.
+      // File uploads (transcriptSource !== 'Current transcript') always go through repair.
+      const skipRepair = isFullyRepaired && transcriptSource === 'Current transcript'
+
+      let repairedTranscript = transcriptText
+      if (!skipRepair) {
+        setProcessing('Repairing transcript...')
+        repairedTranscript = await repairTranscriptForMOM(transcriptText, {
+          geminiApiKey,
+          attendees,
+          domainTerms,
+          domainContext,
+        })
+      }
 
       setProcessing('Detecting gaps...')
       const gapAnalysis = await detectMOMGaps(repairedTranscript, geminiApiKey)
-      completeLayerOne(repairedTranscript, gapAnalysis)
+
+      // Run all field lookups in parallel instead of one-by-one in the chat interface.
+      setProcessing('Auto-filling fields from transcript...')
+      const questions = buildQuestionsFromGaps(gapAnalysis)
+      const autoResolved = await batchLookupGapFields(repairedTranscript, questions, geminiApiKey)
+
+      completeLayerOne(repairedTranscript, gapAnalysis, autoResolved)
     } catch (err) {
       console.error('MOM layer 1 failed:', err)
       setProcessingError(err instanceof Error ? err.message : String(err))

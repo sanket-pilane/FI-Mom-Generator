@@ -17,6 +17,7 @@ export interface TranscriptEvent {
   lowConfidence: boolean
   start: number
   duration: number
+  detectedLanguage?: string
   words: Array<{ word: string; confidence: number; start: number; end: number; speaker: number }>
 }
 
@@ -61,9 +62,12 @@ export function useDeepgram() {
     }
 
     // Build query params — include token in URL for browser WS compatibility
+    // For Hinglish mode use language=hi — Nova-3 Hindi model handles Hindi-English code-switching.
+    // detect_language is not supported on nova-3 and causes a 400.
+    const resolvedLanguage = options.language === 'multi' ? 'hi' : (options.language || 'en-IN')
     const params = new URLSearchParams({
       model: 'nova-3',
-      language: options.language || 'en-IN',
+      language: resolvedLanguage,
       encoding: 'linear16',
       sample_rate: '48000',
       channels: '1',

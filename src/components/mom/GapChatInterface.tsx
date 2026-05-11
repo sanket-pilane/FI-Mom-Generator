@@ -6,7 +6,7 @@ import { useMOMStore } from '../../store/momStore'
 import { useMOMArchiveStore } from '../../store/momArchiveStore'
 import { useSettingsStore } from '../../store/settingsStore'
 import { useMOMTemplateStore } from '../../store/momTemplateStore'
-import { generateFinalMOM, lookupGapFieldInTranscript } from '../../utils/momAi'
+import { generateFinalMOM } from '../../utils/momAi'
 import { saveGeneratedMOMToCloud } from '../../utils/cloudMoms'
 import { getMOMTemplate } from '../../utils/momTemplates'
 
@@ -18,7 +18,6 @@ export function GapChatInterface() {
   const chatComplete = useMOMStore(s => s.chatComplete)
   const currentQuestionIndex = useMOMStore(s => s.currentQuestionIndex)
   const markCurrentQuestionAsked = useMOMStore(s => s.markCurrentQuestionAsked)
-  const resolveCurrentQuestionFromTranscript = useMOMStore(s => s.resolveCurrentQuestionFromTranscript)
   const answerCurrentQuestion = useMOMStore(s => s.answerCurrentQuestion)
   const skipCurrentQuestion = useMOMStore(s => s.skipCurrentQuestion)
   const finishGapChat = useMOMStore(s => s.finishGapChat)
@@ -33,54 +32,20 @@ export function GapChatInterface() {
   const geminiApiKey = useSettingsStore(s => s.geminiApiKey)
   const selectedTemplateId = useMOMTemplateStore(s => s.selectedTemplateId)
   const [answer, setAnswer] = useState('')
-  const [checkingQuestionId, setCheckingQuestionId] = useState('')
   const bottomRef = useRef<HTMLDivElement>(null)
   const currentQuestion = questions[currentQuestionIndex]
   const answeredCount = questions.filter(question => question.answer || question.skipped).length
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
-  }, [chatHistory, checkingQuestionId])
+  }, [chatHistory])
 
+  // Fields were pre-resolved in batch during TranscriptReview — just ask remaining unanswered questions.
   useEffect(() => {
     if (chatComplete) return
-    if (!currentQuestion) {
-      finishGapChat()
-      return
-    }
-    if (currentQuestion.asked) return
-
-    let cancelled = false
-    setCheckingQuestionId(currentQuestion.id)
-
-    lookupGapFieldInTranscript(transcriptText, currentQuestion, geminiApiKey)
-      .then(foundValue => {
-        if (cancelled) return
-        if (foundValue) {
-          resolveCurrentQuestionFromTranscript(foundValue)
-        } else {
-          markCurrentQuestionAsked()
-        }
-      })
-      .catch(() => {
-        if (!cancelled) markCurrentQuestionAsked()
-      })
-      .finally(() => {
-        if (!cancelled) setCheckingQuestionId('')
-      })
-
-    return () => {
-      cancelled = true
-    }
-  }, [
-    chatComplete,
-    currentQuestion,
-    finishGapChat,
-    geminiApiKey,
-    markCurrentQuestionAsked,
-    resolveCurrentQuestionFromTranscript,
-    transcriptText,
-  ])
+    if (!currentQuestion) { finishGapChat(); return }
+    if (!currentQuestion.asked) markCurrentQuestionAsked()
+  }, [chatComplete, currentQuestion, finishGapChat, markCurrentQuestionAsked])
 
   const submitAnswer = (value: string) => {
     const cleanValue = value.trim()
@@ -169,14 +134,6 @@ export function GapChatInterface() {
               </div>
             </div>
           ))}
-          {checkingQuestionId && (
-            <div className="flex justify-start">
-              <div className="flex items-center gap-2 rounded-lg bg-muted px-3 py-2 text-sm text-muted-foreground">
-                <Loader2 className="h-4 w-4 animate-spin" />
-                Checking transcript once more...
-              </div>
-            </div>
-          )}
           <div ref={bottomRef} />
         </div>
       </ScrollArea>

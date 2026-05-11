@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { memo, useState } from 'react'
 import { AlertTriangle, CheckCircle2, Pencil } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
@@ -7,7 +7,7 @@ import { useTranscriptStore } from '../store/transcriptStore'
 
 interface Props { segment: TranscriptSegment }
 
-export function SpeakerBubble({ segment }: Props) {
+function SpeakerBubbleInner({ segment }: Props) {
   const [editing, setEditing] = useState(false)
   const updateSegment = useTranscriptStore(s => s.updateSegment)
 
@@ -72,3 +72,18 @@ export function SpeakerBubble({ segment }: Props) {
     </div>
   )
 }
+
+export const SpeakerBubble = memo(SpeakerBubbleInner, (prev, next) => {
+  const a = prev.segment
+  const b = next.segment
+  return (
+    a.id === b.id &&
+    a.text === b.text &&
+    a.speakerName === b.speakerName &&
+    a.speakerColor === b.speakerColor &&
+    a.lowConfidence === b.lowConfidence &&
+    a.isRepaired === b.isRepaired &&
+    a.isManuallyEdited === b.isManuallyEdited &&
+    a.confidence === b.confidence
+  )
+})
