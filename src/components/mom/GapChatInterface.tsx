@@ -6,7 +6,8 @@ import { useMOMStore } from '../../store/momStore'
 import { useMOMArchiveStore } from '../../store/momArchiveStore'
 import { useSettingsStore } from '../../store/settingsStore'
 import { useMOMTemplateStore } from '../../store/momTemplateStore'
-import { generateFinalMOM } from '../../utils/momAi'
+import { generateFinalMOM, streamGenerateMOM } from '../../utils/momAi'
+import type { GeneratedMOM } from '../../utils/momFormatter'
 import { saveGeneratedMOMToCloud } from '../../utils/cloudMoms'
 import { getMOMTemplate } from '../../utils/momTemplates'
 
@@ -32,7 +33,11 @@ export function GapChatInterface() {
   const geminiApiKey = useSettingsStore(s => s.geminiApiKey)
   const selectedTemplateId = useMOMTemplateStore(s => s.selectedTemplateId)
   const [answer, setAnswer] = useState('')
+  const [streamingMessage, setStreamingMessage] = useState('')
   const bottomRef = useRef<HTMLDivElement>(null)
+  // Pre-generation refs — background MOM generation starts on mount using auto-resolved data.
+  const preGenRef = useRef<Promise<GeneratedMOM> | null>(null)
+  const preGenResult = useRef<GeneratedMOM | null>(null)
   const currentQuestion = questions[currentQuestionIndex]
   const answeredCount = questions.filter(question => question.answer || question.skipped).length
 
@@ -46,6 +51,37 @@ export function GapChatInterface() {
     if (!currentQuestion) { finishGapChat(); return }
     if (!currentQuestion.asked) markCurrentQuestionAsked()
   }, [chatComplete, currentQuestion, finishGapChat, markCurrentQuestionAsked])
+
+  // Fire MOM generation in background as soon as user enters this step.
+  // Uses auto-resolved answers already stamped onto questions by completeLayerOne.
+  // If the user adds new manual answers, we regenerate with full context on button click.
+  // Accessing store state directly so this effect only runs once on mount.
+  useEffect(() => {
+    if (!gapAnalysis || !geminiApiKey.trim() || preGenRef.current) return
+
+    const { questions: q, transcriptText: tx } = useMOMStore.getState()
+    const userAnswers = q
+      .filter(item => item.answer && !item.skipped)
+      .map(item => ({ field: item.field, question: item.question, answer: item.answer }))
+
+    preGenRef.current = generateFinalMOM({
+      meetingTitle: answerForField('meetingTitle', q) || gapAnalysis.meetingTitle || '',
+      meetingDate: answerForField('meetingDate', q) || gapAnalysis.meetingDate || '',
+      meetingTime: answerForField('meetingTime', q) || gapAnalysis.meetingTime || '',
+      mode: answerForField('mode', q) || gapAnalysis.mode || '',
+      meetingRecording: answerForField('meetingRecording', q) || gapAnalysis.meetingRecording || '',
+      attendees: gapAnalysis.attendees,
+      agenda: gapAnalysis.agenda,
+      transcript: tx,
+      userAnswers,
+      template: getMOMTemplate(selectedTemplateId),
+    }, geminiApiKey)
+
+    preGenRef.current
+      .then(result => { preGenResult.current = result })
+      .catch(() => { preGenRef.current = null }) // failed — will regenerate on button click
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []) // intentional empty deps — accesses store state directly, fires once on mount
 
   const submitAnswer = (value: string) => {
     const cleanValue = value.trim()
@@ -62,25 +98,38 @@ export function GapChatInterface() {
     if (!gapAnalysis) return
     setGeneratingMOM(true)
     try {
-      const userAnswers = questions
-        .filter(question => question.answer && !question.skipped)
-        .map(question => ({
-          field: question.field,
-          question: question.question,
-          answer: question.answer,
-        }))
-      const mom = await generateFinalMOM({
-        meetingTitle: answerForField('meetingTitle', questions) || gapAnalysis.meetingTitle || '',
-        meetingDate: answerForField('meetingDate', questions) || gapAnalysis.meetingDate || '',
-        meetingTime: answerForField('meetingTime', questions) || gapAnalysis.meetingTime || '',
-        mode: answerForField('mode', questions) || gapAnalysis.mode || '',
-        meetingRecording: answerForField('meetingRecording', questions) || gapAnalysis.meetingRecording || '',
-        attendees: gapAnalysis.attendees,
-        agenda: gapAnalysis.agenda,
-        transcript: transcriptText,
-        userAnswers,
-        template: getMOMTemplate(selectedTemplateId),
-      }, geminiApiKey)
+      // Manual answers: user typed answers not auto-resolved from transcript
+      const hasNewManualAnswers = questions.some(q => q.answer && !q.skipped && !q.resolvedFromTranscript)
+
+      let mom: GeneratedMOM
+
+      if (!hasNewManualAnswers && preGenResult.current) {
+        // Best case: pre-gen complete and no new data → instant result
+        mom = preGenResult.current
+      } else if (!hasNewManualAnswers && preGenRef.current) {
+        // Pre-gen still running, no new data → await the remainder (user spent time on questions)
+        setStreamingMessage('Finalising MOM...')
+        mom = await preGenRef.current
+      } else {
+        // User added new manual answers pre-gen didn't have → regenerate with full context (streaming)
+        const userAnswers = questions
+          .filter(q => q.answer && !q.skipped)
+          .map(q => ({ field: q.field, question: q.question, answer: q.answer }))
+        mom = await streamGenerateMOM({
+          meetingTitle: answerForField('meetingTitle', questions) || gapAnalysis.meetingTitle || '',
+          meetingDate: answerForField('meetingDate', questions) || gapAnalysis.meetingDate || '',
+          meetingTime: answerForField('meetingTime', questions) || gapAnalysis.meetingTime || '',
+          mode: answerForField('mode', questions) || gapAnalysis.mode || '',
+          meetingRecording: answerForField('meetingRecording', questions) || gapAnalysis.meetingRecording || '',
+          attendees: gapAnalysis.attendees,
+          agenda: gapAnalysis.agenda,
+          transcript: transcriptText,
+          userAnswers,
+          template: getMOMTemplate(selectedTemplateId),
+        }, geminiApiKey, setStreamingMessage)
+      }
+
+      setStreamingMessage('')
       setGeneratedMOM(mom)
       const record = addGeneratedMOM(mom)
       saveGeneratedMOMToCloud(record)
@@ -103,6 +152,7 @@ export function GapChatInterface() {
           cloudSyncError: err instanceof Error ? err.message : String(err),
         }))
     } catch (err) {
+      setStreamingMessage('')
       setGenerationError(err instanceof Error ? err.message : String(err))
     }
   }
@@ -142,8 +192,14 @@ export function GapChatInterface() {
         {chatComplete ? (
           <div className="flex flex-col items-end gap-2">
             {generationError && <div className="text-sm text-destructive">{generationError}</div>}
+            {isGeneratingMOM && streamingMessage && (
+              <div className="flex items-center gap-2 text-sm text-muted-foreground">
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                {streamingMessage}
+              </div>
+            )}
             <Button onClick={handleGenerateMOM} disabled={isGeneratingMOM}>
-              {isGeneratingMOM && <Loader2 className="h-4 w-4 animate-spin" />}
+              {isGeneratingMOM && !streamingMessage && <Loader2 className="h-4 w-4 animate-spin" />}
               Generate MOM
             </Button>
           </div>

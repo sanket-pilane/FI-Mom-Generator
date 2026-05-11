@@ -37,7 +37,7 @@ Last updated: 2026-05-08
 | # | Bug | Impact |
 |---|---|---|
 | 1 | `runingSummary` typo in `transcriptStore.ts` — missing second 'n' | Cosmetic only; all consumers use it consistently |
-| 2 | `momAi.parseJson` throws uncaught on malformed Gemini response (quota errors, network hiccups) | Whole MOM step fails with no user-visible recovery |
+| 2 | ~~`momAi.parseJson` throws uncaught on malformed Gemini response~~ | **Fixed** — `generateFinalMOM` uses Gemini JSON mode (`responseMimeType` + `responseSchema`). `streamGenerateMOM` has `parseJson` fallback. |
 | 3 | `start_detection_loop` polls every 5s and never stops after window close | Wastes a thread; low user impact |
 | 4 | `tauri.conf.json` uses `embedBootstrapper` — requires internet on target machine for WebView2 install | Fails silently on offline machines |
 | 5 | Older meetings in localStorage predate `updatedAt` field — fallback to `createdAt` in `upsertMeetings` | Works correctly; worth noting if schema evolves |
@@ -69,6 +69,24 @@ Last updated: 2026-05-08
 ---
 
 ## Session Log
+
+### 2026-05-11 (MOM generation — streaming + background pre-gen)
+- **Root cause**: "Generate MOM" button still blocked user for 8–15s waiting on a full Gemini call after Step 2 questions were answered.
+- **Fix 1 — Background pre-generation** (`GapChatInterface.tsx`):
+  - Added `preGenRef` / `preGenResult` refs. On component mount, `generateFinalMOM` fires immediately in background using auto-resolved question data already available from `completeLayerOne`.
+  - 3-path logic on "Generate MOM" click:
+    1. Pre-gen done + no new manual answers → **instant** (use cached result)
+    2. Pre-gen still running + no new manual answers → `await` remainder (user spent time answering = shorter remaining wait)
+    3. User added manual answers → `streamGenerateMOM` with live progress messages
+  - Detection of "new manual answers": `q.answer && !q.skipped && !q.resolvedFromTranscript`
+  - Pre-gen failure (Gemini error) clears `preGenRef` → falls through to streaming path cleanly.
+- **Fix 2 — Streaming with live progress** (`momAi.ts`):
+  - Added `streamGenerateMOM(data, geminiApiKey, onProgress)`: hits `streamGenerateContent?alt=sse`, reads SSE chunks via `response.body.getReader()`, accumulates partial JSON, calls `onProgress` after each chunk.
+  - Added `detectStreamProgress(buffer)`: scans accumulated JSON for key names (`"attendees"`, `"pointsDiscussed"`, `"decisions"`, `"actionItemsVendor"`, `"actionItemsClient"`, `"nextMeetingDate"`) → maps to human-readable stage labels shown in UI.
+  - Fallback: if `response.body` unavailable (older WebView2), calls `generateFinalMOM` (non-streaming).
+  - Parse: `JSON.parse(accumulatedJson)` with `parseJson` fallback for edge cases.
+- **UI change** (`GapChatInterface.tsx`): streaming progress message shown above "Generate MOM" button while generating; spinner shown only when no progress message available.
+- **Net UX improvement**: common case (all fields auto-resolved) → button click = instant MOM. Manual-answer case → user sees step-by-step progress instead of blank spinner.
 
 ### 2026-05-08 (MOM gap-detection latency — parallel field lookups + skip-repair)
 - **Root cause analysis**: MOM Step 1 → Step 2 had two compounding latency sources:

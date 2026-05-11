@@ -97,8 +97,14 @@ export async function repairTranscriptForMOM(transcript: string, context: MOMCon
 
 export async function detectMOMGaps(repairedTranscript: string, geminiApiKey: string): Promise<GapAnalysis> {
   const { text } = truncateTranscriptIfNeeded(repairedTranscript)
-  const raw = await callGemini(geminiApiKey, MOM_PROMPTS.gapDetection(text), 0.1, 4096)
-  return normalizeGapAnalysis(parseJson(raw))
+  const raw = await callGemini(geminiApiKey, MOM_PROMPTS.gapDetection(text), 0.1, 8192)
+  try {
+    return normalizeGapAnalysis(parseJson(raw))
+  } catch {
+    // Gemini returned non-JSON (quota error, safety block, truncated output).
+    // Return empty analysis — user fills all gaps manually in Step 2.
+    return normalizeGapAnalysis({})
+  }
 }
 
 export async function lookupGapFieldInTranscript(transcript: string, question: GapQuestion, geminiApiKey: string) {
@@ -127,10 +133,14 @@ export async function batchLookupGapFields(
 
 async function lookupFieldInText(text: string, question: GapQuestion, geminiApiKey: string): Promise<string> {
   const raw = await callGemini(geminiApiKey, MOM_PROMPTS.fieldLookup(text, question.field, question.question), 0.05, 512)
-  const parsed = parseJson(raw)
-  const found = Boolean(parsed?.found)
-  const value = typeof parsed?.value === 'string' ? parsed.value.trim() : ''
-  return found && value ? value : ''
+  try {
+    const parsed = parseJson(raw)
+    const found = Boolean(parsed?.found)
+    const value = typeof parsed?.value === 'string' ? parsed.value.trim() : ''
+    return found && value ? value : ''
+  } catch {
+    return '' // field not found — question will be asked to user
+  }
 }
 
 export async function generateFinalMOM(data: MOMGenerationPromptData, geminiApiKey: string): Promise<GeneratedMOM> {
@@ -177,6 +187,98 @@ export async function generateFinalMOM(data: MOMGenerationPromptData, geminiApiK
   } catch {
     return normalizeGeneratedMOM(parseJson(raw))
   }
+}
+
+export async function streamGenerateMOM(
+  data: MOMGenerationPromptData,
+  geminiApiKey: string,
+  onProgress: (message: string) => void,
+): Promise<GeneratedMOM> {
+  if (!geminiApiKey.trim()) throw new Error('Gemini API key is missing.')
+
+  const truncated = truncateTranscriptIfNeeded(data.transcript ?? '')
+  const languageMode = useSettingsStore.getState().language
+  const safeData: MOMGenerationPromptData = {
+    ...(truncated.truncated ? { ...data, transcript: truncated.text } : data),
+    languageMode,
+  }
+
+  const model = useSettingsStore.getState().geminiModel || FALLBACK_GEMINI_MODEL
+
+  const response = await fetch(
+    `https://generativelanguage.googleapis.com/v1beta/models/${model}:streamGenerateContent?key=${geminiApiKey}&alt=sse`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        contents: [{ parts: [{ text: buildMOMGenerationPrompt(safeData) }] }],
+        generationConfig: {
+          temperature: 0.05,
+          maxOutputTokens: 8192,
+          responseMimeType: 'application/json',
+          responseSchema: MOM_JSON_SCHEMA,
+        },
+      }),
+    }
+  )
+
+  if (response.status === 429) throw new Error('Gemini rate limit reached. Wait a moment or switch to a different model in Settings → AI.')
+  if (!response.ok) throw new Error(`Gemini request failed: ${response.status} (model: ${model})`)
+
+  // Fallback: older WebView2 versions may not expose response.body as ReadableStream.
+  if (!response.body) return generateFinalMOM(data, geminiApiKey)
+
+  const reader = response.body.getReader()
+  const decoder = new TextDecoder()
+  let sseBuffer = ''
+  let accumulatedJson = ''
+
+  onProgress('Generating MOM...')
+
+  try {
+    while (true) {
+      const { done, value } = await reader.read()
+      if (done) break
+
+      sseBuffer += decoder.decode(value, { stream: true })
+      const lines = sseBuffer.split('\n')
+      sseBuffer = lines.pop() ?? ''
+
+      for (const line of lines) {
+        if (!line.startsWith('data: ')) continue
+        const payload = line.slice(6).trim()
+        if (!payload) continue
+        try {
+          const event = JSON.parse(payload)
+          const chunk: string = event?.candidates?.[0]?.content?.parts?.[0]?.text ?? ''
+          if (chunk) {
+            accumulatedJson += chunk
+            onProgress(detectStreamProgress(accumulatedJson))
+          }
+        } catch { /* malformed SSE chunk — skip */ }
+      }
+    }
+  } finally {
+    reader.releaseLock()
+  }
+
+  try {
+    return normalizeGeneratedMOM(JSON.parse(accumulatedJson))
+  } catch {
+    return normalizeGeneratedMOM(parseJson(accumulatedJson))
+  }
+}
+
+function detectStreamProgress(buffer: string): string {
+  if (buffer.includes('"nextMeetingDate"')) return 'Wrapping up...'
+  if (buffer.includes('"actionItemsClient"')) return 'Assigning client action items...'
+  if (buffer.includes('"actionItemsVendor"')) return 'Assigning vendor action items...'
+  if (buffer.includes('"decisions"')) return 'Capturing decisions...'
+  if (buffer.includes('"pointsDiscussed"')) return 'Writing discussion points...'
+  if (buffer.includes('"agenda"')) return 'Organising agenda...'
+  if (buffer.includes('"attendees"')) return 'Processing attendees...'
+  if (buffer.includes('"meetingTitle"')) return 'Building MOM structure...'
+  return 'Generating MOM...'
 }
 
 export async function generatePreMeetingBrief(input: string, geminiApiKey: string) {
@@ -245,11 +347,17 @@ function normalizeGeneratedMOM(value: any): GeneratedMOM {
     attendees: normalizeAttendees(value?.attendees),
     agenda: normalizeList(value?.agenda),
     pointsDiscussed: Array.isArray(value?.pointsDiscussed)
-      ? value.pointsDiscussed.map((point: any) => ({
-        topic: stringValue(point?.topic),
-        discussion: stringValue(point?.discussion),
-        outcome: stringValue(point?.outcome),
-      })).filter((point: any) => point.topic || point.discussion || point.outcome)
+      ? value.pointsDiscussed.map((point: any) => {
+        const rawDiscussion = stringValue(point?.discussion)
+        const rawOutcome = stringValue(point?.outcome)
+        // Gemini sometimes embeds "Outcome: ..." in the discussion field — extract it
+        const outcomeInDiscussion = rawDiscussion.match(/\bOutcome:\s*(.+)$/is)
+        const cleanDiscussion = outcomeInDiscussion
+          ? rawDiscussion.slice(0, outcomeInDiscussion.index).trim()
+          : rawDiscussion
+        const outcome = rawOutcome || (outcomeInDiscussion ? outcomeInDiscussion[1].trim() : '')
+        return { topic: stringValue(point?.topic), discussion: cleanDiscussion, outcome }
+      }).filter((point: any) => point.topic || point.discussion || point.outcome)
       : [],
     decisions: Array.isArray(value?.decisions)
       ? value.decisions.map((decision: any) => ({
@@ -266,7 +374,7 @@ function normalizeGeneratedMOM(value: any): GeneratedMOM {
 
 function nullableString(value: unknown) {
   const text = typeof value === 'string' ? value.trim() : ''
-  return text || null
+  return (text && text.toLowerCase() !== 'null') ? text : null
 }
 
 function stringValue(value: unknown) {

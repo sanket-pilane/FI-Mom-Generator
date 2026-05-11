@@ -61,7 +61,10 @@ src-tauri/src/
 
 **Stop recording**: Snapshot transcriptStore → `addMeeting()` → `saveMeetingFile()` (Tauri) → `saveMeetingToCloud()` (Supabase, debounced).
 
-**MOM generation**: TranscriptPage "Generate MOM" → `momStore.setTranscript()` → MOMPage. Step 1 (Review): Gemini repairs transcript. Step 2 (Gaps): Gemini detects missing fields → dynamic Q&A fills gaps. Step 3 (Preview): Gemini generates final MOM JSON → editable preview → export PDF/DOCX → save to `momArchiveStore`.
+**MOM generation**: TranscriptPage "Generate MOM" → `momStore.setTranscript()` → MOMPage.
+- Step 1 (Review): If `transcriptStore.isFullyRepaired && source === 'Current transcript'`, skips `repairTranscriptForMOM` (already done post-stop). Runs `detectMOMGaps`, then `batchLookupGapFields` (all field lookups in parallel via `Promise.allSettled`). `completeLayerOne` stamps auto-resolved answers onto questions before advancing.
+- Step 2 (Gaps): On mount, `GapChatInterface` immediately fires `generateFinalMOM` in background (pre-gen) with auto-resolved data. User answers only remaining unanswered questions. On "Generate MOM" click: uses pre-gen cached result (instant) if no new manual answers; awaits pre-gen if still running; falls through to `streamGenerateMOM` (SSE streaming) if user added new answers.
+- Step 3 (Preview): Renders `generatedMOM` from store → editable preview → export PDF/DOCX → save to `momArchiveStore`.
 
 ---
 
@@ -129,7 +132,7 @@ Settings → Audio tab has: Deepgram key, confidence threshold, runtime diagnost
 
 1. **`runingSummary` typo** — `transcriptStore.ts` has `runingSummary` (missing second 'n'). Renaming requires updating all consumers (TranscriptPanel, meetingAi.ts, App.tsx). Not critical, just cosmetic.
 
-2. **`momAi.parseJson` throws on malformed Gemini response** — if Gemini returns non-JSON text (rare, but happens on quota errors or network hiccups), the entire MOM step fails with an uncaught exception. Should be wrapped in a try/catch with a user-friendly error.
+2. ~~**`momAi.parseJson` throws on malformed Gemini response**~~ — **Fixed**: `generateFinalMOM` now uses `responseMimeType: 'application/json'` + `responseSchema` (Gemini JSON mode). `streamGenerateMOM` parses accumulated JSON with `parseJson` fallback. Both paths handle malformed output without crashing.
 
 3. **Meeting detector 5s poll** — `start_detection_loop` polls every 5 seconds and never stops, even after the app window is closed. No cleanup/cancellation mechanism. Low impact but wastes a thread.
 

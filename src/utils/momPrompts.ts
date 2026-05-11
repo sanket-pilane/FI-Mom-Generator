@@ -167,6 +167,7 @@ POINTS DISCUSSED:
 - topic: Short noun phrase (3–6 words), e.g. "Payment Failure Workflow", "Lead Scoring Logic"
 - discussion: 1–3 sentences describing what was discussed — specific, technical, factual
 - outcome: The concrete result or agreed next step from the discussion. Must be a definite statement, not vague. If no outcome was reached, write "Pending further discussion"
+- CRITICAL: Do NOT include "Outcome:" text inside the discussion field — outcome goes in the separate outcome field ONLY
 - Every agenda item must appear as at least one discussion point
 
 DECISIONS:

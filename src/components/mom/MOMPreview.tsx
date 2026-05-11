@@ -100,20 +100,24 @@ export function MOMPreview({ onStartNewMOM }: Props) {
               <div key={`point-${index}`} className="rounded-lg border border-border p-3">
                 <EditableText className="font-semibold" value={point.topic} onChange={value => updatePoint(generatedMOM, updateGeneratedMOM, index, { topic: value })} />
                 <EditableArea className="mt-2 pl-4 text-sm leading-6" value={point.discussion} onChange={value => updatePoint(generatedMOM, updateGeneratedMOM, index, { discussion: value })} />
-                <EditableArea className="mt-2 pl-4 text-sm italic text-muted-foreground" value={`Outcome: ${point.outcome}`} onChange={value => updatePoint(generatedMOM, updateGeneratedMOM, index, { outcome: value.replace(/^Outcome:\s*/i, '') })} />
+                {point.outcome && <EditableArea className="mt-2 pl-4 text-sm italic text-muted-foreground" value={`Outcome: ${point.outcome}`} onChange={value => updatePoint(generatedMOM, updateGeneratedMOM, index, { outcome: value.replace(/^Outcome:\s*/i, '') })} />}
               </div>
             ))}
           </div>
 
-          <SectionTitle title="Decisions" />
-          <ul className="space-y-3 text-sm">
-            {generatedMOM.decisions.map((decision, index) => (
-              <li key={`decision-${index}`} className="rounded-lg border border-border p-3">
-                <EditableArea value={`${decision.decision} (By: ${decision.owner})`} onChange={value => updateDecisionLine(generatedMOM, updateGeneratedMOM, index, value)} />
-                <EditableArea className="mt-1 text-xs text-muted-foreground" value={decision.reason} onChange={value => updateDecision(generatedMOM, updateGeneratedMOM, index, { reason: value })} />
-              </li>
-            ))}
-          </ul>
+          {generatedMOM.decisions.length > 0 && (
+            <>
+              <SectionTitle title="Decisions" />
+              <ul className="space-y-3 text-sm">
+                {generatedMOM.decisions.map((decision, index) => (
+                  <li key={`decision-${index}`} className="rounded-lg border border-border p-3">
+                    <EditableArea value={`${decision.decision} (By: ${decision.owner})`} onChange={value => updateDecisionLine(generatedMOM, updateGeneratedMOM, index, value)} />
+                    <EditableArea className="mt-1 text-xs text-muted-foreground" value={decision.reason} onChange={value => updateDecision(generatedMOM, updateGeneratedMOM, index, { reason: value })} />
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
 
           <ActionSection title="Action Items for Vendor/Dev Team" items={generatedMOM.actionItemsVendor} onChange={items => setMom({ actionItemsVendor: items })} />
           <ActionSection title="Action Items for Client" items={generatedMOM.actionItemsClient} onChange={items => setMom({ actionItemsClient: items })} />
@@ -161,6 +165,7 @@ function EditableArea({ value, onChange, className = '' }: { value: string; onCh
 }
 
 function ActionSection({ title, items, onChange }: { title: string; items: MOMActionItem[]; onChange: (items: MOMActionItem[]) => void }) {
+  if (!items.length) return null
   return (
     <>
       <SectionTitle title={title} />
