@@ -7,6 +7,7 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '
 import { useSettingsStore } from '../store/settingsStore'
 import { useTranscriptStore } from '../store/transcriptStore'
 import { streamMeetingAiAnswer } from '../utils/meetingAi'
+import { MarkdownText } from '@/components/ui/MarkdownText'
 
 interface ChatMessage {
   id: string
@@ -135,10 +136,14 @@ export function MeetingAiPanel({ open, onOpenChange }: Props) {
                   className={`max-w-[82%] rounded-lg px-3 py-2 text-sm leading-6 shadow-sm ${
                     message.role === 'user'
                       ? 'bg-violet-600 text-white'
-                      : 'whitespace-pre-wrap border border-slate-700 bg-slate-900 text-slate-100'
+                      : 'border border-slate-700 bg-slate-900 text-slate-100'
                   }`}
                 >
-                  {message.text || (waitingForFirstToken && message.role === 'assistant' ? <TypingDots /> : null)}
+                  {message.role === 'user'
+                    ? message.text
+                    : message.text
+                      ? <MarkdownText text={message.text} />
+                      : (waitingForFirstToken ? <TypingDots /> : null)}
                 </div>
               </div>
             ))}

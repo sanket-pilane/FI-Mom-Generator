@@ -50,6 +50,7 @@ src-tauri/src/
   commands.rs     Tauri commands (audio, file I/O, diagnostics)
   audio/          capture.rs (3-thread Windows audio), processor.rs
   detection/      meeting_detector.rs (Zoom/Teams/Webex process polling)
+  meeting_server.rs  HTTP server on port 7734 (/meeting-detected, /launch)
   lib.rs, main.rs
 ```
 
@@ -62,9 +63,11 @@ src-tauri/src/
 **Stop recording**: Snapshot transcriptStore → `addMeeting()` → `saveMeetingFile()` (Tauri) → `saveMeetingToCloud()` (Supabase, debounced).
 
 **MOM generation**: TranscriptPage "Generate MOM" → `momStore.setTranscript()` → MOMPage.
-- Step 1 (Review): If `transcriptStore.isFullyRepaired && source === 'Current transcript'`, skips `repairTranscriptForMOM` (already done post-stop). Runs `detectMOMGaps`, then `batchLookupGapFields` (all field lookups in parallel via `Promise.allSettled`). `completeLayerOne` stamps auto-resolved answers onto questions before advancing.
-- Step 2 (Gaps): On mount, `GapChatInterface` immediately fires `generateFinalMOM` in background (pre-gen) with auto-resolved data. User answers only remaining unanswered questions. On "Generate MOM" click: uses pre-gen cached result (instant) if no new manual answers; awaits pre-gen if still running; falls through to `streamGenerateMOM` (SSE streaming) if user added new answers.
-- Step 3 (Preview): Renders `generatedMOM` from store → editable preview → export PDF/DOCX → save to `momArchiveStore`.
+- Step 1 (Review & Generate): If `transcriptStore.isFullyRepaired && source === 'Current transcript'`, skips repair. Calls `detectMOMGaps` to extract title/date/time/mode/attendees/agenda from transcript. Then calls `streamGenerateMOM` with extracted metadata + LLM system+user message split. Status messages: "Repairing transcript..." → "Analyzing meeting metadata..." → streaming progress. Archives result, calls `setGeneratedMOM` → advances to preview.
+- Step 2 (Add Context — optional): `GapChatInterface` for manual field overrides. Pre-gen fires on mount. Accessible via nav only. Gap analysis is now populated from Step 1's `detectMOMGaps` call.
+- Step 3 (Preview & Export): Renders `generatedMOM` from store → editable preview. Amber banner shows `clarification_questions` and `low_confidence_items` from Gemini output when present. Export PDF/DOCX → save to `momArchiveStore`.
+
+**Extension meeting detection**: Chrome extension → POST `http://127.0.0.1:7734/meeting-detected` → `meeting_server.rs` handler deduplicates by meeting ID (30s cooldown) → emits `extension-meeting-detected` → `App.tsx` listener → `MeetingDetectedModal`. `/launch` endpoint: `window.show() + set_focus()`.
 
 ---
 
@@ -115,14 +118,17 @@ Settings → Audio tab has: Deepgram key, confidence threshold, runtime diagnost
 |---|---|---|
 | Live transcription | ✅ Done | Deepgram Nova-3, diarization, en-IN default |
 | Live Gemini repair | ✅ Done | Background 90s loop, ≥5 new segments gate |
-| MOM 3-step workflow | ✅ Done | Review → Gaps → Preview |
+| MOM 2-pass generation | ✅ Done | Repair → stream generate. Gap Q&A (Step 2) is optional "Add Context" nav step |
 | PDF/DOCX export | ✅ Done | jsPDF + docx |
 | Meeting history | ✅ Done | Full-text search across transcripts + MOMs |
-| MOM archive | ✅ Done | Local + Supabase sync |
+| MOM archive | ✅ Done | Local + Supabase sync. Zustand persist version 2 with old-schema migration |
 | Pre-meeting brief | ✅ Done | Gemini from pasted MOM/agenda |
 | MOM templates | ✅ Done | Operation Team Doubts (default) + Client Review |
 | File upload for MOM | ✅ Done | TXT/PDF/DOCX → MOM generation |
-| Google Meet detection | ❌ Removed | Was false-positive on any Chrome/Edge open; removed in this session. No replacement yet. |
+| Hybrid LLM (Gemini + Groq) | ✅ Done | `llmClient.ts` unified dispatch. Provider switch in Settings → AI |
+| Repair diff banner | ✅ Done | Green banner shows word-count diff, toggle original ↔ repaired |
+| Chrome extension meeting detection | ✅ Done | HTTP server port 7734. `/meeting-detected` emits `extension-meeting-detected` event (30s dedup per meeting ID). `/launch` focuses app window. Frontend deduplicates dismissed meeting IDs in session. Deep link `fi-mom://launch` handled in `App.tsx` via `onOpenUrl` (cold-launch path). |
+| Google Meet detection (process poll) | ❌ Removed | False-positive on any Chrome/Edge open; removed. Replaced by Chrome extension approach. |
 | macOS audio | ⚠️ Partial | Mic only. WASAPI loopback is Windows-only. ScreenCaptureKit TODO in processor.rs. |
 | Linux | ❌ Not supported | `get_running_processes()` returns empty on Linux |
 
@@ -132,27 +138,27 @@ Settings → Audio tab has: Deepgram key, confidence threshold, runtime diagnost
 
 1. **`runingSummary` typo** — `transcriptStore.ts` has `runingSummary` (missing second 'n'). Renaming requires updating all consumers (TranscriptPanel, meetingAi.ts, App.tsx). Not critical, just cosmetic.
 
-2. ~~**`momAi.parseJson` throws on malformed Gemini response**~~ — **Fixed**: `generateFinalMOM` now uses `responseMimeType: 'application/json'` + `responseSchema` (Gemini JSON mode). `streamGenerateMOM` parses accumulated JSON with `parseJson` fallback. Both paths handle malformed output without crashing.
+2. **Meeting detector 5s poll** — `start_detection_loop` polls every 5 seconds and never stops, even after the app window is closed. No cleanup/cancellation mechanism. Low impact but wastes a thread.
 
-3. **Meeting detector 5s poll** — `start_detection_loop` polls every 5 seconds and never stops, even after the app window is closed. No cleanup/cancellation mechanism. Low impact but wastes a thread.
+3. **WebView2 bundling** — `tauri.conf.json` uses `embedBootstrapper` which requires internet on target machine during install. On offline machines, WebView2 may not install. Consider switching to `offlineInstaller` for distribution (increases installer size ~150MB).
 
-4. **WebView2 bundling** — `tauri.conf.json` uses `embedBootstrapper` which requires internet on target machine during install. On offline machines, WebView2 may not install. Consider switching to `offlineInstaller` for distribution (increases installer size ~150MB).
+4. **`upsertMeetings` `updatedAt` fallback** — Older meetings in localStorage predate the `updatedAt` field addition. They'll have `undefined` for `updatedAt` and the conflict resolution uses `createdAt` as fallback. Works correctly but worth noting if schema evolves.
 
-5. **`upsertMeetings` `updatedAt` fallback** — Older meetings in localStorage predate the `updatedAt` field addition. They'll have `undefined` for `updatedAt` and the conflict resolution uses `createdAt` as fallback. Works correctly but worth noting if schema evolves.
-
-6. **Deepgram `multi` language mode** — The settings allow `multi` (Hinglish/auto-detect) but Deepgram Nova-3 behavior with `language=multi` is not well-tested for Indian English. May degrade diarization accuracy.
+5. **Deepgram `multi` language mode** — The settings allow `multi` (Hinglish/auto-detect) but Deepgram Nova-3 behavior with `language=multi` is not well-tested for Indian English. May degrade diarization accuracy.
 
 ---
 
 ## Next TODOs (Unimplemented / Planned)
 
-- **Google Meet detection** — Need a replacement for removed browser-based detection. Options: user-triggered "I'm in a meeting" button, window title inspection via Win32 API (`EnumWindows`), or audio-activity-gated detection.
+- **MOM report styling** — DOCX/PDF export needs: prominent title header above table, footer page numbers in DOCX, priority color coding in action items (High=red/Medium=amber/Low=green), label column narrowed to 22%, font sizes increased for section headers (24pt).
+- **MOM fields to add** — `prepared_by`, `distributed_to`, `document_ref` (MOM-2026-001), `attendees_absent`, `parking_lot` (deferred topics), `action_items[].status` (Open/Closed), `follow_up_from_last` (continuity across meetings).
+- **Extension notification → launch app** — Chrome extension should call `chrome.notifications.create` with "Launch FI MOM" action button on meeting detect. Button click handler POSTs to `http://127.0.0.1:7734/launch`. Tauri `/launch` endpoint already implemented (`handle_launch` in `meeting_server.rs`: `window.show()` + `window.unminimize()` + `window.set_focus()`). Only extension-side notification UI needed.
 - **API key security** — Keys stored in localStorage (plaintext). Next step: `tauri-plugin-keyring` to store in Windows Credential Manager. UI only needs a boolean "key saved" indicator.
 - **Meeting 100-record cap warning** — Before truncating, check if unsynced meetings are about to be dropped; warn the user or force sync first.
 - **macOS system audio** — `processor.rs` has `// TODO Phase 2: implement ScreenCaptureKit`. Blocked on Swift bridge or ScreenCaptureKit Rust bindings.
-- **`momAi.ts` error UX** — Wrap `parseJson` and `callGemini` with user-visible error recovery (retry button, clearer message in `MOMPage`).
 - **Analytics page** — Page stub exists (`AnalyticsPage.tsx`) but no content. Planned: meeting frequency, avg duration, top speakers, action item completion rate.
 - **AI Insights page** — Nav item exists, routes to `PlaceholderPage`. Planned: cross-meeting insights, speaker trend analysis.
+- **VTT/SRT file upload** — `momFileLoader.ts` — strip timestamps + WEBVTT header before passing to repair.
 
 ---
 

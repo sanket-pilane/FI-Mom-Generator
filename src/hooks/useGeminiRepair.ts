@@ -1,8 +1,7 @@
 import { useCallback, useRef } from 'react'
 import { useTranscriptStore, type TranscriptSegment } from '../store/transcriptStore'
-import { useSettingsStore } from '../store/settingsStore'
+import { callLLM, isLLMConfigured } from '../utils/llmClient'
 
-const FALLBACK_MODEL = 'gemini-2.0-flash'
 const MIN_NEW_SEGMENTS_FOR_REPAIR = 5
 const MIN_NEW_SEGMENTS_FOR_REPAIR_HINGLISH = 3
 const REPAIR_INTERVAL_MS = 90_000
@@ -50,7 +49,6 @@ Instructions:
 async function processRepairBatch(
   segments: TranscriptSegment[],
   options: RepairOptions,
-  model: string,
   maxOutputTokens: number,
   updateSegment: (id: string, patch: Partial<TranscriptSegment>) => void,
 ): Promise<number> {
@@ -58,22 +56,13 @@ async function processRepairBatch(
 
   const prompt = buildRepairPrompt(segments, options)
 
-  const response = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${options.geminiApiKey}`,
-    {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        contents: [{ parts: [{ text: prompt }] }],
-        generationConfig: { temperature: 0.1, maxOutputTokens },
-      }),
-    },
-  )
+  let corrected: string
+  try {
+    corrected = await callLLM(prompt, { temperature: 0.1, maxOutputTokens })
+  } catch {
+    return 0
+  }
 
-  if (!response.ok) return 0
-
-  const data = await response.json()
-  const corrected = data?.candidates?.[0]?.content?.parts?.[0]?.text || ''
   const lines = corrected.split('\n').filter((line: string) => line.trim())
 
   const linesToApply = Math.min(lines.length, segments.length)
@@ -118,12 +107,10 @@ export function useGeminiRepair() {
       }
     }
 
-    const model = useSettingsStore.getState().geminiModel || FALLBACK_MODEL
-
     inFlightRef.current = true
     try {
       setRepairStatus('repairing')
-      const changeCount = await processRepairBatch(segments, options, model, 4096, updateSegment)
+      const changeCount = await processRepairBatch(segments, options, 4096, updateSegment)
       lastProcessedSegmentCount.current = useTranscriptStore.getState().segments.length
       setRepairStatus(changeCount === 0 ? 'allClear' : 'idle')
     } catch (err) {
@@ -138,7 +125,7 @@ export function useGeminiRepair() {
   // Picks up unrepaired segments (English mode) or unrepaired + Devanagari-containing segments (Hinglish mode).
   // Runs sequentially in 40-segment chunks so it scales to long meetings.
   const finalizeRepair = useCallback(async (options: RepairOptions): Promise<{ processed: number; chunks: number }> => {
-    if (!options.geminiApiKey?.trim()) {
+    if (!isLLMConfigured()) {
       setRepairStatus('idle')
       return { processed: 0, chunks: 0 }
     }
@@ -159,15 +146,13 @@ export function useGeminiRepair() {
       return { processed: 0, chunks: 0 }
     }
 
-    const model = useSettingsStore.getState().geminiModel || FALLBACK_MODEL
-
     setRepairStatus('repairing')
     let chunks = 0
     let processed = 0
     try {
       for (let i = 0; i < targetSegments.length; i += FINAL_REPAIR_CHUNK_SIZE) {
         const chunk = targetSegments.slice(i, i + FINAL_REPAIR_CHUNK_SIZE)
-        await processRepairBatch(chunk, options, model, 8192, updateSegment)
+        await processRepairBatch(chunk, options, 8192, updateSegment)
         chunks += 1
         processed += chunk.length
       }

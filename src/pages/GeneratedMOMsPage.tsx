@@ -87,7 +87,7 @@ export default function GeneratedMOMsPage() {
                   <div className="mt-1 flex flex-wrap gap-2 text-xs text-muted-foreground">
                     <span>{record.meetingDate || 'No meeting date'}</span>
                     <span>{new Date(record.createdAt).toLocaleString()}</span>
-                    <span>{record.mom.actionItemsVendor.length + record.mom.actionItemsClient.length} action items</span>
+                    <span>{(record.mom.action_items?.length ?? (record.mom as any).actionItemsVendor?.length ?? 0) + ((record.mom as any).actionItemsClient?.length ?? 0)} action items</span>
                   </div>
                 </div>
                 <Button

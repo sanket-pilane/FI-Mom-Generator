@@ -4,11 +4,15 @@ import { persist } from 'zustand/middleware'
 interface Attendee { name: string; role: string }
 
 export type AppTheme = 'light' | 'dark' | 'purple'
+export type LLMProvider = 'gemini' | 'groq'
 
 interface SettingsState {
   deepgramApiKey: string
   geminiApiKey: string
   geminiModel: string
+  llmProvider: LLMProvider
+  groqApiKey: string
+  groqModel: string
   defaultAttendees: Attendee[]
   domainTerms: string[]
   confidenceThreshold: number
@@ -24,6 +28,9 @@ export const useSettingsStore = create<SettingsState>()(
       deepgramApiKey: '',
       geminiApiKey: '',
       geminiModel: 'gemini-2.0-flash',
+      llmProvider: 'gemini',
+      groqApiKey: '',
+      groqModel: 'llama-3.3-70b-versatile',
       defaultAttendees: [],
       domainTerms: [],
       confidenceThreshold: 0.75,

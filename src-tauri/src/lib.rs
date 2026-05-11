@@ -41,6 +41,7 @@ pub fn run() {
         .manage(AppState {
             capture: Arc::new(Mutex::new(AudioCapture::new())),
         })
+        .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())

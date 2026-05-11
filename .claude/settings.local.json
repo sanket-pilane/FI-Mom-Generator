@@ -7,7 +7,9 @@
       "Bash(Get-ChildItem -Path . -Recurse -Filter \"*MOM*\")",
       "Bash(Select-Object FullName, Length)",
       "Bash(Format-Table -AutoSize)",
-      "PowerShell(python -c \"import openpyxl; wb = openpyxl.load_workbook\\('D:\\\\Playground\\\\Games\\\\FI mom\\\\mom-ai\\\\data\\\\Sakthi Workshop MOM.xlsx'\\); print\\(f'Sheet names: {wb.sheetnames}'\\); ws = wb.active; print\\(f'Sheet: {ws.title}'\\); print\\(f'Dimensions: {ws.dimensions}'\\); print\\('\\\\nFirst 30 rows:'\\); [print\\(f'Row {i}: {[cell.value for cell in row]}'\\) for i, row in enumerate\\(ws.iter_rows\\(min_row=1, max_row=30, values_only=False\\), 1\\)]\")"
+      "PowerShell(python -c \"import openpyxl; wb = openpyxl.load_workbook\\('D:\\\\Playground\\\\Games\\\\FI mom\\\\mom-ai\\\\data\\\\Sakthi Workshop MOM.xlsx'\\); print\\(f'Sheet names: {wb.sheetnames}'\\); ws = wb.active; print\\(f'Sheet: {ws.title}'\\); print\\(f'Dimensions: {ws.dimensions}'\\); print\\('\\\\nFirst 30 rows:'\\); [print\\(f'Row {i}: {[cell.value for cell in row]}'\\) for i, row in enumerate\\(ws.iter_rows\\(min_row=1, max_row=30, values_only=False\\), 1\\)]\")",
+      "Bash(npm list *)",
+      "Bash(npm install *)"
     ]
   }
 }

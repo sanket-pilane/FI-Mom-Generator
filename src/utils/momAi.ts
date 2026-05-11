@@ -1,71 +1,14 @@
 import { MOM_PROMPTS } from './momPrompts'
 import type { GapAnalysis, GapQuestion } from '../store/momStore'
-import { buildMOMGenerationPrompt, buildPreMeetingBriefPrompt, type MOMGenerationPromptData } from './momPrompts'
+import { buildMOMGenerationSystemPrompt, buildMOMGenerationUserPrompt, buildPreMeetingBriefPrompt, type MOMGenerationPromptData } from './momPrompts'
 import type { GeneratedMOM, MOMActionItem } from './momFormatter'
 import { useSettingsStore } from '../store/settingsStore'
+import { callLLM, streamLLM, isLLMConfigured } from './llmClient'
 
-const FALLBACK_GEMINI_MODEL = 'gemini-2.0-flash'
 const MAX_TRANSCRIPT_CHARS = 200_000
 
-// JSON schema for Gemini structured output — guarantees valid JSON and eliminates parseJson failures.
-// responseMimeType + responseSchema is supported on Nova-3, gemini-2.0-flash, and gemini-1.5+.
-const MOM_JSON_SCHEMA = {
-  type: 'object',
-  properties: {
-    meetingTitle: { type: 'string' },
-    meetingDate: { type: 'string' },
-    meetingTime: { type: 'string' },
-    mode: { type: 'string' },
-    meetingRecording: { type: 'string' },
-    attendees: {
-      type: 'array',
-      items: { type: 'object', properties: { name: { type: 'string' }, role: { type: 'string' } } },
-    },
-    agenda: { type: 'array', items: { type: 'string' } },
-    pointsDiscussed: {
-      type: 'array',
-      items: {
-        type: 'object',
-        properties: { topic: { type: 'string' }, discussion: { type: 'string' }, outcome: { type: 'string' } },
-      },
-    },
-    decisions: {
-      type: 'array',
-      items: {
-        type: 'object',
-        properties: { decision: { type: 'string' }, owner: { type: 'string' }, reason: { type: 'string' } },
-      },
-    },
-    actionItemsVendor: {
-      type: 'array',
-      items: {
-        type: 'object',
-        properties: {
-          serial: { type: 'integer' },
-          task: { type: 'string' },
-          owner: { type: 'string' },
-          priority: { type: 'string', enum: ['High', 'Medium', 'Low'] },
-        },
-      },
-    },
-    actionItemsClient: {
-      type: 'array',
-      items: {
-        type: 'object',
-        properties: {
-          serial: { type: 'integer' },
-          task: { type: 'string' },
-          owner: { type: 'string' },
-          priority: { type: 'string', enum: ['High', 'Medium', 'Low'] },
-        },
-      },
-    },
-    nextMeetingDate: { type: 'string' },
-  },
-}
 
 interface MOMContext {
-  geminiApiKey: string
   attendees: Array<{ name: string; role: string }>
   domainTerms: string[]
   domainContext: string
@@ -91,36 +34,34 @@ export async function repairTranscriptForMOM(transcript: string, context: MOMCon
     domainContext: context.domainContext,
     languageMode,
   })
-  const repaired = await callGemini(context.geminiApiKey, prompt, 0.05, 8192)
+  const repaired = await callLLM(prompt, { temperature: 0.05, maxOutputTokens: 8192 })
   return repaired.trim() || transcript
 }
 
-export async function detectMOMGaps(repairedTranscript: string, geminiApiKey: string): Promise<GapAnalysis> {
+export async function detectMOMGaps(repairedTranscript: string, _geminiApiKey: string): Promise<GapAnalysis> {
   const { text } = truncateTranscriptIfNeeded(repairedTranscript)
-  const raw = await callGemini(geminiApiKey, MOM_PROMPTS.gapDetection(text), 0.1, 8192)
+  const raw = await callLLM(MOM_PROMPTS.gapDetection(text), { temperature: 0.1, maxOutputTokens: 8192 })
   try {
     return normalizeGapAnalysis(parseJson(raw))
   } catch {
-    // Gemini returned non-JSON (quota error, safety block, truncated output).
-    // Return empty analysis — user fills all gaps manually in Step 2.
     return normalizeGapAnalysis({})
   }
 }
 
-export async function lookupGapFieldInTranscript(transcript: string, question: GapQuestion, geminiApiKey: string) {
+export async function lookupGapFieldInTranscript(transcript: string, question: GapQuestion, _geminiApiKey: string) {
   const { text } = truncateTranscriptIfNeeded(transcript)
-  return lookupFieldInText(text, question, geminiApiKey)
+  return lookupFieldInText(text, question)
 }
 
 export async function batchLookupGapFields(
   transcript: string,
   questions: GapQuestion[],
-  geminiApiKey: string,
+  _geminiApiKey: string,
 ): Promise<Record<string, string>> {
   if (!questions.length) return {}
   const { text } = truncateTranscriptIfNeeded(transcript)
   const results = await Promise.allSettled(
-    questions.map(q => lookupFieldInText(text, q, geminiApiKey).then(v => ({ id: q.id, value: v })))
+    questions.map(q => lookupFieldInText(text, q).then(v => ({ id: q.id, value: v })))
   )
   const resolved: Record<string, string> = {}
   for (const result of results) {
@@ -131,20 +72,20 @@ export async function batchLookupGapFields(
   return resolved
 }
 
-async function lookupFieldInText(text: string, question: GapQuestion, geminiApiKey: string): Promise<string> {
-  const raw = await callGemini(geminiApiKey, MOM_PROMPTS.fieldLookup(text, question.field, question.question), 0.05, 512)
+async function lookupFieldInText(text: string, question: GapQuestion): Promise<string> {
+  const raw = await callLLM(MOM_PROMPTS.fieldLookup(text, question.field, question.question), { temperature: 0.05, maxOutputTokens: 512 })
   try {
     const parsed = parseJson(raw)
     const found = Boolean(parsed?.found)
     const value = typeof parsed?.value === 'string' ? parsed.value.trim() : ''
     return found && value ? value : ''
   } catch {
-    return '' // field not found — question will be asked to user
+    return ''
   }
 }
 
-export async function generateFinalMOM(data: MOMGenerationPromptData, geminiApiKey: string): Promise<GeneratedMOM> {
-  if (!geminiApiKey.trim()) throw new Error('Gemini API key is missing.')
+export async function generateFinalMOM(data: MOMGenerationPromptData, _geminiApiKey: string): Promise<GeneratedMOM> {
+  if (!isLLMConfigured()) throw new Error('No LLM provider configured. Add an API key in Settings → AI.')
 
   const truncated = truncateTranscriptIfNeeded(data.transcript ?? '')
   const languageMode = useSettingsStore.getState().language
@@ -153,48 +94,30 @@ export async function generateFinalMOM(data: MOMGenerationPromptData, geminiApiK
     languageMode,
   }
 
-  const model = useSettingsStore.getState().geminiModel || FALLBACK_GEMINI_MODEL
+  const raw = await callLLM(buildMOMGenerationUserPrompt(safeData), {
+    temperature: 0.05,
+    maxOutputTokens: 8192,
+    jsonMode: true,
+    systemInstruction: buildMOMGenerationSystemPrompt(safeData),
+  })
 
-  // Use Gemini JSON mode with responseSchema — guarantees valid structured JSON output
-  // and eliminates the parseJson failure path (Known Bug #2).
-  const response = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${geminiApiKey}`,
-    {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        contents: [{ parts: [{ text: buildMOMGenerationPrompt(safeData) }] }],
-        generationConfig: {
-          temperature: 0.05,
-          maxOutputTokens: 8192,
-          responseMimeType: 'application/json',
-          responseSchema: MOM_JSON_SCHEMA,
-        },
-      }),
-    },
-  )
-
-  if (response.status === 429) throw new Error('Gemini rate limit reached. Wait a moment or switch to a different model in Settings → AI.')
-  if (!response.ok) throw new Error(`Gemini request failed: ${response.status} (model: ${model})`)
-
-  const result = await response.json()
-  const raw = result?.candidates?.[0]?.content?.parts?.[0]?.text || ''
-
-  // JSON mode returns valid JSON directly — no markdown wrapper to strip.
-  // Fallback to parseJson for models that don't support responseSchema.
   try {
     return normalizeGeneratedMOM(JSON.parse(raw))
   } catch {
-    return normalizeGeneratedMOM(parseJson(raw))
+    try {
+      return normalizeGeneratedMOM(parseJson(raw))
+    } catch (parseErr) {
+      throw new Error(`MOM generation failed: ${parseErr instanceof Error ? parseErr.message : String(parseErr)}`)
+    }
   }
 }
 
 export async function streamGenerateMOM(
   data: MOMGenerationPromptData,
-  geminiApiKey: string,
+  _geminiApiKey: string,
   onProgress: (message: string) => void,
 ): Promise<GeneratedMOM> {
-  if (!geminiApiKey.trim()) throw new Error('Gemini API key is missing.')
+  if (!isLLMConfigured()) throw new Error('No LLM provider configured. Add an API key in Settings → AI.')
 
   const truncated = truncateTranscriptIfNeeded(data.transcript ?? '')
   const languageMode = useSettingsStore.getState().language
@@ -203,117 +126,98 @@ export async function streamGenerateMOM(
     languageMode,
   }
 
-  const model = useSettingsStore.getState().geminiModel || FALLBACK_GEMINI_MODEL
-
-  const response = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/${model}:streamGenerateContent?key=${geminiApiKey}&alt=sse`,
-    {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        contents: [{ parts: [{ text: buildMOMGenerationPrompt(safeData) }] }],
-        generationConfig: {
-          temperature: 0.05,
-          maxOutputTokens: 8192,
-          responseMimeType: 'application/json',
-          responseSchema: MOM_JSON_SCHEMA,
-        },
-      }),
-    }
-  )
-
-  if (response.status === 429) throw new Error('Gemini rate limit reached. Wait a moment or switch to a different model in Settings → AI.')
-  if (!response.ok) throw new Error(`Gemini request failed: ${response.status} (model: ${model})`)
-
-  // Fallback: older WebView2 versions may not expose response.body as ReadableStream.
-  if (!response.body) return generateFinalMOM(data, geminiApiKey)
-
-  const reader = response.body.getReader()
-  const decoder = new TextDecoder()
-  let sseBuffer = ''
-  let accumulatedJson = ''
-
+  let progressBuffer = ''
   onProgress('Generating MOM...')
 
-  try {
-    while (true) {
-      const { done, value } = await reader.read()
-      if (done) break
-
-      sseBuffer += decoder.decode(value, { stream: true })
-      const lines = sseBuffer.split('\n')
-      sseBuffer = lines.pop() ?? ''
-
-      for (const line of lines) {
-        if (!line.startsWith('data: ')) continue
-        const payload = line.slice(6).trim()
-        if (!payload) continue
-        try {
-          const event = JSON.parse(payload)
-          const chunk: string = event?.candidates?.[0]?.content?.parts?.[0]?.text ?? ''
-          if (chunk) {
-            accumulatedJson += chunk
-            onProgress(detectStreamProgress(accumulatedJson))
-          }
-        } catch { /* malformed SSE chunk — skip */ }
-      }
-    }
-  } finally {
-    reader.releaseLock()
-  }
+  const raw = await streamLLM(
+    buildMOMGenerationUserPrompt(safeData),
+    {
+      temperature: 0.05,
+      maxOutputTokens: 8192,
+      jsonMode: true,
+      systemInstruction: buildMOMGenerationSystemPrompt(safeData),
+    },
+    (chunk) => {
+      progressBuffer += chunk
+      onProgress(detectStreamProgress(progressBuffer))
+    },
+  )
 
   try {
-    return normalizeGeneratedMOM(JSON.parse(accumulatedJson))
+    return normalizeGeneratedMOM(JSON.parse(raw))
   } catch {
-    return normalizeGeneratedMOM(parseJson(accumulatedJson))
+    try {
+      return normalizeGeneratedMOM(parseJson(raw))
+    } catch (parseErr) {
+      throw new Error(`MOM generation failed: ${parseErr instanceof Error ? parseErr.message : String(parseErr)}`)
+    }
   }
 }
 
 function detectStreamProgress(buffer: string): string {
-  if (buffer.includes('"nextMeetingDate"')) return 'Wrapping up...'
-  if (buffer.includes('"actionItemsClient"')) return 'Assigning client action items...'
-  if (buffer.includes('"actionItemsVendor"')) return 'Assigning vendor action items...'
+  if (buffer.includes('"clarification_questions"')) return 'Wrapping up...'
+  if (buffer.includes('"low_confidence_items"')) return 'Reviewing confidence...'
+  if (buffer.includes('"next_meeting"')) return 'Finalising next steps...'
+  if (buffer.includes('"risks_and_concerns"')) return 'Identifying risks...'
+  if (buffer.includes('"action_items"')) return 'Assigning action items...'
   if (buffer.includes('"decisions"')) return 'Capturing decisions...'
-  if (buffer.includes('"pointsDiscussed"')) return 'Writing discussion points...'
-  if (buffer.includes('"agenda"')) return 'Organising agenda...'
-  if (buffer.includes('"attendees"')) return 'Processing attendees...'
-  if (buffer.includes('"meetingTitle"')) return 'Building MOM structure...'
+  if (buffer.includes('"key_discussions"')) return 'Writing discussion points...'
+  if (buffer.includes('"agenda_items"')) return 'Organising agenda...'
+  if (buffer.includes('"executive_summary"')) return 'Writing executive summary...'
+  if (buffer.includes('"metadata"')) return 'Building MOM structure...'
   return 'Generating MOM...'
 }
 
-export async function generatePreMeetingBrief(input: string, geminiApiKey: string) {
+export async function generatePreMeetingBrief(input: string, _geminiApiKey: string) {
   if (!input.trim()) return ''
-  return callGemini(geminiApiKey, buildPreMeetingBriefPrompt(input), 0.2, 3072)
-}
-
-async function callGemini(geminiApiKey: string, prompt: string, temperature: number, maxOutputTokens: number) {
-  if (!geminiApiKey.trim()) throw new Error('Gemini API key is missing.')
-
-  const model = useSettingsStore.getState().geminiModel || FALLBACK_GEMINI_MODEL
-
-  const response = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${geminiApiKey}`,
-    {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        contents: [{ parts: [{ text: prompt }] }],
-        generationConfig: { temperature, maxOutputTokens },
-      }),
-    }
-  )
-
-  if (response.status === 429) throw new Error('Gemini rate limit reached. Wait a moment or switch to a different model in Settings → AI.')
-  if (!response.ok) throw new Error(`Gemini request failed: ${response.status} (model: ${model})`)
-  const data = await response.json()
-  return data?.candidates?.[0]?.content?.parts?.[0]?.text || ''
+  return callLLM(buildPreMeetingBriefPrompt(input), { temperature: 0.2, maxOutputTokens: 3072 })
 }
 
 function parseJson(text: string) {
-  const clean = text.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '')
-  const jsonBlock = clean.match(/\{[\s\S]*\}/)?.[0]
-  if (!jsonBlock) throw new Error('Gemini did not return gap JSON.')
-  return JSON.parse(jsonBlock)
+  if (!text?.trim()) throw new Error('LLM returned an empty response. Try again.')
+
+  const clean = text.trim()
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/\s*```\s*$/i, '')
+    .trim()
+
+  // Strategy 1: direct parse
+  try { return JSON.parse(clean) } catch { /* continue */ }
+
+  // Strategy 2: extract outermost {...}
+  const objStart = clean.indexOf('{')
+  const objEnd = clean.lastIndexOf('}')
+  if (objStart !== -1 && objEnd > objStart) {
+    const slice = clean.slice(objStart, objEnd + 1)
+    try { return JSON.parse(slice) } catch { /* continue */ }
+
+    // Strategy 3: truncated JSON — LLM hit token limit mid-object; close all open braces/arrays
+    try { return JSON.parse(repairTruncatedJson(slice)) } catch { /* continue */ }
+  }
+
+  throw new Error('LLM did not return valid JSON. Try again or switch to a different model in Settings → AI.')
+}
+
+function repairTruncatedJson(partial: string): string {
+  // Count unclosed brackets/braces and close them
+  const stack: string[] = []
+  let inString = false
+  let escape = false
+
+  for (const char of partial) {
+    if (escape) { escape = false; continue }
+    if (char === '\\' && inString) { escape = true; continue }
+    if (char === '"') { inString = !inString; continue }
+    if (inString) continue
+    if (char === '{') stack.push('}')
+    else if (char === '[') stack.push(']')
+    else if (char === '}' || char === ']') stack.pop()
+  }
+
+  // Remove trailing comma before closing
+  let repaired = partial.trimEnd().replace(/,\s*$/, '')
+  for (let i = stack.length - 1; i >= 0; i--) repaired += stack[i]
+  return repaired
 }
 
 function normalizeGapAnalysis(value: any): GapAnalysis {
@@ -338,37 +242,104 @@ function normalizeGapAnalysis(value: any): GapAnalysis {
 }
 
 function normalizeGeneratedMOM(value: any): GeneratedMOM {
+  // Backward compat: old schema had flat fields (meetingTitle, pointsDiscussed, etc.)
+  if (!value?.metadata && (value?.meetingTitle !== undefined || value?.pointsDiscussed !== undefined)) {
+    return convertOldMOM(value)
+  }
+
+  const m = value?.metadata || {}
   return {
-    meetingTitle: stringValue(value?.meetingTitle),
-    meetingDate: stringValue(value?.meetingDate),
-    meetingTime: stringValue(value?.meetingTime),
-    mode: stringValue(value?.mode),
-    meetingRecording: stringValue(value?.meetingRecording),
-    attendees: normalizeAttendees(value?.attendees),
-    agenda: normalizeList(value?.agenda),
-    pointsDiscussed: Array.isArray(value?.pointsDiscussed)
-      ? value.pointsDiscussed.map((point: any) => {
-        const rawDiscussion = stringValue(point?.discussion)
-        const rawOutcome = stringValue(point?.outcome)
-        // Gemini sometimes embeds "Outcome: ..." in the discussion field — extract it
-        const outcomeInDiscussion = rawDiscussion.match(/\bOutcome:\s*(.+)$/is)
-        const cleanDiscussion = outcomeInDiscussion
-          ? rawDiscussion.slice(0, outcomeInDiscussion.index).trim()
-          : rawDiscussion
-        const outcome = rawOutcome || (outcomeInDiscussion ? outcomeInDiscussion[1].trim() : '')
-        return { topic: stringValue(point?.topic), discussion: cleanDiscussion, outcome }
-      }).filter((point: any) => point.topic || point.discussion || point.outcome)
+    metadata: {
+      title: stringValue(m?.title),
+      meeting_type: stringValue(m?.meeting_type),
+      date: stringValue(m?.date),
+      date_time: stringValue(m?.date_time),
+      mode: stringValue(m?.mode),
+      meeting_recording: stringValue(m?.meeting_recording),
+      duration: stringValue(m?.duration),
+      facilitator: stringValue(m?.facilitator),
+      attendees: normalizeAttendees(m?.attendees),
+    },
+    executive_summary: stringValue(value?.executive_summary),
+    agenda_items: normalizeList(value?.agenda_items),
+    key_discussions: Array.isArray(value?.key_discussions)
+      ? value.key_discussions.map((d: any) => ({
+          topic: stringValue(d?.topic),
+          summary: stringValue(d?.summary),
+          outcome: stringValue(d?.outcome),
+        })).filter((d: any) => d.topic || d.summary)
       : [],
     decisions: Array.isArray(value?.decisions)
-      ? value.decisions.map((decision: any) => ({
-        decision: stringValue(decision?.decision),
-        owner: stringValue(decision?.owner),
-        reason: stringValue(decision?.reason),
-      })).filter((decision: any) => decision.decision)
+      ? value.decisions.map((d: any) => ({
+          decision: stringValue(d?.decision),
+          decided_by: stringValue(d?.decided_by),
+          rationale: stringValue(d?.rationale),
+        })).filter((d: any) => d.decision)
       : [],
-    actionItemsVendor: normalizeActionItems(value?.actionItemsVendor),
-    actionItemsClient: normalizeActionItems(value?.actionItemsClient),
-    nextMeetingDate: nullableString(value?.nextMeetingDate),
+    action_items: normalizeActionItems(value?.action_items),
+    risks_and_concerns: Array.isArray(value?.risks_and_concerns)
+      ? value.risks_and_concerns.map((r: any) => ({
+          risk: stringValue(r?.risk),
+          raised_by: stringValue(r?.raised_by),
+          impact: stringValue(r?.impact),
+        })).filter((r: any) => r.risk)
+      : [],
+    next_steps: stringValue(value?.next_steps),
+    next_meeting: nullableString(value?.next_meeting),
+    low_confidence_items: Array.isArray(value?.low_confidence_items)
+      ? value.low_confidence_items.map((item: any) => ({
+          topic: stringValue(item?.topic),
+          note: stringValue(item?.note),
+        })).filter((item: any) => item.topic)
+      : [],
+    clarification_questions: Array.isArray(value?.clarification_questions)
+      ? value.clarification_questions.map((q: any) => ({
+          question: stringValue(q?.question),
+          context: stringValue(q?.context),
+        })).filter((q: any) => q.question)
+      : [],
+  }
+}
+
+function convertOldMOM(value: any): GeneratedMOM {
+  const vendorItems = normalizeOldGroupedItems(value?.actionItemsVendor, 'Vendor/Dev Team')
+  const clientItems = normalizeOldGroupedItems(value?.actionItemsClient, 'Client')
+  const allActions = [...vendorItems, ...clientItems].map((item, i) => ({ ...item, serial: i + 1 }))
+
+  return {
+    metadata: {
+      title: stringValue(value?.meetingTitle),
+      meeting_type: '',
+      date: stringValue(value?.meetingDate),
+      date_time: stringValue(value?.meetingTime),
+      mode: stringValue(value?.mode),
+      meeting_recording: stringValue(value?.meetingRecording),
+      duration: '',
+      facilitator: '',
+      attendees: normalizeAttendees(value?.attendees),
+    },
+    executive_summary: '',
+    agenda_items: normalizeList(value?.agenda),
+    key_discussions: Array.isArray(value?.pointsDiscussed)
+      ? value.pointsDiscussed.map((p: any) => ({
+          topic: stringValue(p?.topic),
+          summary: stringValue(p?.discussion),
+          outcome: stringValue(p?.outcome),
+        })).filter((d: any) => d.topic || d.summary)
+      : [],
+    decisions: Array.isArray(value?.decisions)
+      ? value.decisions.map((d: any) => ({
+          decision: stringValue(d?.decision),
+          decided_by: stringValue(d?.owner),
+          rationale: stringValue(d?.reason),
+        })).filter((d: any) => d.decision)
+      : [],
+    action_items: allActions,
+    risks_and_concerns: [],
+    next_steps: '',
+    next_meeting: nullableString(value?.nextMeetingDate),
+    low_confidence_items: [],
+    clarification_questions: [],
   }
 }
 
@@ -408,7 +379,21 @@ function normalizeActionItems(value: unknown): MOMActionItem[] {
     serial: Number.isFinite(Number(item?.serial)) ? Number(item.serial) : index + 1,
     task: stringValue(item?.task),
     owner: stringValue(item?.owner),
+    group: stringValue(item?.group) || 'General',
     priority: normalizePriority(item?.priority),
+    due_date: stringValue(item?.due_date),
+  })).filter(item => item.task)
+}
+
+function normalizeOldGroupedItems(value: unknown, group: string): MOMActionItem[] {
+  if (!Array.isArray(value)) return []
+  return value.map((item: any, index) => ({
+    serial: Number.isFinite(Number(item?.serial)) ? Number(item.serial) : index + 1,
+    task: stringValue(item?.task),
+    owner: stringValue(item?.owner),
+    group,
+    priority: normalizePriority(item?.priority),
+    due_date: '',
   })).filter(item => item.task)
 }
 

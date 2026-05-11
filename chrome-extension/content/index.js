@@ -1,9 +1,7 @@
 // FI MOM — Content script orchestrator
-// Runs last (manifest load order). All scrapers + utils already defined on window.FiMom.
 (function () {
   'use strict';
 
-  // Prevent re-init on SPA soft navigations within the same page lifecycle
   if (window.__fiMomInitialized) return;
   window.__fiMomInitialized = true;
 
@@ -13,19 +11,30 @@
     return;
   }
 
+  // Extension context is invalidated when the extension is reloaded/updated
+  // while the content script is still alive on the page.
+  function isContextAlive() {
+    try {
+      return !!chrome.runtime?.id;
+    } catch (_) {
+      return false;
+    }
+  }
+
   const PLATFORM_MAP = {
-    'meet.google.com': ns.scrapers.googleMeet,
-    'zoom.us': ns.scrapers.zoom,
-    'meeting.zoho.com': ns.scrapers.zohoMeeting,
-    'meeting.zoho.in': ns.scrapers.zohoMeeting,
+    'meet.google.com':     ns.scrapers.googleMeet,
+    'zoom.us':             ns.scrapers.zoom,
+    'app.zoom.us':         ns.scrapers.zoom,
+    'meeting.zoho.com':    ns.scrapers.zohoMeeting,
+    'meeting.zoho.in':     ns.scrapers.zohoMeeting,
+    'zohomeetings.com':    ns.scrapers.zohoMeeting,
     'teams.microsoft.com': ns.scrapers.teams,
-    'teams.live.com': ns.scrapers.teams,
+    'teams.live.com':      ns.scrapers.teams,
   };
 
   function detectScraper() {
     const host = location.hostname;
     if (PLATFORM_MAP[host]) return PLATFORM_MAP[host];
-    // Webex: any subdomain of webex.com with /meet/ path
     if (host.endsWith('.webex.com') && location.pathname.includes('/meet')) {
       return ns.scrapers.webex;
     }
@@ -34,53 +43,69 @@
 
   function buildPayload(scraper) {
     return {
-      platform: scraper.platform,
+      platform:   scraper.platform,
       meetingUrl: location.href,
-      meetingId: scraper.getMeetingId(location.href),
-      host: scraper.getHost(),
-      members: scraper.getMembers(),
+      meetingId:  scraper.getMeetingId(location.href),
+      host:       scraper.getHost(),
+      members:    scraper.getMembers(),
       detectedAt: new Date().toISOString(),
-      tabId: null, // service worker fills this from sender.tab.id
+      tabId:      null,
     };
   }
 
   function memberHash(members) {
-    return members
-      .map(m => m.name)
-      .sort()
-      .join('|');
+    return members.map(m => m.name).sort().join('|');
   }
 
   async function init() {
     const scraper = detectScraper();
     if (!scraper) {
-      console.log('[FI-MOM] Unrecognised meeting platform, skipping.');
+      console.log('[FI-MOM] Unrecognised platform, skipping.');
       return;
     }
 
-    console.log('[FI-MOM] Platform detected:', scraper.platform);
+    console.log('[FI-MOM] Platform:', scraper.platform);
 
-    // Wait for participant panel — gracefully continue if it never appears
-    const panelSelector = scraper.getParticipantPanelSelector();
-    const panelEl = await ns.waitFor(panelSelector, 20000);
+    // ── Step 1: Fire detection IMMEDIATELY with URL-only data ────────────────
+    if (!isContextAlive()) return;
 
-    if (!panelEl) {
-      console.log('[FI-MOM] Participant panel not found within 20s — sending with empty members.');
-    }
+    const earlyPayload = {
+      platform:   scraper.platform,
+      meetingUrl: location.href,
+      meetingId:  scraper.getMeetingId(location.href),
+      host:       null,
+      members:    [],
+      detectedAt: new Date().toISOString(),
+      tabId:      null,
+    };
 
-    // Initial scrape + send
+    ns.sendMeetingDetected(earlyPayload);
+    ns.showBanner(earlyPayload);
+    console.log('[FI-MOM] Meeting detected (early). meetingId:', earlyPayload.meetingId);
+
+    // ── Step 2: Wait for participant panel, then enrich ──────────────────────
     let lastHash = '';
-    try {
-      const payload = buildPayload(scraper);
-      lastHash = memberHash(payload.members);
-      ns.sendMeetingDetected(payload);
-      console.log('[FI-MOM] Meeting detected sent. meetingId:', payload.meetingId, 'members:', payload.members.length);
-    } catch (err) {
-      console.error('[FI-MOM] Initial scrape error:', err);
+    const panelSelector = scraper.getParticipantPanelSelector();
+    const panelEl = await ns.waitFor(panelSelector, 30000);
+
+    if (panelEl) {
+      if (!isContextAlive()) return;
+      try {
+        const enriched = buildPayload(scraper);
+        lastHash = memberHash(enriched.members);
+        if (enriched.members.length > 0 || enriched.host) {
+          ns.sendScrapeUpdate(enriched);
+          ns.updateBanner(enriched);
+          console.log('[FI-MOM] Enriched. members:', enriched.members.length);
+        }
+      } catch (err) {
+        console.error('[FI-MOM] Enrich error:', err);
+      }
+    } else {
+      console.log('[FI-MOM] Participant panel not found within 30s.');
     }
 
-    // Watch for participant list changes (people joining/leaving)
-    // Observe broadest stable ancestor to catch panel appearing after initial load
+    // ── Step 3: MutationObserver for join/leave updates ──────────────────────
     const observeTarget = panelEl
       ? (panelEl.closest('[role="dialog"]') || panelEl.parentElement || document.body)
       : document.body;
@@ -88,27 +113,38 @@
     let debounceTimer = null;
 
     const observer = new MutationObserver(() => {
+      // Stop immediately if extension was reloaded — no further sends possible
+      if (!isContextAlive()) {
+        observer.disconnect();
+        clearTimeout(debounceTimer);
+        return;
+      }
+
       clearTimeout(debounceTimer);
       debounceTimer = setTimeout(() => {
+        if (!isContextAlive()) {
+          observer.disconnect();
+          return;
+        }
+
         try {
           const payload = buildPayload(scraper);
           const hash = memberHash(payload.members);
-
-          if (hash === lastHash) return; // No change in member names
+          if (hash === lastHash) return;
           lastHash = hash;
-
           ns.sendScrapeUpdate(payload);
           console.log('[FI-MOM] Member list updated. members:', payload.members.length);
         } catch (err) {
+          if (err?.message?.includes('Extension context invalidated')) {
+            observer.disconnect();
+            return;
+          }
           console.error('[FI-MOM] Re-scrape error:', err);
         }
       }, 2000);
     });
 
-    observer.observe(observeTarget, {
-      childList: true,
-      subtree: true,
-    });
+    observer.observe(observeTarget, { childList: true, subtree: true });
   }
 
   init();

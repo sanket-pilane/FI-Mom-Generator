@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback } from 'react'
+import { useEffect, useState, useCallback, useRef } from 'react'
 import { useDeepgram } from './hooks/useDeepgram'
 import { useAudioCapture } from './hooks/useAudioCapture'
 import { useGeminiRepair } from './hooks/useGeminiRepair'
@@ -44,6 +44,7 @@ export default function App() {
   const [setupOpen, setSetupOpen] = useState(false)
   const [detectedMeeting, setDetectedMeeting] = useState<{ platform: string, window_title: string } | undefined>()
   const [extensionMeeting, setExtensionMeeting] = useState<MeetingDetectedPayload | null>(null)
+  const dismissedMeetingIds = useRef<Set<string>>(new Set())
 
   const settings = useSettingsStore()
   const { addSegment, setInterim, setRecording, clearAll, setMeetingContext } = useTranscriptStore()
@@ -119,8 +120,19 @@ export default function App() {
       }).then(fn => { unlistenAudioError = fn })
 
       listen<MeetingDetectedPayload>('extension-meeting-detected', (e) => {
-        setExtensionMeeting(e.payload)
+        if (!dismissedMeetingIds.current.has(e.payload.meetingId)) {
+          setExtensionMeeting(e.payload)
+        }
       }).then(fn => { unlistenExtension = fn })
+
+      // Handle cold launch via fi-mom:// deep link (app was not running when extension triggered)
+      // Extension's retry alarm will POST /meeting-detected once server is up → modal shows normally
+      import('@tauri-apps/plugin-deep-link').then(({ onOpenUrl }) => {
+        onOpenUrl((_urls: string[]) => {
+          // Window is already visible (app just launched). Meeting modal will appear
+          // once the extension's retry alarm fires and hits /meeting-detected.
+        })
+      }).catch(() => { /* deep-link plugin unavailable in dev browser mode */ })
     })
 
     return () => { unlistenDetected?.(); unlistenEnded?.(); unlistenAudioError?.(); unlistenExtension?.() }
@@ -337,8 +349,15 @@ export default function App() {
       {extensionMeeting && (
         <MeetingDetectedModal
           meeting={extensionMeeting}
-          onStart={() => { setSetupOpen(true); setExtensionMeeting(null) }}
-          onDismiss={() => setExtensionMeeting(null)}
+          onStart={() => {
+            dismissedMeetingIds.current.add(extensionMeeting.meetingId)
+            setSetupOpen(true)
+            setExtensionMeeting(null)
+          }}
+          onDismiss={() => {
+            dismissedMeetingIds.current.add(extensionMeeting.meetingId)
+            setExtensionMeeting(null)
+          }}
         />
       )}
     </div>

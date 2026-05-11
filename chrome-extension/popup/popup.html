@@ -1,0 +1,309 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>FI MOM</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      width: 340px;
+      font-family: system-ui, -apple-system, sans-serif;
+      font-size: 13px;
+      background: #0a0e19;
+      color: #e2e8f0;
+    }
+
+    /* ── Header ─────────────────────────────── */
+    .header {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 11px 14px 10px;
+      border-bottom: 1px solid #1a2235;
+    }
+    .header-icon {
+      width: 22px; height: 22px;
+      background: linear-gradient(135deg, #6366f1, #818cf8);
+      border-radius: 6px;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 12px; font-weight: 800; color: #fff;
+      flex-shrink: 0;
+      letter-spacing: -0.5px;
+    }
+    .header-title {
+      font-weight: 700;
+      font-size: 14px;
+      color: #f1f5f9;
+      letter-spacing: -0.3px;
+    }
+    .header-spacer { flex: 1; }
+    .status-pill {
+      display: flex; align-items: center; gap: 5px;
+      padding: 3px 8px;
+      border-radius: 99px;
+      font-size: 11px;
+      background: #1a2235;
+      color: #475569;
+      transition: background 0.2s, color 0.2s;
+    }
+    .status-pill.connected { background: #0d2818; color: #4ade80; }
+    .status-pill.offline   { background: #2a1015; color: #f87171; }
+    .status-dot {
+      width: 6px; height: 6px; border-radius: 50%;
+      background: currentColor;
+      flex-shrink: 0;
+    }
+    .status-pill.connected .status-dot { animation: breathe 2.5s infinite; }
+    @keyframes breathe {
+      0%,100% { opacity:1; } 50% { opacity: 0.4; }
+    }
+
+    /* ── Empty state ─────────────────────────── */
+    .empty {
+      padding: 24px 16px 20px;
+      text-align: center;
+    }
+    .empty-icon {
+      font-size: 32px; margin-bottom: 10px;
+      filter: grayscale(0.3);
+    }
+    .empty-heading {
+      font-size: 13px; font-weight: 600;
+      color: #94a3b8; margin-bottom: 6px;
+    }
+    .empty-sub {
+      font-size: 11px; color: #475569; line-height: 1.6;
+    }
+    .platform-pills {
+      display: flex; flex-wrap: wrap; gap: 5px;
+      justify-content: center; margin-top: 10px;
+    }
+    .platform-pill {
+      font-size: 10px; padding: 2px 7px;
+      border-radius: 99px;
+      background: #1a2235; color: #64748b;
+    }
+
+    /* ── Meeting card ────────────────────────── */
+    .meeting { padding: 12px 14px 0; }
+
+    .platform-row {
+      display: flex; align-items: center; gap: 8px;
+      margin-bottom: 10px;
+    }
+    .platform-icon {
+      font-size: 18px; line-height: 1; flex-shrink: 0;
+    }
+    .platform-name {
+      font-weight: 700; font-size: 14px;
+      letter-spacing: -0.2px;
+    }
+    .live-badge {
+      display: flex; align-items: center; gap: 4px;
+      padding: 2px 7px; border-radius: 99px;
+      font-size: 10px; font-weight: 600;
+      background: #0d2818; color: #4ade80;
+      margin-left: auto;
+    }
+    .live-dot {
+      width: 5px; height: 5px; border-radius: 50%;
+      background: #4ade80;
+      animation: breathe 2s infinite;
+    }
+
+    /* ── Meta rows ───────────────────────────── */
+    .meta-block {
+      background: #111827;
+      border: 1px solid #1e2d3d;
+      border-radius: 8px;
+      overflow: hidden;
+      margin-bottom: 8px;
+    }
+    .meta-row {
+      display: flex; align-items: center;
+      padding: 7px 10px;
+      gap: 8px;
+    }
+    .meta-row + .meta-row { border-top: 1px solid #1a2235; }
+    .meta-label {
+      font-size: 11px; color: #475569;
+      min-width: 44px; flex-shrink: 0;
+    }
+    .meta-value {
+      font-size: 12px; color: #cbd5e1;
+      flex: 1; min-width: 0;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    .meta-value.mono {
+      font-family: ui-monospace, monospace;
+      font-size: 11px; letter-spacing: 0.5px;
+    }
+    .copy-btn {
+      width: 22px; height: 22px;
+      background: transparent; border: none;
+      color: #475569; cursor: pointer;
+      display: flex; align-items: center; justify-content: center;
+      border-radius: 4px; font-size: 13px;
+      transition: background 0.12s, color 0.12s;
+      flex-shrink: 0;
+    }
+    .copy-btn:hover { background: #1e293b; color: #94a3b8; }
+    .copy-btn.copied { color: #4ade80; }
+
+    /* ── Member list ─────────────────────────── */
+    .members-header {
+      display: flex; align-items: center;
+      padding: 6px 10px;
+      cursor: pointer; user-select: none;
+    }
+    .members-label {
+      font-size: 11px; color: #64748b;
+      flex: 1;
+    }
+    .members-count {
+      font-size: 11px; font-weight: 600;
+      background: #1e2d3d; color: #64748b;
+      padding: 1px 6px; border-radius: 99px;
+      margin-right: 6px;
+    }
+    .members-arrow {
+      font-size: 10px; color: #334155;
+      transition: transform 0.15s;
+    }
+    .members-arrow.open { transform: rotate(90deg); }
+
+    .members-list {
+      display: none;
+      flex-direction: column;
+      max-height: 140px;
+      overflow-y: auto;
+      border-top: 1px solid #1a2235;
+    }
+    .members-list.visible { display: flex; }
+
+    .member-row {
+      display: flex; align-items: center;
+      gap: 8px; padding: 5px 10px;
+    }
+    .member-row + .member-row { border-top: 1px solid #111827; }
+    .avatar {
+      width: 24px; height: 24px; border-radius: 50%;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 10px; font-weight: 700;
+      flex-shrink: 0;
+    }
+    .member-info { flex: 1; min-width: 0; }
+    .member-name {
+      font-size: 12px; color: #cbd5e1;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    .member-email {
+      font-size: 10px; color: #475569;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+      margin-top: 1px;
+    }
+    .host-tag {
+      font-size: 9px; font-weight: 600;
+      background: #1e293b; color: #818cf8;
+      padding: 1px 5px; border-radius: 3px;
+      flex-shrink: 0;
+    }
+
+    /* ── Footer ──────────────────────────────── */
+    .footer {
+      padding: 10px 14px 12px;
+      display: flex; align-items: center; gap: 8px;
+    }
+    .btn-launch {
+      flex: 1; padding: 8px 12px;
+      background: linear-gradient(135deg, #6366f1, #818cf8);
+      color: #fff; border: none; border-radius: 7px;
+      font-size: 12px; font-weight: 700;
+      cursor: pointer; letter-spacing: 0.2px;
+      transition: filter 0.15s, transform 0.1s;
+    }
+    .btn-launch:hover  { filter: brightness(1.12); }
+    .btn-launch:active { transform: scale(0.98); }
+    .btn-launch:disabled {
+      background: #1e293b; color: #334155; cursor: default;
+      filter: none; transform: none;
+    }
+    .detected-time {
+      font-size: 11px; color: #334155; white-space: nowrap;
+    }
+
+    /* ── Scrollbar ───────────────────────────── */
+    ::-webkit-scrollbar { width: 4px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: #1e2d3d; border-radius: 99px; }
+
+    /* ── Transitions ─────────────────────────── */
+    #meetingCard { animation: fadeUp 0.2s ease; }
+    @keyframes fadeUp {
+      from { opacity:0; transform: translateY(4px); }
+      to   { opacity:1; transform: translateY(0); }
+    }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <div class="header-icon">M</div>
+    <span class="header-title">FI MOM</span>
+    <span class="header-spacer"></span>
+    <div class="status-pill" id="statusPill">
+      <span class="status-dot"></span>
+      <span id="statusLabel">—</span>
+    </div>
+  </div>
+
+  <div id="emptyState" class="empty">
+    <div class="empty-icon">📅</div>
+    <div class="empty-heading">No active meeting</div>
+    <div class="empty-sub">Join a meeting and FI MOM<br>will detect it automatically.</div>
+    <div class="platform-pills">
+      <span class="platform-pill">🎥 Google Meet</span>
+      <span class="platform-pill">📹 Zoom</span>
+      <span class="platform-pill">🟠 Zoho Meeting</span>
+      <span class="platform-pill">💼 Teams</span>
+      <span class="platform-pill">🔷 Webex</span>
+    </div>
+  </div>
+
+  <div id="meetingCard" style="display:none">
+    <div class="meeting">
+      <div class="platform-row">
+        <span class="platform-icon" id="platformIcon"></span>
+        <span class="platform-name" id="platformName"></span>
+        <span class="live-badge"><span class="live-dot"></span>LIVE</span>
+      </div>
+
+      <div class="meta-block">
+        <div class="meta-row" id="idRow">
+          <span class="meta-label">ID</span>
+          <span class="meta-value mono" id="meetingId">—</span>
+          <button class="copy-btn" id="copyIdBtn" title="Copy meeting ID">⎘</button>
+        </div>
+        <div class="meta-row" id="hostRow" style="display:none">
+          <span class="meta-label">Host</span>
+          <span class="meta-value" id="hostName"></span>
+        </div>
+        <div class="members-header" id="membersHeader">
+          <span class="members-label">Participants</span>
+          <span class="members-count" id="membersCount">0</span>
+          <span class="members-arrow" id="membersArrow">▶</span>
+        </div>
+        <div class="members-list" id="membersList"></div>
+      </div>
+    </div>
+
+    <div class="footer">
+      <button class="btn-launch" id="btnLaunch">Launch FI MOM</button>
+      <span class="detected-time" id="detectedTime"></span>
+    </div>
+  </div>
+
+  <script src="popup.js"></script>
+</body>
+</html>

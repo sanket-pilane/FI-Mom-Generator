@@ -127,67 +127,89 @@ export interface MOMGenerationPromptData {
   }
 }
 
-export function buildMOMGenerationPrompt(data: MOMGenerationPromptData) {
+export function buildMOMGenerationSystemPrompt(data: MOMGenerationPromptData): string {
   const hinglishNote = data.languageMode === 'multi'
-    ? `LANGUAGE NOTE: The transcript contains Hinglish (Hindi-English code-switching). Generate the MOM entirely in English. Translate Hindi speech to its English meaning. Preserve Hindi proper nouns, names, and untranslatable business terms as-is.\n\n`
+    ? 'LANGUAGE: Transcript contains Hinglish (Hindi-English). Generate MOM entirely in English. Translate Hindi speech to English meaning. Preserve Hindi proper nouns, names, and untranslatable business terms exactly as spoken.\n\n'
     : ''
 
-  return `You are an expert meeting minutes writer for Indian B2B project meetings. Your output will be used as the official record of this meeting.
+  const templateNote = data.template
+    ? `TEMPLATE: ${data.template.name}\nFocus areas: ${data.template.agendaFocus.join(', ')}\nGuidance: ${data.template.outputGuidance}\n\n`
+    : ''
 
-${hinglishNote}MEETING CONTEXT:
-Title: ${data.meetingTitle || 'Not provided'}
-Date: ${data.meetingDate || 'Not provided'}
-Time: ${data.meetingTime || 'Not provided'}
-Mode: ${data.mode || 'Not provided'}
-Recording: ${data.meetingRecording || 'Not provided'}
+  return `You are an expert meeting minutes writer for Indian B2B project meetings. Your output is the official legal record of this meeting.
 
-ATTENDEES (preserve roles exactly — Client / Vendor / Dev Team):
-${data.attendees.length ? data.attendees.map(a => `${a.name} (${a.role || 'Unknown'})`).join('\n') : 'Not provided'}
+${hinglishNote}${templateNote}ACCURACY RULES — follow these exactly:
+- Extract title, date, time, mode, attendees, and agenda FROM the transcript if not provided in context
+- Only mark as a decision if transcript clearly contains: "agreed", "confirmed", "we will", "decided", "approved", "yes let's do", "it's finalised"
+- Never invent owners, due dates, names, budgets, or figures not present in the transcript
+- agenda_items: leave empty array [] if no explicit agenda was stated in the meeting
+- action_items.group: use "Vendor/Dev Team" for vendor/developer tasks, "Client" for client tasks, exact team name if mentioned
+- For joint ownership write: "Name1/Name2"
+- key_discussions: cover every significant topic — do not skip anything
+- executive_summary: 2–4 sentences, specific, covers main outcome
+- Return ONLY a valid JSON object. No markdown fences, no explanation text.`
+}
 
-AGENDA:
-${data.agenda.length ? data.agenda.map((item, i) => `${i + 1}. ${item}`).join('\n') : 'Not provided'}
+export function buildMOMGenerationUserPrompt(data: MOMGenerationPromptData): string {
+  const ctx: string[] = [
+    `Meeting Title: ${data.meetingTitle || '(extract from transcript)'}`,
+    `Date: ${data.meetingDate || '(extract from transcript)'}`,
+    `Time: ${data.meetingTime || '(extract from transcript)'}`,
+    `Mode: ${data.mode || '(extract from transcript)'}`,
+    `Recording: ${data.meetingRecording || 'Not provided'}`,
+  ]
 
-MOM TEMPLATE:
-${data.template ? [`Template: ${data.template.name}`, `Agenda focus: ${data.template.agendaFocus.join(', ')}`, `Template guidance: ${data.template.outputGuidance}`].join('\n') : 'Default professional MOM'}
+  if (data.attendees.length) {
+    ctx.push(`Attendees:\n${data.attendees.map(a => `  - ${a.name} (${a.role || 'Unknown'})`).join('\n')}`)
+  } else {
+    ctx.push('Attendees: (extract from transcript)')
+  }
+
+  if (data.agenda.length) {
+    ctx.push(`Agenda:\n${data.agenda.map((item, i) => `  ${i + 1}. ${item}`).join('\n')}`)
+  }
+
+  if (data.userAnswers.length) {
+    ctx.push(`Additional context from user:\n${data.userAnswers.map(item => `  ${item.field}: ${item.answer}`).join('\n')}`)
+  }
+
+  return `MEETING CONTEXT:
+${ctx.join('\n')}
 
 FULL REPAIRED TRANSCRIPT:
+---
 ${data.transcript}
+---
 
-ADDITIONAL CONTEXT FROM USER:
-${data.userAnswers.length ? data.userAnswers.map(item => `${item.field}: ${item.answer}`).join('\n') : 'None'}
+Generate the MOM JSON now. Use this exact structure:
 
-OUTPUT RULES — follow every rule strictly:
+{
+  "metadata": {
+    "title": "string — extract from transcript if not in context",
+    "meeting_type": "e.g. Weekly Sync / Client Review / Sprint Planning",
+    "date": "string or null",
+    "date_time": "string or null",
+    "mode": "Online / Offline / Hybrid or null",
+    "meeting_recording": "URL or null",
+    "duration": "estimated e.g. 45 minutes",
+    "facilitator": "name or empty string",
+    "attendees": [{ "name": "string", "role": "string" }]
+  },
+  "executive_summary": "2-4 sentence paragraph — meeting purpose and key outcome",
+  "agenda_items": ["string"],
+  "key_discussions": [{ "topic": "3-6 word noun phrase", "summary": "1-3 factual sentences", "outcome": "concrete result or Pending further discussion" }],
+  "decisions": [{ "decision": "string", "decided_by": "string", "rationale": "string" }],
+  "action_items": [{ "serial": 1, "task": "string", "owner": "exact name from attendees", "group": "Vendor/Dev Team or Client", "priority": "High or Medium or Low", "due_date": "string or empty string" }],
+  "risks_and_concerns": [{ "risk": "string", "raised_by": "string", "impact": "string" }],
+  "next_steps": "brief paragraph",
+  "next_meeting": "date/time string or null",
+  "low_confidence_items": [{ "topic": "string", "note": "string" }],
+  "clarification_questions": [{ "question": "string", "context": "string" }]
+}`
+}
 
-ATTENDEES:
-- Preserve attendee names and roles exactly from the attendee list above
-- Role format: "Client/Project Lead", "Vendor/Dev Team", "Client (Business Analyst/SME)" etc.
-- If a speaker in the transcript is not in the attendee list, infer role from context
-
-POINTS DISCUSSED:
-- topic: Short noun phrase (3–6 words), e.g. "Payment Failure Workflow", "Lead Scoring Logic"
-- discussion: 1–3 sentences describing what was discussed — specific, technical, factual
-- outcome: The concrete result or agreed next step from the discussion. Must be a definite statement, not vague. If no outcome was reached, write "Pending further discussion"
-- CRITICAL: Do NOT include "Outcome:" text inside the discussion field — outcome goes in the separate outcome field ONLY
-- Every agenda item must appear as at least one discussion point
-
-DECISIONS:
-- Capture only explicit decisions made — do NOT include pending items or open questions
-- decision: Clear statement of what was decided
-- owner: The party responsible (use "Vendor Team", "Client", or a specific name)
-- reason: One sentence explaining why this decision was made
-- Joint decisions: list both parties as owner, e.g. "Vendor Team / Client"
-
-ACTION ITEMS:
-- Assign each item to either actionItemsVendor (Vendor/Dev team tasks) or actionItemsClient (Client tasks)
-- task: Specific, actionable task description
-- owner: Exact name(s) from attendee list. For joint ownership use slash: "David/Prakesh"
-- priority: High if flagged as urgent/ASAP/critical; Low if informational/optional; Medium otherwise
-- Every action item must have an owner — never leave blank or "TBD"
-
-GENERAL:
-- Do NOT invent facts not present in the transcript or user answers
-- Use professional formal English throughout
-- nextMeetingDate: extract if mentioned, otherwise null`
+export function buildMOMGenerationPrompt(data: MOMGenerationPromptData): string {
+  return `${buildMOMGenerationSystemPrompt(data)}\n\n${buildMOMGenerationUserPrompt(data)}`
 }
 
 export function buildPreMeetingBriefPrompt(input: string) {

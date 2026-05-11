@@ -3,88 +3,146 @@ export interface MOMAttendee {
   role: string
 }
 
-export interface MOMDiscussionPoint {
+export interface MOMKeyDiscussion {
   topic: string
-  discussion: string
+  summary: string
   outcome: string
 }
 
 export interface MOMDecision {
   decision: string
-  owner: string
-  reason: string
+  decided_by: string
+  rationale: string
 }
 
 export interface MOMActionItem {
   serial: number
   task: string
   owner: string
+  group: string
   priority: 'High' | 'Medium' | 'Low'
+  due_date: string
+}
+
+export interface MOMRiskItem {
+  risk: string
+  raised_by: string
+  impact: string
+}
+
+export interface MOMLowConfidenceItem {
+  topic: string
+  note: string
+}
+
+export interface MOMClarificationQuestion {
+  question: string
+  context: string
+}
+
+export interface MOMMetadata {
+  title: string
+  meeting_type: string
+  date: string
+  date_time: string
+  mode: string
+  meeting_recording: string
+  duration: string
+  facilitator: string
+  attendees: MOMAttendee[]
 }
 
 export interface GeneratedMOM {
-  meetingTitle: string
-  meetingDate: string
-  meetingTime: string
-  mode: string
-  meetingRecording: string
-  attendees: MOMAttendee[]
-  agenda: string[]
-  pointsDiscussed: MOMDiscussionPoint[]
+  metadata: MOMMetadata
+  executive_summary: string
+  agenda_items: string[]
+  key_discussions: MOMKeyDiscussion[]
   decisions: MOMDecision[]
-  actionItemsVendor: MOMActionItem[]
-  actionItemsClient: MOMActionItem[]
-  nextMeetingDate: string | null
+  action_items: MOMActionItem[]
+  risks_and_concerns: MOMRiskItem[]
+  next_steps: string
+  next_meeting: string | null
+  low_confidence_items: MOMLowConfidenceItem[]
+  clarification_questions: MOMClarificationQuestion[]
 }
 
 export function formatMOMAsText(mom: GeneratedMOM): string {
   const lines: string[] = []
-  lines.push(mom.meetingTitle)
-  lines.push(`Date: ${mom.meetingDate}`)
-  lines.push(`Time: ${mom.meetingTime}`)
-  lines.push(`Mode: ${mom.mode}`)
-  lines.push(`Recording: ${mom.meetingRecording || 'Not provided'}`)
-  lines.push(`Attendees: ${formatAttendees(mom.attendees)}`)
-  lines.push(`Agenda: ${mom.agenda.join(', ')}`)
+  const m = mom.metadata
+  lines.push(m.title || 'Minutes of Meeting')
+  lines.push(`Date: ${m.date || '–'}`)
+  lines.push(`Time: ${m.date_time || '–'}`)
+  lines.push(`Mode: ${m.mode || '–'}`)
+  if (m.meeting_type) lines.push(`Type: ${m.meeting_type}`)
+  lines.push(`Recording: ${m.meeting_recording || 'Not provided'}`)
+  if (m.facilitator) lines.push(`Facilitator: ${m.facilitator}`)
+  if (m.duration) lines.push(`Duration: ${m.duration}`)
+  lines.push(`Attendees: ${formatAttendees(m.attendees)}`)
+  if (mom.agenda_items.length) lines.push(`Agenda: ${mom.agenda_items.join(', ')}`)
   lines.push('')
-  lines.push('Points Discussed')
-  mom.pointsDiscussed.forEach(point => {
-    lines.push(`- ${point.topic}`)
-    lines.push(`  ${point.discussion}`)
-    if (point.outcome) lines.push(`  Outcome: ${point.outcome}`)
-  })
+  if (mom.executive_summary) {
+    lines.push('Executive Summary')
+    lines.push(mom.executive_summary)
+    lines.push('')
+  }
+  if (mom.key_discussions.length) {
+    lines.push('Key Discussions')
+    mom.key_discussions.forEach(d => {
+      lines.push(`- ${d.topic}`)
+      if (d.summary) lines.push(`  ${d.summary}`)
+      if (d.outcome) lines.push(`  Outcome: ${d.outcome}`)
+    })
+    lines.push('')
+  }
   if (mom.decisions.length) {
-    lines.push('')
     lines.push('Decisions')
-    mom.decisions.forEach(decision => lines.push(`- ${decision.decision} (By: ${decision.owner}) - ${decision.reason}`))
-  }
-  if (mom.actionItemsVendor.length) {
+    mom.decisions.forEach(d => lines.push(`- ${d.decision} (By: ${d.decided_by}) – ${d.rationale}`))
     lines.push('')
-    appendActions(lines, 'Action Items for Vendor/Dev Team', mom.actionItemsVendor)
   }
-  if (mom.actionItemsClient.length) {
+  if (mom.action_items.length) {
+    const groups: Record<string, MOMActionItem[]> = {}
+    mom.action_items.forEach(item => {
+      const key = item.group || 'General'
+      if (!groups[key]) groups[key] = []
+      groups[key].push(item)
+    })
+    for (const [group, items] of Object.entries(groups)) {
+      lines.push(`Action Items – ${group}`)
+      items.forEach(item => {
+        let line = `${item.serial}. ${item.task} | Owner: ${item.owner} | Priority: ${item.priority}`
+        if (item.due_date) line += ` | Due: ${item.due_date}`
+        lines.push(line)
+      })
+      lines.push('')
+    }
+  }
+  if (mom.risks_and_concerns.length) {
+    lines.push('Risks & Concerns')
+    mom.risks_and_concerns.forEach(r => {
+      lines.push(`- ${r.risk}`)
+      if (r.raised_by) lines.push(`  Raised by: ${r.raised_by}`)
+      if (r.impact) lines.push(`  Impact: ${r.impact}`)
+    })
     lines.push('')
-    appendActions(lines, 'Action Items for Client', mom.actionItemsClient)
   }
-  lines.push('')
-  lines.push(`Next Meeting Date: ${mom.nextMeetingDate || 'Not decided'}`)
+  if (mom.next_steps) {
+    lines.push('Next Steps')
+    lines.push(mom.next_steps)
+    lines.push('')
+  }
+  lines.push(`Next Meeting: ${mom.next_meeting || 'Not decided'}`)
   lines.push('Generated by FI MOM | Page 1 of 1')
   return lines.join('\n')
 }
 
 export function formatAttendees(attendees: MOMAttendee[]) {
   return attendees.length
-    ? attendees.map(attendee => attendee.role ? `${attendee.name} (${attendee.role})` : attendee.name).join(', ')
+    ? attendees.map(a => a.role ? `${a.name} (${a.role})` : a.name).join(', ')
     : 'Not captured'
 }
 
 export function sanitizeMOMFileName(mom: GeneratedMOM, extension: 'pdf' | 'docx') {
-  const title = (mom.meetingTitle || 'Meeting').replace(/[^a-z0-9]+/gi, '_').replace(/^_|_$/g, '')
-  const date = (mom.meetingDate || new Date().toISOString().slice(0, 10)).replace(/[^a-z0-9]+/gi, '_')
+  const title = (mom.metadata.title || 'Meeting').replace(/[^a-z0-9]+/gi, '_').replace(/^_|_$/g, '')
+  const date = (mom.metadata.date || new Date().toISOString().slice(0, 10)).replace(/[^a-z0-9]+/gi, '_')
   return `MOM_${title}_${date}.${extension}`
-}
-
-function appendActions(lines: string[], title: string, items: MOMActionItem[]) {
-  lines.push(title)
-  items.forEach(item => lines.push(`${item.serial}. ${item.task} | Owner: ${item.owner} | Priority: ${item.priority}`))
 }

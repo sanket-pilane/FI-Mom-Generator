@@ -1,7 +1,5 @@
 import type { TranscriptSegment } from '../store/transcriptStore'
-import { useSettingsStore } from '../store/settingsStore'
-
-const FALLBACK_MODEL = 'gemini-2.0-flash'
+import { callLLM, streamLLM, isLLMConfigured } from './llmClient'
 
 export interface MeetingSummary {
   keyDiscussion: string[]
@@ -31,10 +29,10 @@ export function formatSegmentsForAi(segments: TranscriptSegment[]) {
     .join('\n')
 }
 
-export async function generateMeetingSummary(segments: TranscriptSegment[], geminiApiKey: string, context: MeetingAiContext = {}) {
+export async function generateMeetingSummary(segments: TranscriptSegment[], _geminiApiKey: string, context: MeetingAiContext = {}) {
   if (segments.length === 0) return emptySummary
 
-  if (geminiApiKey.trim()) {
+  if (isLLMConfigured()) {
     try {
       const prompt = `You are FI MOM's meeting intelligence assistant for Indian professional meetings.
 
@@ -58,7 +56,7 @@ Domain terms: ${context.domainTerms?.length ? context.domainTerms.join(', ') : '
 Transcript:
 ${formatSegmentsForAi(segments)}`
 
-      const text = await callGemini(geminiApiKey, prompt, 0.2)
+      const text = await callLLM(prompt, { temperature: 0.2, maxOutputTokens: 3072 })
       const parsed = parseSummaryJson(text)
       if (parsed) return parsed
     } catch (err) {
@@ -69,14 +67,14 @@ ${formatSegmentsForAi(segments)}`
   return buildLocalSummary(segments)
 }
 
-export async function askMeetingAi(segments: TranscriptSegment[], question: string, geminiApiKey: string, context: MeetingAiContext = {}) {
+export async function askMeetingAi(segments: TranscriptSegment[], question: string, _geminiApiKey: string, context: MeetingAiContext = {}) {
   const cleanQuestion = question.trim()
   if (!cleanQuestion) return ''
   if (segments.length === 0) return 'No transcript is available yet.'
 
-  if (geminiApiKey.trim()) {
+  if (isLLMConfigured()) {
     try {
-      const prompt = `You are FI MOM's Gemini-powered meeting chat assistant.
+      const prompt = `You are FI MOM's AI-powered meeting chat assistant.
 
 Answer the user's question using only the transcript and meeting context below.
 Accuracy rules:
@@ -95,7 +93,7 @@ Question: ${cleanQuestion}
 Transcript:
 ${formatSegmentsForAi(segments)}`
 
-      const text = await callGemini(geminiApiKey, prompt, 0.1)
+      const text = await callLLM(prompt, { temperature: 0.1, maxOutputTokens: 3072 })
       if (text.trim()) return text.trim()
     } catch (err) {
       console.error('MOM AI chat failed, using local fallback:', err)
@@ -108,13 +106,13 @@ ${formatSegmentsForAi(segments)}`
 export async function streamMeetingAiAnswer(
   segments: TranscriptSegment[],
   question: string,
-  geminiApiKey: string,
+  _geminiApiKey: string,
   onDelta: (text: string) => void
 ) {
   const cleanQuestion = question.trim()
   if (!cleanQuestion) return ''
   if (segments.length === 0) return 'No transcript is available yet.'
-  if (!geminiApiKey.trim()) throw new Error('Gemini API key is missing. Add it in Settings to use AI Meeting Chat.')
+  if (!isLLMConfigured()) throw new Error('No AI provider configured. Add an API key in Settings → AI to use AI Meeting Chat.')
 
   const prompt = `You are an AI assistant analyzing a live meeting transcript.
 Answer the user's question based ONLY on what was discussed in the transcript below.
@@ -127,62 +125,17 @@ ${formatSegmentsForAi(segments)}
 
 User question: ${cleanQuestion}`
 
-  const model = useSettingsStore.getState().geminiModel || FALLBACK_MODEL
-
-  const response = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/${model}:streamGenerateContent?alt=sse&key=${geminiApiKey}`,
-    {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        contents: [{ parts: [{ text: prompt }] }],
-        generationConfig: { temperature: 0.1, maxOutputTokens: 3072 }
-      })
-    }
-  )
-
-  if (response.status === 429) throw new Error('Gemini rate limit reached. Wait a moment or switch to a different model in Settings → AI.')
-  if (!response.ok) throw new Error(`Gemini stream failed: ${response.status} (model: ${model})`)
-  if (!response.body) throw new Error('Gemini stream did not return a body.')
-
-  const reader = response.body.getReader()
-  const decoder = new TextDecoder()
-  let buffer = ''
-  let fullText = ''
-
-  while (true) {
-    const { value, done } = await reader.read()
-    if (done) break
-
-    buffer += decoder.decode(value, { stream: true })
-    const events = buffer.split('\n\n')
-    buffer = events.pop() ?? ''
-
-    for (const event of events) {
-      const delta = parseGeminiSseText(event)
-      if (!delta) continue
-      fullText += delta
-      onDelta(delta)
-    }
-  }
-
-  const finalDelta = parseGeminiSseText(buffer)
-  if (finalDelta) {
-    fullText += finalDelta
-    onDelta(finalDelta)
-  }
-
-  return fullText.trim()
+  return streamLLM(prompt, { temperature: 0.1, maxOutputTokens: 3072 }, onDelta)
 }
 
 export async function generateRunningMeetingSummary(
   previousSummary: string,
   segments: TranscriptSegment[],
-  geminiApiKey: string
+  _geminiApiKey: string
 ) {
   if (segments.length === 0) return previousSummary
 
-  if (!geminiApiKey.trim()) {
+  if (!isLLMConfigured()) {
     return formatSummaryForText(buildLocalSummary(segments))
   }
 
@@ -200,49 +153,8 @@ Generate a updated summary in 3-5 bullet points covering:
 
 Keep it concise. Use speaker names. Professional language only.`
 
-  const text = await callGemini(geminiApiKey, prompt, 0.2)
+  const text = await callLLM(prompt, { temperature: 0.2, maxOutputTokens: 3072 })
   return text.trim()
-}
-
-async function callGemini(geminiApiKey: string, prompt: string, temperature: number) {
-  const model = useSettingsStore.getState().geminiModel || FALLBACK_MODEL
-
-  const response = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${geminiApiKey}`,
-    {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        contents: [{ parts: [{ text: prompt }] }],
-        generationConfig: { temperature, maxOutputTokens: 3072 }
-      })
-    }
-  )
-
-  if (response.status === 429) throw new Error('Gemini rate limit reached. Wait a moment or switch to a different model in Settings → AI.')
-  if (!response.ok) throw new Error(`Gemini request failed: ${response.status} (model: ${model})`)
-  const data = await response.json()
-  return data?.candidates?.[0]?.content?.parts?.[0]?.text || ''
-}
-
-function parseGeminiSseText(event: string) {
-  return event
-    .split('\n')
-    .map(line => line.trim())
-    .filter(line => line.startsWith('data:'))
-    .map(line => line.slice(5).trim())
-    .filter(data => data && data !== '[DONE]')
-    .map(data => {
-      try {
-        const json = JSON.parse(data)
-        return json?.candidates?.[0]?.content?.parts
-          ?.map((part: { text?: string }) => part.text ?? '')
-          .join('') ?? ''
-      } catch {
-        return ''
-      }
-    })
-    .join('')
 }
 
 function formatAttendees(attendees: MeetingAiContext['attendees']) {

@@ -1,7 +1,7 @@
 # FI MOM — Progress Tracker
 
 Owner: Pritam@fristinetech.com | Dev: sanket-pilane  
-Last updated: 2026-05-08
+Last updated: 2026-05-12
 
 ---
 
@@ -14,7 +14,7 @@ Last updated: 2026-05-08
 | Live transcription | Deepgram Nova-3 WebSocket, diarization, `en-IN` default |
 | Speaker mapping | `speakerMapper` resolves Speaker 0/1/2 → real names from setup |
 | Live Gemini repair loop | Background 90s loop, fires only on ≥5 new segments with low-confidence flags |
-| MOM 3-step workflow | Step 1 Transcript Review → Step 2 Gap Q&A → Step 3 Preview + export |
+| MOM 2-pass generation | Step 1: repair + stream generate → Step 3 Preview. Gap Q&A (Step 2) demoted to optional "Add Context" nav step |
 | PDF export | jsPDF-based export from generated MOM |
 | DOCX export | `docx` library export |
 | Meeting history | Full list with full-text search across transcripts and MOMs |
@@ -23,12 +23,14 @@ Last updated: 2026-05-08
 | MOM templates | "Operation Team Doubts" (default) + "Client Review" template |
 | File upload → MOM | TXT / PDF / DOCX upload triggers MOM generation without live recording |
 | Supabase cloud sync | Meetings + MOMs sync to `mom_ai_meetings` / `fi_generated_moms` tables |
-| Meeting detection | Zoom / Teams / Webex process polling every 5s via Rust |
+| Meeting detection (process poll) | Zoom / Teams / Webex process polling every 5s via Rust |
+| Chrome extension meeting detection | HTTP server port 7734. `/meeting-detected` with 30s dedup per meeting ID. `/launch` focuses app window. Frontend dismissal dedup via `useRef<Set<string>>`. |
 | Settings UI | Tabbed: General, AI, Audio, Meeting, Integrations, Appearance |
 | Theme support | Light / Dark / Purple Pro |
 | Runtime diagnostics | WebView2, microphone, output device check from Settings → Audio |
 | Domain terms | User-entered terms passed to Deepgram keyword boosting + Gemini repair context |
 | Multilingual / Hinglish support | `language=multi` mode: Deepgram `detect_language`, per-segment language tag, Hinglish-aware repair prompt, Hinglish-aware MOM generation — toggled from Settings → General → Language |
+| Hybrid LLM provider support | `src/utils/llmClient.ts` — unified `callLLM`/`streamLLM`/`isLLMConfigured`. Supports Gemini (Google) and Groq. Provider selected in Settings → AI. Both keys can be pre-configured. |
 
 ---
 
@@ -37,7 +39,8 @@ Last updated: 2026-05-08
 | # | Bug | Impact |
 |---|---|---|
 | 1 | `runingSummary` typo in `transcriptStore.ts` — missing second 'n' | Cosmetic only; all consumers use it consistently |
-| 2 | ~~`momAi.parseJson` throws uncaught on malformed Gemini response~~ | **Fixed** — `generateFinalMOM` uses Gemini JSON mode (`responseMimeType` + `responseSchema`). `streamGenerateMOM` has `parseJson` fallback. |
+| 2 | ~~`momAi.parseJson` throws uncaught on malformed Gemini response~~ | **Fixed** — `parseJson` now tries 4 strategies including `repairTruncatedJson`. `responseSchema` removed (was causing blank output). System/user message split improves model instruction-following. |
+| 7 | `GapChatInterface` pre-gen fires with empty metadata when user navigates to "Add Context" step via fast path | Pre-gen fires correctly; Gemini extracts metadata from transcript directly — low impact |
 | 3 | `start_detection_loop` polls every 5s and never stops after window close | Wastes a thread; low user impact |
 | 4 | `tauri.conf.json` uses `embedBootstrapper` — requires internet on target machine for WebView2 install | Fails silently on offline machines |
 | 5 | Older meetings in localStorage predate `updatedAt` field — fallback to `createdAt` in `upsertMeetings` | Works correctly; worth noting if schema evolves |
@@ -57,9 +60,16 @@ Last updated: 2026-05-08
 
 | Feature | Priority | Notes |
 |---|---|---|
+| MOM quality gate — transcript scoring | High | Port `transcript-analysis.js` concept: local quality check before any AI call (word count, inaudible ratio, incomplete flow) — prevents garbage MOM runs |
+| Executive summary + `risks_and_concerns` fields | High | Add to MOM JSON schema + prompt + preview + exports. Single Gemini field addition. |
+| MOM report styling fixes | High | DOCX: title above table, footer page numbers, font size (24pt headers), label col 22%, action priority color. PDF: prominent title header, priority colors (High=red/Medium=amber/Low=green), page header on each page |
+| MOM additional fields | Medium | `prepared_by`, `distributed_to`, `document_ref`, `attendees_absent`, `parking_lot`, `action_items[].status`, `follow_up_from_last` — add to schema, prompt, preview, exports |
 | Google Meet detection replacement | Medium | Options: user-triggered "I'm in a meeting" button, Win32 `EnumWindows` title inspection, or audio-activity gate |
 | API key security — Windows Credential Manager | Medium | `tauri-plugin-keyring`; UI shows boolean "key saved" indicator only |
-| `momAi.ts` error UX | Medium | Wrap `parseJson` + `callGemini` with retry button and user-visible error in `MOMPage` |
+| `momAi.ts` error UX | Medium | Retry button + clearer error message in `TranscriptReview` for repair/generation failures |
+| Flexible action item grouping | Medium | Replace binary `actionItemsVendor`/`actionItemsClient` with `group` field — supports 3+ party meetings |
+| VTT/SRT file upload | Low | Add to `momFileLoader.ts` — strip timestamps + WEBVTT header before passing to repair |
+| Extension OS notification → launch app | Medium | `chrome.notifications.create` with "Launch FI MOM" button on meeting detect. Button click → POST `/launch`. Tauri `/launch` already done. Only extension notification UI + click handler needed. |
 | Meeting 100-record cap warning | Low | Warn before truncating if unsynced meetings are about to be dropped |
 | Analytics page | Low | `AnalyticsPage.tsx` stub exists — meeting frequency, avg duration, top speakers, action item completion |
 | AI Insights page | Low | Nav item exists, routes to `PlaceholderPage` — cross-meeting insights, speaker trend analysis |
@@ -69,6 +79,83 @@ Last updated: 2026-05-08
 ---
 
 ## Session Log
+
+### 2026-05-12 (Deep link cold-launch + MOM generation metadata/gap fixes)
+
+**Deep link cold-launch** (`App.tsx`):
+- Installed `@tauri-apps/plugin-deep-link` npm package (was already in Cargo.toml/tauri.conf.json/capabilities).
+- Registered `onOpenUrl` handler inside the existing Tauri listeners `useEffect`. When extension cold-launches app via `fi-mom://launch`, app starts, handler fires, then extension's retry alarm POSTs `/meeting-detected` once server is up → modal appears via existing flow. Full launch-from-cold path complete.
+
+**MOM generation — agenda + metadata missing** (`TranscriptReview.tsx`, `momStore.ts`):
+- **Root cause**: Fast path called `streamGenerateMOM` with `agenda: []` and all blank metadata (`meetingTitle: ''` etc.) — relying entirely on Gemini to extract from transcript in one pass. Extraction was unreliable, especially for agenda items.
+- **Fix**: Run `detectMOMGaps(repairedTranscript)` between repair and generation. Passes extracted `meetingTitle`, `meetingDate`, `meetingTime`, `mode`, `meetingRecording`, `attendees`, `agenda` to `streamGenerateMOM`. Status bar now shows "Analyzing meeting metadata..." during this step (~2-3s added for much better accuracy).
+- **Attendees merge**: `attendees.length > 0 ? attendees : gapAnalysis.attendees` — live recording uses setup attendees; file upload falls back to transcript-extracted attendees.
+- **`setRepairedAndSkipGaps`**: Updated signature to accept optional `detectedGaps?: GapAnalysis`. Gap analysis now stored in store from fast path, so "Add Context" step is populated if user navigates there.
+
+**MOM preview — clarification questions + low confidence** (`MOMPreview.tsx`):
+- Added amber banner at bottom of preview showing `clarification_questions` (model's unanswered questions) and `low_confidence_items` (model's uncertain items) when present.
+- Instructs user to navigate to "Add Context" to answer. Previously these were generated but never shown.
+
+### 2026-05-11 (Extension meeting detection dedup fix)
+- **Bug**: Chrome extension polls `/meeting-detected` every few seconds → Rust emitted event on every POST → `setExtensionMeeting` set state → `MeetingDetectedModal` reappeared after every dismiss → felt like app "reloading".
+- **Fix 1 — Rust server dedup** (`meeting_server.rs`): Replaced bare `(AppHandle, Router)` pattern with `ServerState { app, seen: Arc<Mutex<HashMap<String, Instant>>> }`. Handler checks if same `meeting_id` seen within 30s → returns `200 OK` silently, no emit, no log. Stale entries purged each request. Log fires once per 30s per unique meeting ID.
+- **Fix 2 — Frontend dedup** (`App.tsx`): Added `dismissedMeetingIds = useRef<Set<string>>(new Set())`. Event listener skips `setExtensionMeeting` if `meetingId` already in set. Both `onDismiss` and `onStart` add `meetingId` to set — dismissed meetings never repopup in session.
+- **Also in `meeting_server.rs`** (linter applied): `meeting_id: Option<String>` + `tab_id: Option<u32>` (extension sends null before URL parse completes). Added `/launch` route → `handle_launch` calls `window.show() + unminimize() + set_focus()` — foundation for "extension notification → launch app" feature.
+
+### 2026-05-11 (MOM generation overhaul — blank MOM fix, JSON robustness, schema migration)
+
+**Root causes fixed:**
+1. **Blank MOM** — `responseSchema: MOM_JSON_SCHEMA` passed to Gemini caused empty output when model couldn't satisfy strict enum constraints. Removed entirely. `jsonMode: true` (sets `responseMimeType: application/json`) is sufficient.
+2. **System/user message split** — All LLM calls were one huge prompt. Gemini and Groq both perform better with instructions in system role and data in user message.
+3. **Old-schema localStorage crash** — `MOMPreview` accessed `generatedMOM.metadata.title` but old persisted MOMs had flat schema (`meetingTitle`, `pointsDiscussed`, etc.) → crash on load.
+
+**Changes:**
+- **`llmClient.ts`**: Added `systemInstruction?: string` to `LLMCallOptions`. Gemini: sends as `system_instruction: { parts: [{ text }] }`. Groq: prepends `{ role: 'system', content }` to messages array. Both streaming and non-streaming paths updated.
+- **`momPrompts.ts`**: Split `buildMOMGenerationPrompt` into `buildMOMGenerationSystemPrompt(data)` + `buildMOMGenerationUserPrompt(data)`. System prompt contains: who the model is, accuracy rules, never-invent rules, language mode, template guidance. User prompt: meeting context + transcript + JSON structure. Legacy `buildMOMGenerationPrompt` kept as combined fallback.
+- **`momAi.ts`**: Removed `MOM_JSON_SCHEMA` constant and `jsonSchema` option from both `generateFinalMOM` and `streamGenerateMOM`. Both now use `systemInstruction` from `buildMOMGenerationSystemPrompt`. `parseJson` rewritten with 4-strategy fallback: direct parse → strip markdown → extract `{first...last}` slice → `repairTruncatedJson` (closes unclosed braces/arrays for token-limit truncation). Better error messages in catch blocks: "MOM generation failed: ..." prefix.
+- **`momStore.ts`**: Added `version: 2` + `migrate` to persist config. Migration converts old-schema `generatedMOM` (flat `meetingTitle`/`pointsDiscussed`/`actionItemsVendor`) to new `metadata`/`key_discussions`/`action_items` schema on load. `migrateOldMOMSchema` + `migrateOldPriority` helpers added at bottom of file.
+- **`momArchiveStore.ts`**: Same `version: 2` + `migrate` — maps over every record in `moms[]`, converts old-schema `mom` objects in place.
+- **`MOMPreview.tsx`**: Added `!generatedMOM.metadata` guard after existing `!generatedMOM` check. Shows "MOM format outdated, please regenerate" instead of crashing. Catches edge case where migration didn't run (e.g., corrupted entry).
+- **`SettingsPage.tsx`**: Fixed datalist `id="gemini-models\n                "` whitespace bug → `id="gemini-models"`. Was breaking Gemini model autocomplete.
+
+### 2026-05-12 (Hybrid LLM provider architecture)
+- **New**: `src/utils/llmClient.ts` — unified LLM dispatch layer. Exports `callLLM`, `streamLLM`, `isLLMConfigured`. Both Gemini and Groq paths share the same interface.
+  - Gemini path: `generateContent` / `streamGenerateContent?alt=sse`. Supports `responseSchema` for JSON mode.
+  - Groq path: `https://api.groq.com/openai/v1/chat/completions`. OpenAI-compatible API. `response_format: { type: 'json_object' }` for JSON mode. SSE via `stream: true`.
+  - Old WebView2 fallback: if `response.body` null, falls back to non-streaming.
+- **settingsStore**: added `llmProvider: LLMProvider` (default `'gemini'`), `groqApiKey: string`, `groqModel: string` (default `'llama-3.3-70b-versatile'`). Exported `type LLMProvider = 'gemini' | 'groq'`.
+- **All AI call sites migrated** to `callLLM`/`streamLLM`: `momAi.ts`, `meetingAi.ts`, `useGeminiRepair.ts`.
+  - Removed private `callGemini` functions from both util files. Removed `parseGeminiSseText` from `meetingAi.ts`.
+  - `MOMContext` interface: removed `geminiApiKey` field (llmClient reads from store). `TranscriptReview.tsx` updated to match.
+  - `GapChatInterface.tsx`: pre-gen mount guard changed from `!geminiApiKey.trim()` to `!isLLMConfigured()` — fixes Groq path not triggering pre-gen.
+- **Settings → AI tab**: AI Provider selector at top, Groq section (key + model datalist), both provider sections always visible for easy switching.
+
+### 2026-05-12 (MOM generation — 2-pass fast path + repair diff banner)
+- **Root cause**: MOM generation required 4 sequential/parallel Gemini passes: repair → gap detect → batch field lookups → generate. Total latency 20–35s even after prior optimizations.
+- **Fix — Collapse to 2 passes** (`TranscriptReview.tsx`, `momStore.ts`):
+  - `TranscriptReview` now handles full MOM pipeline: repair (skip if `isFullyRepaired`) → `streamGenerateMOM` directly → archive + cloud sync → `setGeneratedMOM`.
+  - Gap detection + batch field lookup passes eliminated from primary flow. Gemini extracts all metadata directly from transcript in the single generation call.
+  - Added `setRepairedAndSkipGaps` action to `momStore`: stamps repaired transcript, seeds empty `gapAnalysis`, sets `chatComplete: true`, unlocks gaps nav step.
+  - `GapChatInterface` (Step 2 — "Add Context") remains accessible via nav for users who want to override fields manually. Pre-gen still fires on mount if user navigates there.
+  - **Net latency**: live recording → MOM ~5–8s total. File upload → MOM ~10–15s.
+- **Repair diff banner** (`TranscriptReview.tsx`):
+  - After repair completes, green banner shows `"AI corrected ~N words — showing repaired version"`.
+  - Toggle button switches transcript display between original and repaired in-place (`showOriginal` state).
+  - `countWordDiff` utility: frequency-map word diff, counts words in repaired not present in original.
+  - Banner only shows when `originalTranscriptText !== transcriptText` (hidden when repair skipped).
+- **Step labels updated** (`MOMPage.tsx`): "Review Transcript" → "Review & Generate", "Fill Gaps" → "Add Context", "Generate & Export" → "Preview & Export".
+
+### 2026-05-12 (MOM output quality fixes)
+- **Duplicate "Outcome:" in Points Discussed**:
+  - Root cause: Gemini embeds `"Outcome: X"` text inside `discussion` field despite schema having separate `outcome` field. Export/preview then appended `Outcome: ${p.outcome}` again → duplicate.
+  - Fix (`momAi.ts` `normalizeGeneratedMOM`): regex strips `"Outcome: ..."` from end of `discussion`, extracts to `outcome` field if `outcome` was empty.
+  - Fix (`momPrompts.ts`): added `CRITICAL` rule — "Do NOT include 'Outcome:' text inside the discussion field — that belongs in the separate outcome field ONLY".
+- **Empty section headers showing** (`MOMPreview.tsx`, `momFormatter.ts`):
+  - "Decisions" section only renders when `decisions.length > 0`.
+  - `ActionSection` component returns `null` when `items` is empty.
+  - `formatMOMAsText`: Decisions + action item blocks only appended when non-empty.
+- **Empty "Outcome:" label** (`MOMPreview.tsx`): outcome textarea conditionally rendered only when `point.outcome` is truthy.
+- **"Next Meeting Date: null" literal** (`momAi.ts`): `nullableString` now filters `text.toLowerCase() === 'null'` → returns `null` instead of string `"null"`.
 
 ### 2026-05-11 (MOM generation — streaming + background pre-gen)
 - **Root cause**: "Generate MOM" button still blocked user for 8–15s waiting on a full Gemini call after Step 2 questions were answered.

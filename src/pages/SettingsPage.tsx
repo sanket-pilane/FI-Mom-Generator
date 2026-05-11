@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
 import { Badge } from '@/components/ui/badge'
 import { Separator } from '@/components/ui/separator'
-import { useSettingsStore, type AppTheme } from '../store/settingsStore'
+import { useSettingsStore, type AppTheme, type LLMProvider } from '../store/settingsStore'
 import { normalizeApiKeyInput } from '../utils/apiKeys'
 
 type SettingsTab = 'general' | 'ai' | 'audio' | 'meeting' | 'integrations' | 'appearance'
@@ -42,11 +42,13 @@ export default function SettingsPage() {
   const [activeTab, setActiveTab] = useState<SettingsTab>('general')
   const [showDg, setShowDg] = useState(false)
   const [showGemini, setShowGemini] = useState(false)
+  const [showGroq, setShowGroq] = useState(false)
   const [saved, setSaved] = useState(false)
   const [newName, setNewName] = useState('')
   const [newRole, setNewRole] = useState('')
   const [localTerms, setLocalTerms] = useState(settings.domainTerms.join(', '))
   const [localGeminiKey, setLocalGeminiKey] = useState(settings.geminiApiKey)
+  const [localGroqKey, setLocalGroqKey] = useState(settings.groqApiKey)
   const [localDgKey, setLocalDgKey] = useState(settings.deepgramApiKey)
   const [diagnostics, setDiagnostics] = useState<RuntimeDiagnostics | null>(null)
   const [diagnosticsLoading, setDiagnosticsLoading] = useState(false)
@@ -154,9 +156,23 @@ export default function SettingsPage() {
           <Card>
             <CardHeader>
               <CardTitle className="text-base">AI</CardTitle>
-              <CardDescription>Gemini powers transcript repair, summaries, and meeting chat.</CardDescription>
+              <CardDescription>Configure AI providers for transcript repair, MOM generation, and meeting chat.</CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
+              <div className="space-y-1.5">
+                <Label>AI Provider</Label>
+                <select
+                  value={settings.llmProvider}
+                  onChange={e => settings.updateSettings({ llmProvider: e.target.value as LLMProvider })}
+                  className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                >
+                  <option value="gemini">Google Gemini</option>
+                  <option value="groq">Groq</option>
+                </select>
+                <p className="text-xs text-muted-foreground">Active provider used for all AI features. Configure both keys to switch freely.</p>
+              </div>
+              <Separator />
+              <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Gemini</p>
               <SecretInput
                 label="Gemini API Key"
                 placeholder="AIza..."
@@ -179,8 +195,7 @@ export default function SettingsPage() {
                   placeholder="e.g. gemini-2.5-flash"
                 />
 
-                <datalist id="gemini-models
-                ">
+                <datalist id="gemini-models">
                   <option value="gemini-2.5-flash" />
                   <option value="gemini-2.5-pro" />
                   <option value="gemini-2.5-flash-lite" />
@@ -196,10 +211,42 @@ export default function SettingsPage() {
                 <p className="text-xs text-muted-foreground">Type or select a model ID. Used for transcript repair, MOM generation, and summaries.</p>
               </div>
               <Separator />
+              <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Groq</p>
+              <SecretInput
+                label="Groq API Key"
+                placeholder="gsk_..."
+                value={localGroqKey}
+                visible={showGroq}
+                onToggle={() => setShowGroq(!showGroq)}
+                onChange={setLocalGroqKey}
+                onBlur={() => settings.updateSettings({
+                  groqApiKey: normalizeApiKeyInput(localGroqKey, ['VITE_GROQ_API_KEY', 'GROQ_API_KEY'])
+                })}
+              />
+              <Separator />
+              <div className="space-y-1.5">
+                <Label>Groq model</Label>
+                <input
+                  list="groq-models"
+                  value={settings.groqModel}
+                  onChange={e => settings.updateSettings({ groqModel: e.target.value })}
+                  className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                  placeholder="e.g. llama-3.3-70b-versatile"
+                />
+                <datalist id="groq-models">
+                  <option value="llama-3.3-70b-versatile" />
+                  <option value="llama-3.1-70b-versatile" />
+                  <option value="llama-3.1-8b-instant" />
+                  <option value="mixtral-8x7b-32768" />
+                  <option value="gemma2-9b-it" />
+                </datalist>
+                <p className="text-xs text-muted-foreground">Type or select a Groq model ID.</p>
+              </div>
+              <Separator />
               <div className="space-y-1.5">
                 <Label>Domain terms</Label>
                 <Input value={localTerms} onChange={e => setLocalTerms(e.target.value)} placeholder="FSD, BRD, KYC, NSDL, Zoho" />
-                <p className="text-xs text-muted-foreground">Used for Deepgram keyword boosting and Gemini correction context.</p>
+                <p className="text-xs text-muted-foreground">Used for Deepgram keyword boosting and AI correction context.</p>
               </div>
             </CardContent>
           </Card>

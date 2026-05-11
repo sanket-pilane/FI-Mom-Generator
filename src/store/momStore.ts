@@ -44,6 +44,21 @@ export interface GapAnalysis {
   extractedActionItems: string[]
 }
 
+const EMPTY_GAP_ANALYSIS: GapAnalysis = {
+  meetingTitle: null,
+  meetingDate: null,
+  meetingTime: null,
+  mode: null,
+  meetingRecording: null,
+  attendees: [],
+  agenda: [],
+  missingFields: [],
+  confidence: { pointsDiscussed: 0, decisions: 0, actionItems: 0 },
+  extractedPoints: [],
+  extractedDecisions: [],
+  extractedActionItems: [],
+}
+
 interface MOMState {
   currentStep: MOMStep
   maxStepIndex: number
@@ -65,6 +80,7 @@ interface MOMState {
   setTranscript: (text: string, source: string) => void
   setProcessing: (message: string) => void
   setProcessingError: (message: string) => void
+  setRepairedAndSkipGaps: (repairedTranscript: string, detectedGaps?: GapAnalysis) => void
   completeLayerOne: (repairedTranscript: string, gapAnalysis: GapAnalysis, autoResolved?: Record<string, string>) => void
   markCurrentQuestionAsked: () => void
   resolveCurrentQuestionFromTranscript: (answer: string) => void
@@ -135,6 +151,19 @@ export const useMOMStore = create<MOMState>()(
     isProcessing: false,
     processingMessage: '',
     processingError: message,
+  }),
+
+  setRepairedAndSkipGaps: (repairedTranscript, detectedGaps) => set({
+    transcriptText: repairedTranscript,
+    isProcessing: false,
+    processingMessage: '',
+    processingError: '',
+    gapAnalysis: detectedGaps ?? EMPTY_GAP_ANALYSIS,
+    questions: [],
+    chatComplete: true,
+    chatHistory: [],
+    currentQuestionIndex: 0,
+    maxStepIndex: Math.max(get().maxStepIndex, 1),
   }),
 
   completeLayerOne: (repairedTranscript, gapAnalysis, autoResolved) => {
@@ -268,6 +297,14 @@ export const useMOMStore = create<MOMState>()(
     }),
     {
       name: 'fi-mom-workflow',
+      version: 2,
+      migrate: (persistedState: unknown, version: number) => {
+        const state = persistedState as any
+        if (version < 2 && state?.generatedMOM && !state.generatedMOM?.metadata) {
+          state.generatedMOM = migrateOldMOMSchema(state.generatedMOM)
+        }
+        return state
+      },
       partialize: (s) => ({
         currentStep: s.currentStep,
         maxStepIndex: s.maxStepIndex,
@@ -407,4 +444,51 @@ function buildFinalSummary(gapAnalysis: GapAnalysis | null, questions: GapQuesti
 
 function slugify(value: string) {
   return value.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'attendee'
+}
+
+function migrateOldMOMSchema(value: any) {
+  if (!value || value.metadata) return value
+  const vendorItems = Array.isArray(value.actionItemsVendor)
+    ? value.actionItemsVendor.map((item: any, i: number) => ({
+        serial: item?.serial ?? i + 1, task: item?.task ?? '', owner: item?.owner ?? '',
+        group: 'Vendor/Dev Team', priority: migrateOldPriority(item?.priority), due_date: '',
+      })).filter((item: any) => item.task)
+    : []
+  const clientItems = Array.isArray(value.actionItemsClient)
+    ? value.actionItemsClient.map((item: any, i: number) => ({
+        serial: item?.serial ?? i + 1, task: item?.task ?? '', owner: item?.owner ?? '',
+        group: 'Client', priority: migrateOldPriority(item?.priority), due_date: '',
+      })).filter((item: any) => item.task)
+    : []
+  return {
+    metadata: {
+      title: value.meetingTitle ?? '', meeting_type: '', date: value.meetingDate ?? '',
+      date_time: value.meetingTime ?? '', mode: value.mode ?? '',
+      meeting_recording: value.meetingRecording ?? '', duration: '', facilitator: '',
+      attendees: Array.isArray(value.attendees) ? value.attendees : [],
+    },
+    executive_summary: '',
+    agenda_items: Array.isArray(value.agenda) ? value.agenda : [],
+    key_discussions: Array.isArray(value.pointsDiscussed)
+      ? value.pointsDiscussed.map((p: any) => ({
+          topic: p?.topic ?? '', summary: p?.discussion ?? '', outcome: p?.outcome ?? '',
+        })).filter((d: any) => d.topic || d.summary)
+      : [],
+    decisions: Array.isArray(value.decisions)
+      ? value.decisions.map((d: any) => ({
+          decision: d?.decision ?? '', decided_by: d?.owner ?? '', rationale: d?.reason ?? '',
+        })).filter((d: any) => d.decision)
+      : [],
+    action_items: [...vendorItems, ...clientItems].map((item, i) => ({ ...item, serial: i + 1 })),
+    risks_and_concerns: [], next_steps: '',
+    next_meeting: typeof value.nextMeetingDate === 'string' ? value.nextMeetingDate : null,
+    low_confidence_items: [], clarification_questions: [],
+  }
+}
+
+function migrateOldPriority(value: unknown): 'High' | 'Medium' | 'Low' {
+  const t = (typeof value === 'string' ? value : '').toLowerCase()
+  if (t === 'high') return 'High'
+  if (t === 'low') return 'Low'
+  return 'Medium'
 }

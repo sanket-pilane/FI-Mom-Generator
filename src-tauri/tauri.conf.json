@@ -38,5 +38,12 @@
         "type": "embedBootstrapper"
       }
     }
+  },
+  "plugins": {
+    "deep-link": {
+      "desktop": {
+        "schemes": ["fi-mom"]
+      }
+    }
   }
 }

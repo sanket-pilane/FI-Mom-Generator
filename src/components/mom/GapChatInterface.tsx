@@ -7,6 +7,8 @@ import { useMOMArchiveStore } from '../../store/momArchiveStore'
 import { useSettingsStore } from '../../store/settingsStore'
 import { useMOMTemplateStore } from '../../store/momTemplateStore'
 import { generateFinalMOM, streamGenerateMOM } from '../../utils/momAi'
+import { isLLMConfigured } from '../../utils/llmClient'
+import { MarkdownText } from '@/components/ui/MarkdownText'
 import type { GeneratedMOM } from '../../utils/momFormatter'
 import { saveGeneratedMOMToCloud } from '../../utils/cloudMoms'
 import { getMOMTemplate } from '../../utils/momTemplates'
@@ -57,7 +59,7 @@ export function GapChatInterface() {
   // If the user adds new manual answers, we regenerate with full context on button click.
   // Accessing store state directly so this effect only runs once on mount.
   useEffect(() => {
-    if (!gapAnalysis || !geminiApiKey.trim() || preGenRef.current) return
+    if (!gapAnalysis || !isLLMConfigured() || preGenRef.current) return
 
     const { questions: q, transcriptText: tx } = useMOMStore.getState()
     const userAnswers = q
@@ -177,8 +179,10 @@ export function GapChatInterface() {
                 </div>
                 <div>
                   {message.role === 'ai' && <div className="mb-1 text-[11px] font-medium text-muted-foreground">FI MOM</div>}
-                  <div className={`whitespace-pre-wrap rounded-lg px-3 py-2 text-sm leading-6 ${message.role === 'user' ? 'bg-primary text-primary-foreground' : 'bg-muted text-foreground'}`}>
-                    {message.text}
+                  <div className={`rounded-lg px-3 py-2 text-sm leading-5 ${message.role === 'user' ? 'bg-primary text-primary-foreground' : 'bg-muted text-foreground'}`}>
+                    {message.role === 'user'
+                      ? message.text
+                      : <MarkdownText text={message.text} />}
                   </div>
                 </div>
               </div>

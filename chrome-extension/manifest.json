@@ -1,14 +1,16 @@
 {
   "manifest_version": 3,
   "name": "FI MOM Meeting Detector",
-  "version": "1.0.0",
+  "version": "1.2.0",
   "description": "Detects meeting sessions and sends participant data to FI MOM desktop app",
-  "permissions": ["tabs", "scripting", "storage"],
+  "permissions": ["tabs", "scripting", "storage", "notifications", "webNavigation", "alarms"],
   "host_permissions": [
     "https://meet.google.com/*",
     "https://zoom.us/*",
+    "https://app.zoom.us/*",
     "https://meeting.zoho.com/*",
     "https://meeting.zoho.in/*",
+    "https://zohomeetings.com/*",
     "https://teams.microsoft.com/*",
     "https://teams.live.com/*",
     "https://*.webex.com/*",
@@ -24,8 +26,10 @@
         "https://meet.google.com/*",
         "https://zoom.us/wc/*",
         "https://zoom.us/j/*",
+        "https://app.zoom.us/wc/*",
         "https://meeting.zoho.com/*",
         "https://meeting.zoho.in/*",
+        "https://zohomeetings.com/*",
         "https://teams.microsoft.com/*",
         "https://teams.live.com/*",
         "https://*.webex.com/meet/*"
@@ -33,6 +37,7 @@
       "js": [
         "content/utils/waitFor.js",
         "content/utils/sender.js",
+        "content/utils/banner.js",
         "content/scrapers/googleMeet.js",
         "content/scrapers/zoom.js",
         "content/scrapers/zohoMeeting.js",
@@ -54,6 +59,7 @@
       "48": "icons/icon48.png",
       "128": "icons/icon128.png"
     },
-    "default_title": "FI MOM Meeting Detector"
+    "default_title": "FI MOM Meeting Detector",
+    "default_popup": "popup/popup.html"
   }
 }

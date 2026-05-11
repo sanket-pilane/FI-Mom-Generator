@@ -12,9 +12,9 @@ import { GapChatInterface } from '../components/mom/GapChatInterface'
 import { MOMPreview } from '../components/mom/MOMPreview'
 
 const stepLabels: Record<MOMStep, string> = {
-  review: 'Review Transcript',
-  gaps: 'Fill Gaps',
-  preview: 'Generate & Export',
+  review: 'Review & Generate',
+  gaps: 'Add Context',
+  preview: 'Preview & Export',
 }
 
 interface Props {

@@ -4,6 +4,7 @@ import { SpeakerBubble } from './SpeakerBubble'
 import { useTranscriptStore } from '../store/transcriptStore'
 import { useSettingsStore } from '../store/settingsStore'
 import { generateRunningMeetingSummary } from '../utils/meetingAi'
+import { MarkdownText } from '@/components/ui/MarkdownText'
 import { ChevronDown, ChevronUp, FileText, Radio, Sparkles } from 'lucide-react'
 
 export function TranscriptPanel() {
@@ -96,7 +97,7 @@ export function TranscriptPanel() {
             {summaryOpen && (
               <div className="border-t border-border px-4 py-3 text-sm leading-6 text-foreground">
                 {runingSummary ? (
-                  <div className="whitespace-pre-wrap">{runingSummary}</div>
+                  <MarkdownText text={runingSummary} />
                 ) : (
                   <p className="text-muted-foreground">Summary will appear after the first automatic update.</p>
                 )}
