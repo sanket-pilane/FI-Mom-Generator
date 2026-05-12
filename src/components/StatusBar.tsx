@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react'
-import { ClipboardList, FileText, Mic2, Square, Timer } from 'lucide-react'
+import { toast } from 'sonner'
+import { ClipboardList, FileText, Mic2, MicOff, Square, Timer, Volume2, VolumeX } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { useTranscriptStore } from '../store/transcriptStore'
@@ -8,14 +9,31 @@ import { saveCurrentTranscript } from '../utils/saveTranscript'
 interface Props {
   onStop: () => void
   onGenerateMOM: () => void
+  micMuted: boolean
+  onToggleMicMuted: (muted: boolean) => void | Promise<void>
+  systemMuted: boolean
+  onToggleSystemMuted: (muted: boolean) => void | Promise<void>
 }
 
-export function StatusBar({ onStop, onGenerateMOM }: Props) {
+export function StatusBar({
+  onStop,
+  onGenerateMOM,
+  micMuted,
+  onToggleMicMuted,
+  systemMuted,
+  onToggleSystemMuted,
+}: Props) {
   const { isRecording, meetingStartTime, repairStatus } = useTranscriptStore()
   const hasSegments = useTranscriptStore(s => s.segments.length > 0)
   const hasTranscriptContent = useTranscriptStore(s => s.segments.length > 0 || s.interimText.trim().length > 0)
   const [elapsed, setElapsed] = useState('00:00')
-  const [audioLevels, setAudioLevels] = useState<{ mic: number; system: number; outputs: number } | null>(null)
+  const [audioLevels, setAudioLevels] = useState<{
+    mic: number
+    system: number
+    outputs: number
+    mic_muted?: boolean
+    system_muted?: boolean
+  } | null>(null)
 
   const handleSave = async () => {
     try {
@@ -23,7 +41,7 @@ export function StatusBar({ onStop, onGenerateMOM }: Props) {
     } catch (err) {
       if (err !== 'Save cancelled') {
         console.error('Save failed:', err)
-        alert('Failed to save transcript. Check the console for details.')
+        toast.error('Failed to save transcript', { description: 'Check the console for details.' })
       }
     }
   }
@@ -60,7 +78,7 @@ export function StatusBar({ onStop, onGenerateMOM }: Props) {
   }, [])
 
   return (
-    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border bg-card/95 px-5 py-3 shadow-sm">
+    <div className="glass flex flex-wrap items-center justify-between gap-3 border-b px-5 py-3 shadow-sm">
       <div className="flex min-w-0 items-center gap-3">
         <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-blue-600 to-violet-600 text-white shadow-sm">
           <Mic2 className="h-4 w-4" />
@@ -83,14 +101,42 @@ export function StatusBar({ onStop, onGenerateMOM }: Props) {
             <span className="font-mono">{elapsed}</span>
           </span>
         )}
+        {isRecording && (
+          <Button
+            variant={micMuted ? 'destructive' : 'outline'}
+            size="sm"
+            onClick={() => {
+              onToggleMicMuted(!micMuted)
+            }}
+            title={micMuted ? 'Mic muted - system audio only' : 'Mute mic'}
+          >
+            {micMuted ? <MicOff className="h-3.5 w-3.5 mr-1.5" /> : <Mic2 className="h-3.5 w-3.5 mr-1.5" />}
+            {micMuted ? 'Mic Muted' : 'Mute Mic'}
+          </Button>
+        )}
+        {isRecording && (
+          <Button
+            variant={systemMuted ? 'destructive' : 'outline'}
+            size="sm"
+            onClick={() => {
+              onToggleSystemMuted(!systemMuted)
+            }}
+            title={systemMuted ? 'System audio muted - microphone only' : 'Mute system audio'}
+          >
+            {systemMuted ? <VolumeX className="h-3.5 w-3.5 mr-1.5" /> : <Volume2 className="h-3.5 w-3.5 mr-1.5" />}
+            {systemMuted ? 'System Muted' : 'Mute System'}
+          </Button>
+        )}
         {isRecording && audioLevels && (
           <span
             className="inline-flex h-8 items-center gap-2 rounded-lg border border-border bg-background px-2.5 text-xs font-medium text-foreground"
             title={`${audioLevels.outputs} speaker output device(s) monitored`}
           >
-            <span>Mic {formatLevel(audioLevels.mic)}</span>
-            <span className={audioLevels.system > 0.003 ? 'text-emerald-600' : 'text-destructive'}>
-              System {formatLevel(audioLevels.system)}
+            <span className={micMuted || audioLevels.mic_muted ? 'text-destructive' : undefined}>
+              Mic {micMuted || audioLevels.mic_muted ? 'Muted' : formatLevel(audioLevels.mic)}
+            </span>
+            <span className={systemMuted || audioLevels.system_muted ? 'text-destructive' : audioLevels.system > 0.003 ? 'text-emerald-600' : 'text-destructive'}>
+              System {systemMuted || audioLevels.system_muted ? 'Muted' : formatLevel(audioLevels.system)}
             </span>
           </span>
         )}

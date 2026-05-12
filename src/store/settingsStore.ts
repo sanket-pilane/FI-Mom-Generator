@@ -6,6 +6,18 @@ interface Attendee { name: string; role: string }
 export type AppTheme = 'light' | 'dark' | 'purple'
 export type LLMProvider = 'gemini' | 'groq'
 
+export interface SheetsIntegrationConfig {
+  enabled: boolean
+  webAppUrl: string
+  hmacSecret: string
+}
+
+const DEFAULT_SHEETS_INTEGRATION: SheetsIntegrationConfig = {
+  enabled: false,
+  webAppUrl: '',
+  hmacSecret: '',
+}
+
 interface SettingsState {
   deepgramApiKey: string
   geminiApiKey: string
@@ -19,7 +31,9 @@ interface SettingsState {
   autoStart: boolean
   language: string
   theme: AppTheme
+  sheetsIntegration: SheetsIntegrationConfig
   updateSettings: (patch: Partial<SettingsState>) => void
+  updateSheetsIntegration: (patch: Partial<SheetsIntegrationConfig>) => void
 }
 
 export const useSettingsStore = create<SettingsState>()(
@@ -37,8 +51,32 @@ export const useSettingsStore = create<SettingsState>()(
       autoStart: true,
       language: 'en-IN',
       theme: 'dark',
-      updateSettings: (patch) => set(patch)
+      sheetsIntegration: DEFAULT_SHEETS_INTEGRATION,
+      updateSettings: (patch) => set(patch),
+      updateSheetsIntegration: (patch) => set(state => ({
+        sheetsIntegration: { ...state.sheetsIntegration, ...patch },
+      })),
     }),
-    { name: 'mom-ai-settings' }
+    {
+      name: 'mom-ai-settings',
+      version: 2,
+      migrate: (persistedState: unknown, version: number) => {
+        const state = persistedState as Record<string, unknown> | null
+        if (!state) return state as never
+        if (version < 1 && !state.sheetsIntegration) {
+          state.sheetsIntegration = DEFAULT_SHEETS_INTEGRATION
+        }
+        // v2: drop obsolete tab / templateMode / autoPushOnStop fields from sheetsIntegration
+        if (version < 2 && state.sheetsIntegration && typeof state.sheetsIntegration === 'object') {
+          const si = state.sheetsIntegration as Record<string, unknown>
+          state.sheetsIntegration = {
+            enabled: Boolean(si.enabled),
+            webAppUrl: typeof si.webAppUrl === 'string' ? si.webAppUrl : '',
+            hmacSecret: typeof si.hmacSecret === 'string' ? si.hmacSecret : '',
+          }
+        }
+        return state as never
+      },
+    }
   )
 )

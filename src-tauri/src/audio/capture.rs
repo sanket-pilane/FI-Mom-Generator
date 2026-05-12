@@ -1,19 +1,26 @@
-#[cfg(target_os = "windows")]
-use crate::audio::processor::{build_collector_stream, run_mixer_emitter};
 #[cfg(not(target_os = "windows"))]
 use crate::audio::processor::build_and_run_stream;
+#[cfg(target_os = "windows")]
+use crate::audio::processor::{build_collector_stream, run_mixer_emitter};
 use cpal::traits::{DeviceTrait, HostTrait};
-use std::sync::{Arc, Mutex};
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc, Mutex,
+};
 use tauri::{AppHandle, Emitter};
 
 pub struct AudioCapture {
     pub is_running: Arc<Mutex<bool>>,
+    pub mic_muted: Arc<AtomicBool>,
+    pub system_muted: Arc<AtomicBool>,
 }
 
 impl AudioCapture {
     pub fn new() -> Self {
         Self {
             is_running: Arc::new(Mutex::new(false)),
+            mic_muted: Arc::new(AtomicBool::new(false)),
+            system_muted: Arc::new(AtomicBool::new(false)),
         }
     }
 }
@@ -21,7 +28,10 @@ impl AudioCapture {
 pub fn start_capture(app: AppHandle, capture: Arc<Mutex<AudioCapture>>) -> anyhow::Result<()> {
     let host = cpal::default_host();
     let has_input = host.default_input_device().is_some();
-    let output_count = host.output_devices().map(|devices| devices.count()).unwrap_or(0);
+    let output_count = host
+        .output_devices()
+        .map(|devices| devices.count())
+        .unwrap_or(0);
 
     log::info!(
         "Audio capture requested. default_input_present={}, output_device_count={}",
@@ -36,7 +46,14 @@ pub fn start_capture(app: AppHandle, capture: Arc<Mutex<AudioCapture>>) -> anyho
         ));
     }
 
-    let is_running = capture.lock().unwrap().is_running.clone();
+    let (is_running, mic_muted, system_muted) = {
+        let capture = capture.lock().unwrap();
+        (
+            capture.is_running.clone(),
+            capture.mic_muted.clone(),
+            capture.system_muted.clone(),
+        )
+    };
     {
         let mut running = is_running.lock().unwrap();
         if *running {
@@ -45,6 +62,8 @@ pub fn start_capture(app: AppHandle, capture: Arc<Mutex<AudioCapture>>) -> anyho
         }
         *running = true;
     }
+    mic_muted.store(false, Ordering::Relaxed);
+    system_muted.store(false, Ordering::Relaxed);
 
     // Clone app handle so inner threads can emit error events
     #[cfg(target_os = "windows")]
@@ -84,23 +103,26 @@ pub fn start_capture(app: AppHandle, capture: Arc<Mutex<AudioCapture>>) -> anyho
                 }
                 let h = cpal::default_host();
                 match h.default_input_device() {
-                    Some(dev) => {
-                        match dev.default_input_config() {
-                            Ok(cfg) => {
-                                if let Ok(name) = dev.name() {
-                                    log::info!("Mic capture device: {name} ({:?})", cfg.sample_format());
-                                }
-                                build_collector_stream(&dev, cfg, mic_running, mic_buf_c);
+                    Some(dev) => match dev.default_input_config() {
+                        Ok(cfg) => {
+                            if let Ok(name) = dev.name() {
+                                log::info!(
+                                    "Mic capture device: {name} ({:?})",
+                                    cfg.sample_format()
+                                );
                             }
-                            Err(e) => {
-                                log::error!("Mic capture failed: could not get default input config: {e}");
-                                app_for_mic.emit(
+                            build_collector_stream(&dev, cfg, mic_running, mic_buf_c);
+                        }
+                        Err(e) => {
+                            log::error!(
+                                "Mic capture failed: could not get default input config: {e}"
+                            );
+                            app_for_mic.emit(
                                     "audio-capture-error",
                                     format!("Microphone config error: {e}. Try unplugging and reconnecting your microphone, then restart the app."),
                                 ).ok();
-                            }
                         }
-                    }
+                    },
                     None => {
                         log::error!("Mic capture failed: no input device found");
                         app_for_mic.emit(
@@ -136,7 +158,8 @@ pub fn start_capture(app: AppHandle, capture: Arc<Mutex<AudioCapture>>) -> anyho
                                 }
                             };
                             let name = dev.name().unwrap_or_else(|_| "Unknown output".to_string());
-                            let buf: Arc<Mutex<VecDeque<f32>>> = Arc::new(Mutex::new(VecDeque::new()));
+                            let buf: Arc<Mutex<VecDeque<f32>>> =
+                                Arc::new(Mutex::new(VecDeque::new()));
                             loopback_bufs_c.lock().unwrap().push(buf.clone());
                             let running = lb_running.clone();
                             started += 1;
@@ -156,13 +179,17 @@ pub fn start_capture(app: AppHandle, capture: Arc<Mutex<AudioCapture>>) -> anyho
                             });
                         }
                         if started == 0 {
-                            log::error!("Loopback capture failed: no output devices could be started");
+                            log::error!(
+                                "Loopback capture failed: no output devices could be started"
+                            );
                         } else {
                             log::info!("Loopback capture started for {started} output device(s)");
                         }
                     }
                     Err(err) => {
-                        log::error!("Loopback capture failed: could not enumerate output devices: {err}");
+                        log::error!(
+                            "Loopback capture failed: could not enumerate output devices: {err}"
+                        );
                     }
                 }
             });
@@ -171,7 +198,14 @@ pub fn start_capture(app: AppHandle, capture: Arc<Mutex<AudioCapture>>) -> anyho
             std::thread::sleep(std::time::Duration::from_millis(150));
 
             // --- Thread 3 (this thread): timer-based mixer + emitter ---
-            run_mixer_emitter(app, is_running, mic_buf, loopback_bufs);
+            run_mixer_emitter(
+                app,
+                is_running,
+                mic_buf,
+                loopback_bufs,
+                mic_muted,
+                system_muted,
+            );
         }
 
         #[cfg(target_os = "macos")]
@@ -201,6 +235,9 @@ pub fn start_capture(app: AppHandle, capture: Arc<Mutex<AudioCapture>>) -> anyho
 
 pub fn stop_capture(capture: Arc<Mutex<AudioCapture>>) -> anyhow::Result<()> {
     log::info!("Audio capture stop requested.");
-    *capture.lock().unwrap().is_running.lock().unwrap() = false;
+    let capture = capture.lock().unwrap();
+    *capture.is_running.lock().unwrap() = false;
+    capture.mic_muted.store(false, Ordering::Relaxed);
+    capture.system_muted.store(false, Ordering::Relaxed);
     Ok(())
 }

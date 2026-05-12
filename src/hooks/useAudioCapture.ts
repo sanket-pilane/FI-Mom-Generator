@@ -11,6 +11,8 @@ export function useAudioCapture({ onChunk }: UseAudioCaptureOptions) {
   const contextRef = useRef<AudioContext | null>(null)
   const micStreamRef = useRef<MediaStream | null>(null)
   const systemStreamRef = useRef<MediaStream | null>(null)
+  const micGainRef = useRef<GainNode | null>(null)
+  const systemGainRef = useRef<GainNode | null>(null)
 
   const startCapture = useCallback(async () => {
     const { invoke, isTauri } = await import('@tauri-apps/api/core')
@@ -74,6 +76,8 @@ export function useAudioCapture({ onChunk }: UseAudioCaptureOptions) {
       const systemGain = context.createGain()
       micGain.gain.value = 0.9
       systemGain.gain.value = 1.0
+      micGainRef.current = micGain
+      systemGainRef.current = systemGain
 
       micSource.connect(micGain)
       systemSource.connect(systemGain)
@@ -119,9 +123,37 @@ export function useAudioCapture({ onChunk }: UseAudioCaptureOptions) {
       contextRef.current = null
       micStreamRef.current = null
       systemStreamRef.current = null
+      micGainRef.current = null
+      systemGainRef.current = null
     }
     setIsCapturing(false)
   }, [])
 
-  return { startCapture, stopCapture, isCapturing }
+  const toggleMicMute = useCallback(async (muted: boolean) => {
+    const { invoke, isTauri } = await import('@tauri-apps/api/core')
+
+    if (isTauri()) {
+      await invoke('set_mic_muted', { muted })
+      return
+    }
+
+    if (micGainRef.current) {
+      micGainRef.current.gain.value = muted ? 0 : 0.9
+    }
+  }, [])
+
+  const toggleSystemMute = useCallback(async (muted: boolean) => {
+    const { invoke, isTauri } = await import('@tauri-apps/api/core')
+
+    if (isTauri()) {
+      await invoke('set_system_muted', { muted })
+      return
+    }
+
+    if (systemGainRef.current) {
+      systemGainRef.current.gain.value = muted ? 0 : 1.0
+    }
+  }, [])
+
+  return { startCapture, stopCapture, toggleMicMute, toggleSystemMute, isCapturing }
 }

@@ -12,7 +12,7 @@ export function TranscriptPanel() {
   // from Deepgram (which fires 5–10×/sec). Critical for Hinglish where each Devanagari render is heavier.
   const segments = useTranscriptStore(s => s.segments)
   const isRecording = useTranscriptStore(s => s.isRecording)
-  const runingSummary = useTranscriptStore(s => s.runingSummary)
+  const runningSummary = useTranscriptStore(s => s.runningSummary)
   const lastSummaryAt = useTranscriptStore(s => s.lastSummaryAt)
   const isSummaryUpdating = useTranscriptStore(s => s.isSummaryUpdating)
   const geminiApiKey = useSettingsStore(s => s.geminiApiKey)
@@ -44,7 +44,7 @@ export function TranscriptPanel() {
       state.setSummaryUpdating(true)
       try {
         const summary = await generateRunningMeetingSummary(
-          state.runingSummary,
+          state.runningSummary,
           lastFiveMinutes,
           geminiApiKey
         )
@@ -69,7 +69,7 @@ export function TranscriptPanel() {
       }}
     >
       <div className="mx-auto w-full max-w-3xl space-y-3 px-4 py-5">
-        {(isRecording || runingSummary) && (
+        {(isRecording || runningSummary) && (
           <div className="rounded-lg border border-border bg-card shadow-sm">
             <button
               type="button"
@@ -96,8 +96,8 @@ export function TranscriptPanel() {
             </button>
             {summaryOpen && (
               <div className="border-t border-border px-4 py-3 text-sm leading-6 text-foreground">
-                {runingSummary ? (
-                  <MarkdownText text={runingSummary} />
+                {runningSummary ? (
+                  <MarkdownText text={runningSummary} />
                 ) : (
                   <p className="text-muted-foreground">Summary will appear after the first automatic update.</p>
                 )}

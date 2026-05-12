@@ -2,7 +2,13 @@
 
 const APP_BASE = 'http://localhost:7734';
 const APP_MEETING_URL = `${APP_BASE}/meeting-detected`;
+const APP_MEETING_UPDATE_URL = `${APP_BASE}/meeting-update`;
+const APP_ACTIVE_SPEAKER_URL = `${APP_BASE}/active-speaker`;
 const APP_LAUNCH_URL = `${APP_BASE}/launch`;
+const APP_AI_CHAT_URL = `${APP_BASE}/ai-chat`;
+const APP_MEETING_NOTE_URL = `${APP_BASE}/meeting-note`;
+const AI_CHAT_TIMEOUT_MS = 50000;
+const NOTE_TIMEOUT_MS = 5000;
 const APP_CUSTOM_SCHEME = 'fi-mom://launch';
 const MAX_ATTEMPTS = 3;
 const BASE_DELAY_MS = 5000;
@@ -115,7 +121,7 @@ async function showMeetingNotification(payload) {
 
   chrome.notifications.create(notifId, {
     type: 'basic',
-    iconUrl: 'icons/icon128.png',
+    iconUrl: chrome.runtime.getURL('icons/icon128.png'),
     title: `${label} meeting detected`,
     message: parts.join(' · '),
     buttons: [
@@ -124,6 +130,10 @@ async function showMeetingNotification(payload) {
     ],
     requireInteraction: true,
     priority: 2,
+  }, () => {
+    if (chrome.runtime.lastError) {
+      console.warn('[FI-MOM] notifications.create failed:', chrome.runtime.lastError.message);
+    }
   });
 }
 
@@ -221,19 +231,37 @@ chrome.tabs.onRemoved.addListener(async (tabId) => {
 
 // ─── Message handler (content scripts + popup) ────────────────────────────────
 
-chrome.runtime.onMessage.addListener((message, sender) => {
-  // LAUNCH_APP comes from popup or content script — no tab restriction
+chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message.type === 'LAUNCH_APP') {
     getSession('currentMeeting').then(meeting => launchApp(meeting));
     return;
   }
 
+  if (message.type === 'AI_CHAT_REQUEST') {
+    handleAiChatRequest(message.payload)
+      .then(answer => sendResponse({ ok: true, answer }))
+      .catch(err => sendResponse({ ok: false, error: err?.message || String(err) }));
+    return true; // keep channel open for async response
+  }
+
+  if (message.type === 'MEETING_NOTE_SAVE') {
+    handleMeetingNoteSave(message.payload)
+      .then(result => sendResponse({ ok: true, ...result }))
+      .catch(err => sendResponse({ ok: false, error: err?.message || String(err) }));
+    return true;
+  }
+
   if (!sender.tab) return;
-  if (message.type !== 'MEETING_DETECTED' && message.type !== 'SCRAPE_UPDATE') return;
+  if (message.type !== 'MEETING_DETECTED' && message.type !== 'SCRAPE_UPDATE' && message.type !== 'ACTIVE_SPEAKER') return;
 
   const tabId = sender.tab.id;
   const payload = { ...message.payload, tabId };
   const meetingId = payload.meetingId;
+
+  if (message.type === 'ACTIVE_SPEAKER') {
+    postActiveSpeakerToApp(payload);
+    return;
+  }
 
   if (message.type === 'MEETING_DETECTED') {
     isAlreadySent(tabId, meetingId).then(async already => {
@@ -252,7 +280,7 @@ chrome.runtime.onMessage.addListener((message, sender) => {
     setSession('currentMeeting', { ...payload, detectedAt: payload.detectedAt });
     setBadgeActive(tabId);
     updateMeetingNotification(tabId, payload);
-    postToApp(payload);
+    postMeetingUpdateToApp(payload);
   }
 });
 
@@ -291,9 +319,171 @@ async function postToApp(payload, attempt = 1) {
   }
 }
 
+async function postMeetingUpdateToApp(payload) {
+  try {
+    const controller = new AbortController();
+    const tid = setTimeout(() => controller.abort(), POST_TIMEOUT_MS);
+
+    const response = await fetch(APP_MEETING_UPDATE_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+      signal: controller.signal,
+    });
+
+    clearTimeout(tid);
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+
+    await setSession('appStatus', 'connected');
+    console.log('[FI-MOM] Meeting update sent:', payload.platform, payload.members?.length || 0);
+  } catch (err) {
+    console.log('[FI-MOM] Meeting update skipped. App not reachable?', err.message);
+  }
+}
+
+async function postActiveSpeakerToApp(payload) {
+  try {
+    const controller = new AbortController();
+    const tid = setTimeout(() => controller.abort(), POST_TIMEOUT_MS);
+
+    const response = await fetch(APP_ACTIVE_SPEAKER_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+      signal: controller.signal,
+    });
+
+    clearTimeout(tid);
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  } catch {
+    // Best-effort hint only. Meeting detection retry handles app launch/connect.
+  }
+}
+
 chrome.alarms.onAlarm.addListener(async (alarm) => {
   if (!alarm.name.startsWith('fi-mom-retry:')) return;
   const data = await popPayload(`alarm:${alarm.name}`);
   if (!data) return;
   await postToApp(data.payload, data.attempt);
+});
+
+// ─── AI chat + notes ─────────────────────────────────────────────────────────
+
+async function handleAiChatRequest(payload) {
+  const prompt = String(payload?.prompt || '').trim();
+  if (!prompt) throw new Error('Empty prompt');
+
+  // Path 1: try the desktop app first.
+  try {
+    const controller = new AbortController();
+    const tid = setTimeout(() => controller.abort(), AI_CHAT_TIMEOUT_MS);
+    const response = await fetch(APP_AI_CHAT_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        prompt,
+        meetingId: payload?.meetingId || null,
+        useTranscriptContext: payload?.useTranscriptContext !== false,
+      }),
+      signal: controller.signal,
+    });
+    clearTimeout(tid);
+    if (response.ok) {
+      const data = await response.json();
+      if (data?.answer) {
+        await setSession('appStatus', 'connected');
+        return data.answer;
+      }
+    }
+    // fall through to direct path
+  } catch {
+    // app unreachable / aborted — try direct path
+  }
+
+  // Path 2: direct Gemini fallback, only if user configured a key in extension.
+  const direct = await chrome.storage.local.get(['fiMomGeminiKey']);
+  const geminiKey = direct?.fiMomGeminiKey;
+  if (!geminiKey) {
+    throw new Error('App not reachable and no fallback Gemini key set. Open the extension popup → Settings to add one.');
+  }
+
+  return callGeminiDirect(geminiKey, prompt);
+}
+
+async function callGeminiDirect(apiKey, prompt) {
+  const model = 'gemini-2.0-flash';
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
+  const body = {
+    contents: [{ role: 'user', parts: [{ text: prompt }] }],
+    generationConfig: { temperature: 0.3, maxOutputTokens: 1024 },
+    system_instruction: { parts: [{ text: 'You are FI MOM, an in-meeting assistant. Answer concisely. If you do not have meeting context, say so plainly.' }] },
+  };
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  if (!response.ok) {
+    const errText = await response.text().catch(() => '');
+    throw new Error(`Gemini error ${response.status}: ${errText.slice(0, 200)}`);
+  }
+  const data = await response.json();
+  const answer = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+  if (!answer) throw new Error('Gemini returned empty response');
+  return answer;
+}
+
+async function handleMeetingNoteSave(payload) {
+  const text = String(payload?.text || '').trim();
+  if (!text) throw new Error('Empty note');
+
+  try {
+    const controller = new AbortController();
+    const tid = setTimeout(() => controller.abort(), NOTE_TIMEOUT_MS);
+    const response = await fetch(APP_MEETING_NOTE_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        platform: payload?.platform || null,
+        meetingId: payload?.meetingId || null,
+        text,
+        timestamp: payload?.timestamp || Date.now(),
+      }),
+      signal: controller.signal,
+    });
+    clearTimeout(tid);
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    await setSession('appStatus', 'connected');
+    return { delivered: 'app' };
+  } catch (err) {
+    // Queue locally for next attempt when app comes online.
+    const queue = (await chrome.storage.local.get(['fiMomNoteQueue']))?.fiMomNoteQueue || [];
+    queue.push({ ...payload, text, queuedAt: Date.now() });
+    await chrome.storage.local.set({ fiMomNoteQueue: queue.slice(-100) });
+    return { delivered: 'queued', reason: err?.message || 'app offline' };
+  }
+}
+
+async function flushNoteQueue() {
+  const queue = (await chrome.storage.local.get(['fiMomNoteQueue']))?.fiMomNoteQueue || [];
+  if (!queue.length) return;
+  const remaining = [];
+  for (const item of queue) {
+    try {
+      const response = await fetch(APP_MEETING_NOTE_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(item),
+      });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    } catch {
+      remaining.push(item);
+    }
+  }
+  await chrome.storage.local.set({ fiMomNoteQueue: remaining });
+}
+
+chrome.alarms.create('fi-mom-note-flush', { periodInMinutes: 1 });
+chrome.alarms.onAlarm.addListener(async (alarm) => {
+  if (alarm.name === 'fi-mom-note-flush') await flushNoteQueue();
 });

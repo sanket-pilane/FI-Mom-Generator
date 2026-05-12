@@ -1,7 +1,7 @@
 use crate::audio::capture::{start_capture, stop_capture, AudioCapture};
 use cpal::traits::{DeviceTrait, HostTrait};
 use serde::Serialize;
-use std::sync::{Arc, Mutex};
+use std::sync::{atomic::Ordering, Arc, Mutex};
 use tauri::Manager;
 
 pub struct AppState {
@@ -19,6 +19,31 @@ pub async fn start_audio_capture(
 #[tauri::command]
 pub async fn stop_audio_capture(state: tauri::State<'_, AppState>) -> Result<(), String> {
     stop_capture(state.capture.clone()).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn set_mic_muted(muted: bool, state: tauri::State<'_, AppState>) -> Result<(), String> {
+    state
+        .capture
+        .lock()
+        .unwrap()
+        .mic_muted
+        .store(muted, Ordering::Relaxed);
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn set_system_muted(
+    muted: bool,
+    state: tauri::State<'_, AppState>,
+) -> Result<(), String> {
+    state
+        .capture
+        .lock()
+        .unwrap()
+        .system_muted
+        .store(muted, Ordering::Relaxed);
+    Ok(())
 }
 
 use crate::detection::meeting_detector::MeetingInfo;
@@ -43,9 +68,7 @@ pub struct RuntimeDiagnostics {
 pub fn get_runtime_diagnostics() -> RuntimeDiagnostics {
     let host = cpal::default_host();
     let default_input = host.default_input_device();
-    let microphone_name = default_input
-        .as_ref()
-        .and_then(|device| device.name().ok());
+    let microphone_name = default_input.as_ref().and_then(|device| device.name().ok());
     let output_devices = host
         .output_devices()
         .map(|devices| {
@@ -189,7 +212,9 @@ fn webview2_runtime_path() -> Option<std::path::PathBuf> {
     if webview2_registry_present() {
         // The app is already running which proves WebView2 is present.
         // Return a descriptive path so the UI shows something useful.
-        return Some(std::path::PathBuf::from("Installed (Evergreen via EdgeUpdate)"));
+        return Some(std::path::PathBuf::from(
+            "Installed (Evergreen via EdgeUpdate)",
+        ));
     }
 
     // 2. Filesystem scan — modern installs use a versioned subdirectory under Application\
@@ -233,6 +258,33 @@ fn webview2_registry_present() -> bool {
             .map(|o| o.status.success())
             .unwrap_or(false)
     })
+}
+
+#[tauri::command]
+pub async fn complete_ai_chat(
+    request_id: String,
+    answer: Option<String>,
+    error: Option<String>,
+    app: tauri::AppHandle,
+) -> Result<(), String> {
+    let pending = app.state::<crate::meeting_server::PendingAiChat>();
+    let sender = {
+        let mut map = pending.0.lock().map_err(|e| e.to_string())?;
+        map.remove(&request_id)
+    };
+
+    let Some(sender) = sender else {
+        return Err(format!("No pending AI chat request with id {request_id}"));
+    };
+
+    let payload = match (answer, error) {
+        (Some(text), _) => Ok(text),
+        (None, Some(err)) => Err(err),
+        _ => Err("Empty AI chat completion".to_string()),
+    };
+
+    sender.send(payload).map_err(|_| "AI chat receiver dropped".to_string())?;
+    Ok(())
 }
 
 #[cfg(target_os = "windows")]

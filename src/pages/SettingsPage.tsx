@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react'
-import { Bot, Check, CheckCircle2, Eye, EyeOff, Mic2, MonitorCog, Palette, Plug, RefreshCw, Settings, XCircle } from 'lucide-react'
+import { toast } from 'sonner'
+import { Bot, Check, CheckCircle2, ExternalLink, Eye, EyeOff, Loader2, Mic2, MonitorCog, Palette, Plug, RefreshCw, Settings, Sheet, XCircle } from 'lucide-react'
+import { testConnection } from '../utils/integrations/sheetsAdapter'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -372,20 +374,23 @@ export default function SettingsPage() {
         )}
 
         {activeTab === 'integrations' && (
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-base">Integrations</CardTitle>
-              <CardDescription>Connectors for meeting platforms and exports can live here as Phase 2 grows.</CardDescription>
-            </CardHeader>
-            <CardContent className="grid gap-3 sm:grid-cols-2">
-              {['Zoom', 'Google Meet', 'Microsoft Teams', 'Export targets'].map(name => (
-                <div key={name} className="rounded-lg border border-border bg-background p-3">
-                  <div className="text-sm font-medium">{name}</div>
-                  <p className="mt-1 text-xs text-muted-foreground">Ready for future integration settings.</p>
-                </div>
-              ))}
-            </CardContent>
-          </Card>
+          <div className="grid gap-3">
+            <SheetsIntegrationCard />
+            <Card>
+              <CardHeader>
+                <CardTitle className="text-base">Coming Soon</CardTitle>
+                <CardDescription>More integrations on the roadmap.</CardDescription>
+              </CardHeader>
+              <CardContent className="grid gap-3 sm:grid-cols-2">
+                {['Slack', 'Linear / Jira', 'Notion', 'Calendar'].map(name => (
+                  <div key={name} className="rounded-lg border border-border bg-background p-3 opacity-60">
+                    <div className="text-sm font-medium">{name}</div>
+                    <p className="mt-1 text-xs text-muted-foreground">Planned.</p>
+                  </div>
+                ))}
+              </CardContent>
+            </Card>
+          </div>
         )}
 
         {activeTab === 'appearance' && (
@@ -422,6 +427,270 @@ export default function SettingsPage() {
         </Button>
       </div>
     </div>
+  )
+}
+
+const APPS_SCRIPT_TEMPLATE = `// FI MOM → Google Sheets receiver. Paste into Apps Script bound to your sheet.
+// Deploy: New deployment → Web app → Execute as: Me → Access: Anyone with the link.
+// Copy the /exec URL and paste it into FI MOM Settings.
+//
+// Payload shape:
+//   { meetingId, sheets: [ { tab: "Standups", rows: [...] }, { tab: "Action Items", rows: [...] }, ... ] }
+//
+// FI MOM pushes up to 5 tabs in a single call:
+//   Standups, Action Items, Decisions, Key Discussions, Notes
+// Each tab is created on first push if missing. Headers come from the keys of the first row.
+
+function doPost(e) {
+  try {
+    if (!e || !e.postData || !e.postData.contents) {
+      return reply({ ok: false, error: 'No POST body received' });
+    }
+
+    const data = JSON.parse(e.postData.contents);
+
+    // Support both new multi-tab shape { sheets:[{tab,rows}] } and legacy { tab, rows }
+    var pushes = [];
+    if (Array.isArray(data.sheets)) {
+      pushes = data.sheets;
+    } else if (Array.isArray(data.rows)) {
+      pushes = [{ tab: data.tab || 'Standups', rows: data.rows }];
+    } else {
+      return reply({ ok: false, error: 'Payload missing "sheets" array (or legacy "rows")' });
+    }
+
+    if (pushes.length === 0) return reply({ ok: false, error: 'No sheets to write' });
+
+    Logger.log('FI MOM push: meetingId=' + data.meetingId + ', tabs=' + pushes.length);
+
+    var ss = SpreadsheetApp.getActiveSpreadsheet();
+    if (!ss) return reply({ ok: false, error: 'Script is not bound to a Spreadsheet. Open it from Sheets → Extensions → Apps Script.' });
+
+    var totalRows = 0;
+    var tabsWritten = [];
+
+    pushes.forEach(function (push) {
+      if (!push || !Array.isArray(push.rows) || push.rows.length === 0) return;
+      var tabName = (push.tab || 'Standups').toString();
+      var sheet = ss.getSheetByName(tabName) || ss.insertSheet(tabName);
+
+      var headers = Object.keys(push.rows[0]);
+
+      if (sheet.getLastRow() === 0) {
+        sheet.appendRow(headers);
+        sheet.getRange(1, 1, 1, headers.length)
+          .setFontWeight('bold')
+          .setBackground('#f1f5f9');
+        sheet.setFrozenRows(1);
+      }
+
+      push.rows.forEach(function (row) {
+        var values = headers.map(function (key) {
+          var v = row[key];
+          return v === null || v === undefined ? '' : v;
+        });
+        sheet.appendRow(values);
+      });
+
+      totalRows += push.rows.length;
+      tabsWritten.push(tabName);
+      Logger.log('  wrote ' + push.rows.length + ' rows to "' + tabName + '"');
+    });
+
+    SpreadsheetApp.flush();
+
+    if (totalRows === 0) {
+      return reply({ ok: false, error: 'No rows in any sheet' });
+    }
+
+    return reply({ ok: true, count: totalRows, tabs: tabsWritten, meetingId: data.meetingId || null });
+  } catch (err) {
+    Logger.log('FI MOM push ERROR: ' + (err && err.stack ? err.stack : err));
+    return reply({ ok: false, error: String(err && err.message ? err.message : err) });
+  }
+}
+
+function doGet() {
+  return reply({ ok: true, ping: true, info: 'FI MOM Sheets receiver — POST sheets array to push rows.' });
+}
+
+function reply(obj) {
+  return ContentService
+    .createTextOutput(JSON.stringify(obj))
+    .setMimeType(ContentService.MimeType.JSON);
+}`
+
+function SheetsIntegrationCard() {
+  const integ = useSettingsStore(s => s.sheetsIntegration)
+  const update = useSettingsStore(s => s.updateSheetsIntegration)
+  const [testing, setTesting] = useState(false)
+  const [setupOpen, setSetupOpen] = useState(false)
+  const [copied, setCopied] = useState(false)
+  const [lastResult, setLastResult] = useState<{ ok: boolean; error?: string; details?: string; responseText?: string } | null>(null)
+
+  const handleTest = async () => {
+    if (!integ.webAppUrl.trim()) {
+      toast.error('Web App URL is required')
+      return
+    }
+    setTesting(true)
+    setLastResult(null)
+    const result = await testConnection({
+      webAppUrl: integ.webAppUrl.trim(),
+      hmacSecret: integ.hmacSecret.trim() || undefined,
+    })
+    setTesting(false)
+    setLastResult(result)
+    if (result.ok) {
+      toast.success('Connection works', { description: 'Sample row appended. Verify on your sheet.' })
+    } else {
+      toast.error('Connection failed', { description: [result.error, result.details].filter(Boolean).join(' — ') })
+    }
+  }
+
+  const copyTemplate = async () => {
+    try {
+      await navigator.clipboard.writeText(APPS_SCRIPT_TEMPLATE)
+      setCopied(true)
+      setTimeout(() => setCopied(false), 2000)
+    } catch {
+      toast.error('Clipboard write failed')
+    }
+  }
+
+  return (
+    <Card>
+      <CardHeader>
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex items-start gap-3">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-emerald-500/10 text-emerald-600">
+              <Sheet className="h-4 w-4" />
+            </div>
+            <div>
+              <CardTitle className="text-base">Google Sheets</CardTitle>
+              <CardDescription>Push transcript data to your sheet on demand from the MOM page.</CardDescription>
+            </div>
+          </div>
+          <Switch
+            checked={integ.enabled}
+            onCheckedChange={enabled => update({ enabled })}
+            aria-label="Enable Sheets integration"
+          />
+        </div>
+      </CardHeader>
+
+      {integ.enabled && (
+        <CardContent className="grid gap-3">
+          <div className="grid gap-2">
+            <Label htmlFor="sheets-url">Apps Script Web App URL</Label>
+            <Input
+              id="sheets-url"
+              value={integ.webAppUrl}
+              onChange={e => update({ webAppUrl: e.target.value })}
+              placeholder="https://script.google.com/macros/s/.../exec"
+              spellCheck={false}
+            />
+            <button
+              type="button"
+              onClick={() => setSetupOpen(open => !open)}
+              className="self-start text-xs text-primary hover:underline"
+            >
+              {setupOpen ? 'Hide setup steps' : 'How do I create one? (5 min)'}
+            </button>
+          </div>
+
+          {setupOpen && (
+            <div className="rounded-lg border border-border bg-background p-3 text-xs leading-relaxed">
+              <ol className="list-decimal space-y-1.5 pl-4">
+                <li>Open your Google Sheet (or create one).</li>
+                <li>Click <strong>Extensions → Apps Script</strong>.</li>
+                <li>Delete the placeholder code. Paste the template below.</li>
+                <li>Click <strong>Deploy → New deployment</strong>. Type: <strong>Web app</strong>.</li>
+                <li>Execute as: <strong>Me</strong>. Access: <strong>Anyone with the link</strong>.</li>
+                <li>Click <strong>Deploy</strong>, authorize, copy the <strong>Web app URL</strong>, paste it above.</li>
+                <li>Click <strong>Test connection</strong> below to verify.</li>
+              </ol>
+              <div className="mt-3 flex items-center justify-between gap-2">
+                <span className="text-muted-foreground">Apps Script template:</span>
+                <Button variant="outline" size="sm" onClick={copyTemplate}>
+                  {copied ? <Check className="h-3.5 w-3.5" /> : null}
+                  {copied ? 'Copied!' : 'Copy template'}
+                </Button>
+              </div>
+              <pre className="mt-2 max-h-48 overflow-auto rounded bg-muted p-2 text-[11px] leading-snug">{APPS_SCRIPT_TEMPLATE}</pre>
+            </div>
+          )}
+
+          <div className="rounded-lg border border-dashed border-border bg-background p-3 text-xs text-muted-foreground">
+            <p className="font-medium text-foreground">What gets pushed</p>
+            <p className="mt-1">Each push creates rows in up to 5 tabs (auto-created if missing):</p>
+            <ul className="mt-1.5 grid grid-cols-1 gap-1 sm:grid-cols-2">
+              <li><strong>Standups</strong> — per attendee: yesterday, today, blockers, notes, task count</li>
+              <li><strong>Action Items</strong> — task, owner, group, priority, due date, status</li>
+              <li><strong>Decisions</strong> — decision, decided by, rationale</li>
+              <li><strong>Key Discussions</strong> — topic, summary, outcome</li>
+              <li className="sm:col-span-2"><strong>Notes</strong> — your in-app and extension notes with time + source</li>
+            </ul>
+            <p className="mt-2">Tabs with no data for a meeting are skipped automatically.</p>
+            <p className="mt-2">Manual trigger only — push by clicking <strong>Push to Sheets</strong> on the MOM preview page after generating a MOM.</p>
+          </div>
+
+          <div className="grid gap-2">
+            <Label htmlFor="sheets-hmac">HMAC secret <span className="text-muted-foreground">(optional)</span></Label>
+            <Input
+              id="sheets-hmac"
+              type="password"
+              value={integ.hmacSecret}
+              onChange={e => update({ hmacSecret: e.target.value })}
+              placeholder="Shared secret used to sign each push"
+              spellCheck={false}
+            />
+            <p className="text-[11px] text-muted-foreground">
+              If set, the app sends an HMAC-SHA256 signature with each push. Your Apps Script can verify before appending.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <Button onClick={handleTest} disabled={testing || !integ.webAppUrl.trim()}>
+              {testing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plug className="h-4 w-4" />}
+              {testing ? 'Testing...' : 'Test connection'}
+            </Button>
+            {integ.webAppUrl.trim() && (
+              <a
+                href={integ.webAppUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex h-9 items-center gap-1 rounded-md px-3 text-sm font-medium text-muted-foreground hover:bg-muted hover:text-foreground"
+              >
+                Open URL <ExternalLink className="h-3.5 w-3.5" />
+              </a>
+            )}
+          </div>
+
+          {lastResult && (
+            <div className={`rounded-lg border p-3 text-xs ${lastResult.ok
+              ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+              : 'border-destructive/40 bg-destructive/10 text-destructive'}`}>
+              <div className="flex items-center gap-1.5 font-semibold">
+                {lastResult.ok
+                  ? <><CheckCircle2 className="h-3.5 w-3.5" /> Success</>
+                  : <><XCircle className="h-3.5 w-3.5" /> Failed: {lastResult.error}</>}
+              </div>
+              {lastResult.details && (
+                <p className="mt-1 opacity-90">{lastResult.details}</p>
+              )}
+              {lastResult.responseText && (
+                <details className="mt-2">
+                  <summary className="cursor-pointer opacity-80">Raw response from script</summary>
+                  <pre className="mt-1 max-h-40 overflow-auto rounded bg-background/60 p-2 text-[11px] leading-snug text-foreground">{lastResult.responseText.slice(0, 1000)}</pre>
+                </details>
+              )}
+              <p className="mt-2 opacity-70">Open DevTools console (Ctrl+Shift+I) — every push is logged under <code>[FI-MOM Sheets]</code>.</p>
+            </div>
+          )}
+        </CardContent>
+      )}
+    </Card>
   )
 }
 

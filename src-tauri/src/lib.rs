@@ -31,6 +31,8 @@ pub fn run() {
             crate::detection::meeting_detector::start_detection_loop(handle);
             log::info!("Meeting detector started");
 
+            app.manage(meeting_server::PendingAiChat::default());
+
             let server_handle = app.handle().clone();
             tauri::async_runtime::spawn(async move {
                 meeting_server::start_server(server_handle).await;
@@ -49,12 +51,15 @@ pub fn run() {
             greet,
             commands::start_audio_capture,
             commands::stop_audio_capture,
+            commands::set_mic_muted,
+            commands::set_system_muted,
             commands::get_meeting_status,
             commands::get_runtime_diagnostics,
             commands::save_transcript,
             commands::load_transcript,
             commands::save_meeting_file,
             commands::save_export_file,
+            commands::complete_ai_chat,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

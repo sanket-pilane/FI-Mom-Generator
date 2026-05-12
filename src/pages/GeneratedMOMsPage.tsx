@@ -76,7 +76,7 @@ export default function GeneratedMOMsPage() {
               onKeyDown={event => {
                 if (event.key === 'Enter' || event.key === ' ') setSelectedId(record.id)
               }}
-              className="cursor-pointer rounded-lg border border-border bg-card p-4 shadow-sm transition hover:border-primary/50 hover:shadow-md"
+              className="cursor-pointer rounded-lg border border-border bg-card p-4 shadow-sm transition-all duration-200 hover:border-primary/50 hover:shadow-md motion-safe:hover:-translate-y-0.5"
             >
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div className="min-w-0">

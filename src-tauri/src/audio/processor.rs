@@ -2,11 +2,15 @@ use base64::{engine::general_purpose, Engine as _};
 use cpal::traits::{DeviceTrait, StreamTrait};
 use cpal::{Device, FromSample, Sample, SizedSample, StreamConfig, SupportedStreamConfig};
 use std::collections::VecDeque;
-use std::sync::{Arc, Mutex};
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc, Mutex,
+};
 use tauri::{AppHandle, Emitter};
 
 const TARGET_SAMPLE_RATE: u32 = 48_000;
-const CHUNK_MS: usize = 250;
+const CHUNK_MS: usize = 100;
+const MIC_NOISE_GATE_LEVEL: f32 = 0.002;
 
 /// Original single-stream capture used on macOS (mic only).
 pub fn build_and_run_stream(
@@ -17,7 +21,7 @@ pub fn build_and_run_stream(
     sample_rate: u32,
     channels: u16,
 ) {
-    let err_fn = |err| eprintln!("an error occurred on stream: {}", err);
+    let err_fn = |err| log::error!("Audio stream error: {err}");
 
     let chunk_size = TARGET_SAMPLE_RATE as usize * CHUNK_MS / 1000;
     let mut buffer = Vec::with_capacity(chunk_size);
@@ -100,8 +104,7 @@ pub fn build_collector_stream(
     config: SupportedStreamConfig,
     is_running: Arc<Mutex<bool>>,
     buffer: Arc<Mutex<VecDeque<f32>>>,
-)
-{
+) {
     let sample_rate = config.sample_rate().0;
     let channels = config.channels();
     let sample_format = config.sample_format();
@@ -109,30 +112,70 @@ pub fn build_collector_stream(
 
     match sample_format {
         cpal::SampleFormat::F32 => build_collector_stream_for_format::<f32>(
-            device, stream_config, is_running, buffer, sample_rate, channels,
+            device,
+            stream_config,
+            is_running,
+            buffer,
+            sample_rate,
+            channels,
         ),
         cpal::SampleFormat::I16 => build_collector_stream_for_format::<i16>(
-            device, stream_config, is_running, buffer, sample_rate, channels,
+            device,
+            stream_config,
+            is_running,
+            buffer,
+            sample_rate,
+            channels,
         ),
         cpal::SampleFormat::U16 => build_collector_stream_for_format::<u16>(
-            device, stream_config, is_running, buffer, sample_rate, channels,
+            device,
+            stream_config,
+            is_running,
+            buffer,
+            sample_rate,
+            channels,
         ),
         cpal::SampleFormat::I8 => build_collector_stream_for_format::<i8>(
-            device, stream_config, is_running, buffer, sample_rate, channels,
+            device,
+            stream_config,
+            is_running,
+            buffer,
+            sample_rate,
+            channels,
         ),
         cpal::SampleFormat::U8 => build_collector_stream_for_format::<u8>(
-            device, stream_config, is_running, buffer, sample_rate, channels,
+            device,
+            stream_config,
+            is_running,
+            buffer,
+            sample_rate,
+            channels,
         ),
         cpal::SampleFormat::I32 => build_collector_stream_for_format::<i32>(
-            device, stream_config, is_running, buffer, sample_rate, channels,
+            device,
+            stream_config,
+            is_running,
+            buffer,
+            sample_rate,
+            channels,
         ),
         cpal::SampleFormat::U32 => build_collector_stream_for_format::<u32>(
-            device, stream_config, is_running, buffer, sample_rate, channels,
+            device,
+            stream_config,
+            is_running,
+            buffer,
+            sample_rate,
+            channels,
         ),
         cpal::SampleFormat::F64 => build_collector_stream_for_format::<f64>(
-            device, stream_config, is_running, buffer, sample_rate, channels,
+            device,
+            stream_config,
+            is_running,
+            buffer,
+            sample_rate,
+            channels,
         ),
-        other => eprintln!("Unsupported audio sample format: {other}"),
+        other => log::error!("Unsupported audio sample format: {other}"),
     }
 }
 
@@ -193,18 +236,18 @@ fn build_collector_stream_for_format<T>(
             resample_cursor -= (source.len() - 1) as f64;
             previous_sample = mono.last().copied();
         },
-        |err| eprintln!("audio stream error: {}", err),
+        |err| log::error!("Audio stream error: {err}"),
         None,
     ) {
         Ok(s) => s,
         Err(e) => {
-            eprintln!("Failed to build audio stream: {}", e);
+            log::error!("Failed to build audio stream: {e}");
             return;
         }
     };
 
     if let Err(e) = stream.play() {
-        eprintln!("Failed to play audio stream: {}", e);
+        log::error!("Failed to play audio stream: {e}");
         return;
     }
 
@@ -221,6 +264,8 @@ pub fn run_mixer_emitter(
     is_running: Arc<Mutex<bool>>,
     mic_buf: Arc<Mutex<VecDeque<f32>>>,
     loopback_bufs: Arc<Mutex<Vec<Arc<Mutex<VecDeque<f32>>>>>>,
+    mic_muted: Arc<AtomicBool>,
+    system_muted: Arc<AtomicBool>,
 ) {
     let chunk_size = TARGET_SAMPLE_RATE as usize * CHUNK_MS / 1000;
     let mut level_tick = 0usize;
@@ -240,14 +285,31 @@ pub fn run_mixer_emitter(
             continue;
         }
 
+        let mic_muted = mic_muted.load(Ordering::Relaxed);
+        let system_muted = system_muted.load(Ordering::Relaxed);
+        let mut raw_mic_energy = 0.0_f32;
+        let mic_samples = (0..chunk_size)
+            .map(|_| {
+                let sample = mic.pop_front().unwrap_or(0.0);
+                raw_mic_energy += sample * sample;
+                sample
+            })
+            .collect::<Vec<_>>();
+        let raw_mic_level = (raw_mic_energy / chunk_size as f32).sqrt();
+        let gate_mic = !mic_muted && raw_mic_level < MIC_NOISE_GATE_LEVEL;
+
         let mut mic_energy = 0.0_f32;
         let mut loopback_energy = 0.0_f32;
-        let mixed: Vec<i16> = (0..chunk_size)
-            .map(|_| {
-                let m = mic.pop_front().unwrap_or(0.0);
+        let mixed: Vec<i16> = mic_samples
+            .into_iter()
+            .map(|sample| {
+                let m = if mic_muted || gate_mic { 0.0 } else { sample };
                 let mut l = 0.0_f32;
                 for lb in loopbacks.iter_mut() {
                     l += lb.pop_front().unwrap_or(0.0);
+                }
+                if system_muted {
+                    l = 0.0;
                 }
                 mic_energy += m * m;
                 loopback_energy += l * l;
@@ -270,10 +332,12 @@ pub fn run_mixer_emitter(
         level_tick = level_tick.wrapping_add(1);
         if level_tick % 4 == 0 {
             let payload = format!(
-                "{{\"mic\":{:.5},\"system\":{:.5},\"outputs\":{}}}",
+                "{{\"mic\":{:.5},\"system\":{:.5},\"outputs\":{},\"mic_muted\":{},\"system_muted\":{}}}",
                 mic_level,
                 loopback_level,
-                loopback_sources.len()
+                loopback_sources.len(),
+                mic_muted,
+                system_muted
             );
             let _ = app.emit("audio-levels", payload);
         }

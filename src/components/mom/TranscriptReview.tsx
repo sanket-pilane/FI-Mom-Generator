@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { toast } from 'sonner'
 import { FileText, FolderOpen, Loader2, Wand2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { useMOMStore } from '../../store/momStore'
@@ -52,7 +53,7 @@ export function TranscriptReview() {
     } catch (err) {
       if (err !== 'Open cancelled') {
         console.error('Failed to load MOM source file:', err)
-        alert('Failed to load file. Supported files: TXT, PDF, DOCX.')
+        toast.error('Failed to load file', { description: 'Supported files: TXT, PDF, DOCX.' })
       }
     }
   }

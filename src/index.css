@@ -151,4 +151,75 @@
   html {
     @apply font-sans;
     }
+
+  /* Smooth theme transition — only colors, no layout properties (no perf cost).
+     Disabled for users who prefer reduced motion. */
+  @media (prefers-reduced-motion: no-preference) {
+    html, body {
+      transition: background-color 300ms ease, color 300ms ease;
+    }
+  }
+}
+
+/* Skeleton shimmer — used by loading placeholders.
+   GPU-accelerated via background-position (no layout reflow). */
+@keyframes shimmer {
+  0%   { background-position: -200% 0; }
+  100% { background-position: 200% 0; }
+}
+
+/* Gentle floating motion for FABs. transform-only → GPU-accelerated, no layout. */
+@keyframes float-gentle {
+  0%, 100% { transform: translateY(0); }
+  50%      { transform: translateY(-3px); }
+}
+
+/* Slide in from right for side panels (Notes, AI). */
+@keyframes slide-in-right {
+  from { transform: translateX(100%); opacity: 0; }
+  to   { transform: translateX(0);   opacity: 1; }
+}
+
+/* Soft glow pulse for active recording state. */
+@keyframes pulse-glow {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(99, 102, 241, 0.45); }
+  50%      { box-shadow: 0 0 0 6px rgba(99, 102, 241, 0); }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .animate-float-gentle    { animation: float-gentle 3s ease-in-out infinite; }
+  .animate-slide-in-right  { animation: slide-in-right 220ms ease-out; }
+  .animate-pulse-glow      { animation: pulse-glow 2.5s ease-in-out infinite; }
+}
+
+/* Glassmorphism surface helper — use on top-level cards/bars/panels.
+   `backdrop-filter: blur()` is GPU-accelerated; cost is the area, not children.
+   Keep blur radius moderate (12-16px) to avoid GPU strain on large surfaces. */
+.glass {
+  background: color-mix(in oklch, var(--card) 70%, transparent);
+  backdrop-filter: saturate(140%) blur(14px);
+  -webkit-backdrop-filter: saturate(140%) blur(14px);
+  border-color: color-mix(in oklch, var(--border) 80%, transparent);
+}
+
+.glass-strong {
+  background: color-mix(in oklch, var(--card) 82%, transparent);
+  backdrop-filter: saturate(160%) blur(18px);
+  -webkit-backdrop-filter: saturate(160%) blur(18px);
+  border-color: color-mix(in oklch, var(--border) 80%, transparent);
+}
+
+.shimmer {
+  background: linear-gradient(
+    90deg,
+    var(--muted) 0%,
+    color-mix(in oklch, var(--muted) 60%, var(--background) 40%) 50%,
+    var(--muted) 100%
+  );
+  background-size: 200% 100%;
+  animation: shimmer 1.6s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .shimmer { animation: none; }
 }

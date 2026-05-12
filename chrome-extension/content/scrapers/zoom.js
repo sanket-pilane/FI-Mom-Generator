@@ -11,6 +11,16 @@ window.FiMom.scrapers.zoom = {
     return match ? match[1] : null;
   },
 
+  openParticipantPanel() {
+    if (document.querySelector('.participants-item, [class*="participants-item"]')) return false;
+    return clickFirstVisible([
+      '[aria-label*="participants" i]',
+      '[aria-label*="participant" i]',
+      'button[title*="Participants" i]',
+      '[class*="participants" i][role="button"]',
+    ]);
+  },
+
   getMembers() {
     const members = [];
     const seen = new Set();
@@ -24,6 +34,9 @@ window.FiMom.scrapers.zoom = {
       if (!items.length) {
         items = document.querySelectorAll('[data-id][class*="participant"]');
       }
+      if (!items.length) {
+        items = document.querySelectorAll('[aria-label*="participant" i], [role="listitem"][aria-label]');
+      }
 
       items.forEach(el => {
         const nameEl =
@@ -31,15 +44,16 @@ window.FiMom.scrapers.zoom = {
           el.querySelector('[class*="display-name"]') ||
           el.querySelector('[class*="participant-name"]');
 
-        const name = nameEl
-          ? (nameEl.innerText || nameEl.textContent || '').trim()
-          : null;
+        const raw = nameEl
+          ? (nameEl.innerText || nameEl.textContent || '')
+          : (el.getAttribute('aria-label') || el.innerText || el.textContent || '');
+        const name = cleanZoomParticipantName(raw);
+        if (!isValidPersonName(name)) return;
 
-        if (name && !seen.has(name)) {
-          seen.add(name);
-          // Zoom web client doesn't expose emails in the DOM
-          members.push({ name, email: null });
-        }
+        const key = window.FiMom.nameUtils.normalizeNameKey(name);
+        if (!key || seen.has(key)) return;
+        seen.add(key);
+        members.push({ name, email: extractEmail(raw) });
       });
     } catch (err) {
       console.error('[FI-MOM] zoom.getMembers error:', err);
@@ -61,14 +75,15 @@ window.FiMom.scrapers.zoom = {
           const nameEl =
             el.querySelector('.participants-item__display-name') ||
             el.querySelector('[class*="display-name"]');
-          if (nameEl) return nameEl.innerText.trim();
+          const candidate = cleanZoomParticipantName(nameEl?.innerText || nameEl?.textContent);
+          if (isValidPersonName(candidate)) return candidate;
         }
 
-        // Fallback: aria-label on the container itself
         const label = el.getAttribute('aria-label') || '';
         if (/\bhost\b/i.test(label) && !/co-host/i.test(label)) {
           const nameEl = el.querySelector('[class*="display-name"]');
-          if (nameEl) return nameEl.innerText.trim();
+          const candidate = cleanZoomParticipantName(nameEl?.innerText || nameEl?.textContent || label);
+          if (isValidPersonName(candidate)) return candidate;
         }
       }
     } catch (err) {
@@ -77,7 +92,113 @@ window.FiMom.scrapers.zoom = {
     return null;
   },
 
+  getActiveSpeaker() {
+    try {
+      const activeSelectors = [
+        '.active-speaker',
+        '[class*="active-speaker" i]',
+        '[class*="is-speaking" i]',
+        '[aria-label*="is speaking" i]',
+        '[aria-label*="speaking" i]',
+      ];
+
+      for (const selector of activeSelectors) {
+        const el = document.querySelector(selector);
+        const name = extractZoomName(el);
+        if (name) return name;
+      }
+
+      const labels = document.querySelectorAll('[aria-label]');
+      for (const el of labels) {
+        const label = el.getAttribute('aria-label') || '';
+        if (!/\bspeaking\b/i.test(label)) continue;
+        const match = label.match(/^(.+?)\s+(?:is\s+)?speaking/i);
+        const name = cleanZoomName(match?.[1] || label);
+        if (name) return name;
+      }
+    } catch (err) {
+      console.error('[FI-MOM] zoom.getActiveSpeaker error:', err);
+    }
+    return null;
+  },
+
   getParticipantPanelSelector() {
-    return '.participants-item, [class*="participants-item"]';
+    return '.participants-item, [class*="participants-item"], [role="listitem"][aria-label], [aria-label*="participant" i]';
   },
 };
+
+function extractZoomName(el) {
+  if (!el) return null;
+
+  const scope = el.closest?.('.participants-item, [class*="participants-item"], [aria-label]') || el;
+  const nameEl =
+    scope.querySelector?.('.participants-item__display-name') ||
+    scope.querySelector?.('[class*="display-name"]') ||
+    scope.querySelector?.('[class*="participant-name"]');
+
+  return cleanZoomName(nameEl?.innerText || nameEl?.textContent || scope.getAttribute?.('aria-label') || scope.innerText || scope.textContent);
+}
+
+function cleanZoomName(value) {
+  const stripped = String(value || '')
+    .replace(/\bis speaking\b/gi, '')
+    .replace(/\bspeaking\b/gi, '')
+    .replace(/\b(host|co-host)\b/gi, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!stripped) return null;
+  return window.FiMom.nameUtils.dedupeRepeatedName(stripped) || null;
+}
+
+function cleanZoomParticipantName(value) {
+  const stripped = String(value || '')
+    .replace(/\bis speaking\b/gi, '')
+    .replace(/\bspeaking\b/gi, '')
+    .replace(/\b(host|co-host|muted|unmuted|video on|video off)\b/gi, '')
+    .replace(/\s*\([^)]*\)\s*/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!stripped) return null;
+  return window.FiMom.nameUtils.dedupeRepeatedName(stripped) || null;
+}
+
+function clickFirstVisible(selectors) {
+  for (const selector of selectors) {
+    const els = document.querySelectorAll(selector);
+    for (const el of els) {
+      if (!isVisible(el)) continue;
+      el.click();
+      return true;
+    }
+  }
+  return false;
+}
+
+function isVisible(el) {
+  const rect = el.getBoundingClientRect?.();
+  return !!rect && rect.width > 0 && rect.height > 0;
+}
+
+function extractEmail(text) {
+  return String(text || '').match(/[\w.+%-]+@[\w.-]+\.[a-zA-Z]{2,}/)?.[0] || null;
+}
+
+function isValidPersonName(name) {
+  if (!name) return false;
+  if (name.length < 2 || name.length > 80) return false;
+  if (name.includes('\n')) return false;
+  if (/^(participants|chat|share screen|record|reactions|apps|more|leave)$/i.test(name)) return false;
+  if (!/[a-zA-Z]/.test(name)) return false;
+
+  const lower = name.toLowerCase();
+  const NOISE = [
+    "you're", 'you are', 'continuously', 'framed', 'framing', 'frame_person',
+    'turn on', 'turn off', 'turn check',
+    'video paused', 'video off', 'video on', 'mic off', 'mic on',
+    'pin to', 'unpin', 'pinned', 'remove from call', 'in this call',
+    'present now', 'is presenting', 'raise hand', 'hand raised', 'reaction',
+  ];
+  if (NOISE.some(token => lower.includes(token))) return false;
+  if (name.trim().split(/\s+/).length > 6) return false;
+  return true;
+}

@@ -65,6 +65,13 @@ export interface MeetingAttendee {
   role: string
 }
 
+export interface MeetingNote {
+  id: string
+  text: string
+  timestamp: number
+  source: 'user' | 'extension'
+}
+
 export interface SpeakerEntry {
   id: number
   name: string
@@ -83,11 +90,12 @@ interface TranscriptState {
   meetingDomainTerms: string[]
   meetingDomainContext: string
   speakerMap: SpeakerEntry[]
-  runingSummary: string
+  runningSummary: string
   lastSummaryAt: number | null
   isSummaryUpdating: boolean
   repairStatus: RepairStatus
   isFullyRepaired: boolean
+  notes: MeetingNote[]
   addSegment: (data: Omit<TranscriptSegment, 'id' | 'originalText' | 'isRepaired' | 'isManuallyEdited'>) => void
   updateSegment: (id: string, patch: Partial<TranscriptSegment>) => void
   setMeetingContext: (context: { attendees: MeetingAttendee[]; domainTerms: string[]; domainContext: string }) => void
@@ -99,6 +107,8 @@ interface TranscriptState {
   setFullyRepaired: (val: boolean) => void
   initSpeakerMap: (entries: SpeakerEntry[]) => void
   updateSpeakerEntry: (entry: SpeakerEntry) => void
+  addNote: (text: string, source?: MeetingNote['source']) => void
+  removeNote: (id: string) => void
   clearAll: () => void
   getLastNSeconds: (n: number) => TranscriptSegment[]
 }
@@ -114,11 +124,12 @@ export const useTranscriptStore = create<TranscriptState>()(
       meetingDomainTerms: [],
       meetingDomainContext: '',
       speakerMap: [],
-      runingSummary: '',
+      runningSummary: '',
       lastSummaryAt: null,
       isSummaryUpdating: false,
       repairStatus: 'idle',
       isFullyRepaired: false,
+      notes: [],
 
       addSegment: (data) => set(state => ({
         segments: [...state.segments, {
@@ -148,7 +159,7 @@ export const useTranscriptStore = create<TranscriptState>()(
       }),
 
       setRunningSummary: (summary, updatedAt = Date.now()) => set({
-        runingSummary: summary,
+        runningSummary: summary,
         lastSummaryAt: updatedAt,
       }),
 
@@ -166,14 +177,32 @@ export const useTranscriptStore = create<TranscriptState>()(
           : [...state.speakerMap, entry],
       })),
 
+      addNote: (text, source = 'user') => set(state => {
+        const trimmed = text.trim()
+        if (!trimmed) return state
+        return {
+          notes: [...state.notes, {
+            id: crypto.randomUUID(),
+            text: trimmed,
+            timestamp: Date.now(),
+            source,
+          }],
+        }
+      }),
+
+      removeNote: (id) => set(state => ({
+        notes: state.notes.filter(n => n.id !== id),
+      })),
+
       clearAll: () => set({
         segments: [],
         interimText: '',
-        runingSummary: '',
+        runningSummary: '',
         lastSummaryAt: null,
         isSummaryUpdating: false,
         repairStatus: 'idle',
         isFullyRepaired: false,
+        notes: [],
       }),
 
       getLastNSeconds: (n) => {
@@ -184,14 +213,24 @@ export const useTranscriptStore = create<TranscriptState>()(
     {
       name: 'mom-ai-transcript',
       storage: createJSONStorage(() => debouncedStorage),
+      version: 1,
+      migrate: (persistedState: unknown, version: number) => {
+        const state = persistedState as Record<string, unknown> | null
+        if (state && version < 1 && 'runingSummary' in state && !('runningSummary' in state)) {
+          state.runningSummary = state.runingSummary
+          delete state.runingSummary
+        }
+        return state as never
+      },
       partialize: (s) => ({
         segments: s.segments,
         meetingAttendees: s.meetingAttendees,
         meetingDomainTerms: s.meetingDomainTerms,
         meetingDomainContext: s.meetingDomainContext,
         speakerMap: s.speakerMap,
-        runingSummary: s.runingSummary,
+        runningSummary: s.runningSummary,
         lastSummaryAt: s.lastSummaryAt,
+        notes: s.notes,
       })
     }
   )

@@ -1,7 +1,7 @@
 # FI MOM — Progress Tracker
 
 Owner: Pritam@fristinetech.com | Dev: sanket-pilane  
-Last updated: 2026-05-12
+Last updated: 2026-05-12 (later session)
 
 ---
 
@@ -25,12 +25,18 @@ Last updated: 2026-05-12
 | Supabase cloud sync | Meetings + MOMs sync to `mom_ai_meetings` / `fi_generated_moms` tables |
 | Meeting detection (process poll) | Zoom / Teams / Webex process polling every 5s via Rust |
 | Chrome extension meeting detection | HTTP server port 7734. `/meeting-detected` with 30s dedup per meeting ID. `/launch` focuses app window. Frontend dismissal dedup via `useRef<Set<string>>`. |
+| Active-speaker name hints | Chrome extension polls meeting UI active speaker and POSTs `/active-speaker`; Tauri emits `extension-active-speaker`; frontend maps recent hint to Deepgram speaker ID without blocking transcription. |
 | Settings UI | Tabbed: General, AI, Audio, Meeting, Integrations, Appearance |
 | Theme support | Light / Dark / Purple Pro |
 | Runtime diagnostics | WebView2, microphone, output device check from Settings → Audio |
 | Domain terms | User-entered terms passed to Deepgram keyword boosting + Gemini repair context |
 | Multilingual / Hinglish support | `language=multi` mode: Deepgram `detect_language`, per-segment language tag, Hinglish-aware repair prompt, Hinglish-aware MOM generation — toggled from Settings → General → Language |
 | Hybrid LLM provider support | `src/utils/llmClient.ts` — unified `callLLM`/`streamLLM`/`isLLMConfigured`. Supports Gemini (Google) and Groq. Provider selected in Settings → AI. Both keys can be pre-configured. |
+| Meeting notes (in-app + extension) | `transcriptStore.notes[]` persisted, `NotesPanel` side drawer with composer/list/delete, floating Notes button on `TranscriptPage` with live count badge. Notes attached to `MeetingRecord` on stop. |
+| Extension floating AI Chat + Quick Notes widget | Shadow-DOM widget bottom-right of meeting page. Tabs: "Ask AI" + "Quick Notes". Draggable, persisted open/closed/position, chat history, draft autosave, toast feedback. Only injected after valid meeting ID confirmed. |
+| Tauri `/ai-chat` + `/meeting-note` routes | `meeting_server.rs` accepts AI chat + note requests from extension. Oneshot-channel pattern: HTTP awaits frontend response via `complete_ai_chat` command. 45s timeout. `PendingAiChat` managed state. Notes emit `extension-meeting-note` event. |
+| Hybrid extension AI path | Service worker tries `localhost:7734/ai-chat` (50s) first; on app offline/timeout, falls back to direct Gemini call using `chrome.storage.local.fiMomGeminiKey`. Notes have offline queue auto-flushed via 1-min `chrome.alarms`. |
+| Shared name utilities (extension) | `content/utils/nameUtils.js` — `dedupeRepeatedName` (collapses N-fold token repetition) + `normalizeNameKey` (Set-key normalizer). Used across all 5 platform scrapers. |
 
 ---
 
@@ -45,6 +51,14 @@ Last updated: 2026-05-12
 | 4 | `tauri.conf.json` uses `embedBootstrapper` — requires internet on target machine for WebView2 install | Fails silently on offline machines |
 | 5 | Older meetings in localStorage predate `updatedAt` field — fallback to `createdAt` in `upsertMeetings` | Works correctly; worth noting if schema evolves |
 | 6 | Deepgram `language=multi` diarization accuracy not well-tested | May degrade speaker attribution in Hinglish mode |
+| 8 | Setup attendee order is still used as an initial speaker map before diarization proves identity | Active-speaker hints and self-introduction detection can correct labels, but initial labels may be wrong until a reliable hint arrives |
+| 9 | Active-speaker DOM selectors depend on Meet/Teams/Zoom/Zoho/Webex UI structure | Low runtime impact; selectors may need maintenance when platforms update their DOM |
+| 10 | ~~Duplicate participant entries (e.g. "Sanket Pilane Sanket Pilane")~~ | **Fixed** — shared `dedupeRepeatedName` + Set-key normalization across all 5 scrapers. |
+| 11 | ~~Bogus host/participant entries (e.g. "frame_personYou're continuously framed")~~ | **Fixed** — `isValidPersonName` rejects UI-noise tokens (framed, frame_person, continuously, turn on/off, pinned, presenting, etc.) across all scrapers; `getHost` runs through cleaner + validator. |
+| 12 | ~~Notification "Unable to download all specified images"~~ | **Fixed** — MV3 service worker now uses `chrome.runtime.getURL('icons/icon128.png')` instead of relative URL. |
+| 13 | ~~Meet/Teams/Webex/Zoho home pages triggered detection~~ | **Fixed** — `getMeetingId` returns null on non-meeting URLs; `index.js` skips detection + starts URL watcher that re-inits on SPA navigation into a meeting. |
+| 14 | Late-joiners sometimes missed in member list | **Partially fixed** — MutationObserver now scopes to `document.body` (roster panel + video grid live in different DOM subtrees). Fallback Pass 2 also broadened to `[role="listitem"][aria-label]` with strict validator. |
+| 15 | Extension AI chat fallback Gemini key only settable via DevTools | UI to set `fiMomGeminiKey` in extension popup not yet wired. Workaround: run `chrome.storage.local.set({fiMomGeminiKey:'...'})` in popup DevTools. |
 
 ---
 
@@ -70,6 +84,9 @@ Last updated: 2026-05-12
 | Flexible action item grouping | Medium | Replace binary `actionItemsVendor`/`actionItemsClient` with `group` field — supports 3+ party meetings |
 | VTT/SRT file upload | Low | Add to `momFileLoader.ts` — strip timestamps + WEBVTT header before passing to repair |
 | Extension OS notification → launch app | Medium | `chrome.notifications.create` with "Launch FI MOM" button on meeting detect. Button click → POST `/launch`. Tauri `/launch` already done. Only extension notification UI + click handler needed. |
+| Extension popup — fallback Gemini key UI | Medium | Add input + save button in `popup/popup.html` to write `fiMomGeminiKey` to `chrome.storage.local`. Removes DevTools-only workaround for AI chat when app is offline. |
+| Streaming AI chat responses | Low | Current `/ai-chat` returns full answer at once. Consider SSE for faster perceived latency on long answers. Frontend `streamLLM` already supports streaming. |
+| MOM uses captured notes as context | Medium | Pass `transcriptStore.notes[]` into MOM generation prompt + reference in clarification answers. Notes already saved in `MeetingRecord`. |
 | Meeting 100-record cap warning | Low | Warn before truncating if unsynced meetings are about to be dropped |
 | Analytics page | Low | `AnalyticsPage.tsx` stub exists — meeting frequency, avg duration, top speakers, action item completion |
 | AI Insights page | Low | Nav item exists, routes to `PlaceholderPage` — cross-meeting insights, speaker trend analysis |
@@ -79,6 +96,125 @@ Last updated: 2026-05-12
 ---
 
 ## Session Log
+
+### 2026-05-12 (later — Extension scraper hardening + In-meeting AI Chat + Notes)
+
+**Extension participant scraper — name dedup, host noise, false detection (`chrome-extension/*`):**
+- **New shared util** `content/utils/nameUtils.js`: `dedupeRepeatedName` collapses N-fold token repetition (e.g. `"Sanket Pilane Sanket Pilane"` → `"Sanket Pilane"`); `normalizeNameKey` is used for case-insensitive Set deduplication across all scrapers. Wired into `manifest.json` before scrapers.
+- **All 5 scrapers patched** (`googleMeet.js`, `zoom.js`, `teams.js`, `webex.js`, `zohoMeeting.js`):
+  - `addMember`/Set use `normalizeNameKey` so variants of the same name don't slip through.
+  - `cleanXxxName` helpers run output through `dedupeRepeatedName`.
+  - `isValidPersonName` now rejects UI-noise substrings: `you're`, `continuously`, `framed`, `frame_person`, `turn on/off`, `pin to`, `pinned`, `present now`, `is presenting`, `raise hand`, `mic off`, `video off`, `reaction`, etc. + caps at 6 words.
+  - `getHost` now runs candidate through `cleanXxxName` + `isValidPersonName` so the host field can no longer be `"frame_personYou're continuously framed"` — drops to `null` instead.
+- **Google Meet specifics**:
+  - `getMembers` Pass 2 narrowed from the over-broad `[role="listitem"], [aria-label*="microphone"], [aria-label*="camera"]` to `[data-self-name], [role="listitem"][aria-label]` only, with a `WeakSet` of already-processed `[data-participant-id]` tiles so Pass 2 cannot re-add a person seen by Pass 1.
+  - `extractGoogleMeetName` no longer falls back to `tile.innerText`/`textContent` (a recurring source of doubled names); pure source = `data-display-name` / `data-self-name` / aria-label only.
+  - `cleanName` strips `pinned`, `presenting`, `hand raised`, `mic on/off`, `video paused/on/off`.
+
+**Home-page false-trigger fix (`googleMeet.js`, `teams.js`, `webex.js`, `zohoMeeting.js`, `index.js`):**
+- **Strict `getMeetingId`** for every scraper — only returns an ID when the URL matches a real meeting path:
+  - Meet: `[a-z]{3}-[a-z]{4}-[a-z]{3}` only.
+  - Teams: `meetup-join` / `/meetings/.../<threadId>` / `meetingId` query param only. Last-segment fallback removed (was matching `/calendar`, `/chat`, etc.).
+  - Webex: `/meet/<id>` or `/meeting/<id>` only.
+  - Zoho: `/meeting/(join|view|session)/<id>` only.
+  - Zoom: already strict (numeric only) — untouched.
+- **`index.js::init`**: when `getMeetingId(URL) === null`, skips detection and starts `watchUrlForMeetingStart` (1.5s URL poller). On SPA navigation into a meeting, re-runs `init()` once. New `meetingFlowStarted` guard prevents double-init from the watcher.
+- Net result: `meet.google.com/` home page no longer fires detection, banners, notifications, or widget injection. Clicking "Start a meeting" → URL updates → flow kicks in.
+
+**Late-joiner reliability (`googleMeet.js`, `index.js`):**
+- Observer target switched from `panelEl.parentElement` to `document.body` — roster panel and video grid sit in separate DOM subtrees, so the narrower target was missing participants who joined off-screen.
+- Pass 2 fallback re-added (with strict validator + Pass-1 tile-skip) so tiles missing `[data-display-name]` still get picked up.
+
+**Notification icon error fix (`background/service-worker.js`):**
+- `chrome.notifications.create` was throwing `"Unable to download all specified images"` because MV3 service workers require absolute URLs for `iconUrl`. Replaced relative `'icons/icon128.png'` with `chrome.runtime.getURL('icons/icon128.png')`. Added callback to surface future `chrome.runtime.lastError`.
+
+**Defensive frontend filter for extension attendees (`App.tsx`):**
+- New `sanitizeExtensionAttendees` runs on every `extension-meeting-detected` event before `setExtensionAttendees`: dedupes repeated tokens, rejects noise tokens, caps 5 words, case-insensitive dedup. Defence-in-depth for the case where a future scraper change leaks junk.
+
+**In-meeting AI Chat + Quick Notes (extension widget) — full feature build:**
+
+*Extension side:*
+- **New widget** `content/widgets/aiChatWidget.js`: Shadow-DOM-isolated floating bubble in bottom-right of meeting page. Two tabs:
+  - **Ask AI** — chat input + scrollable history (last 50 turns persisted in `localStorage`). On submit, sends `AI_CHAT_REQUEST` to service worker.
+  - **Quick Notes** — textarea + Save button. Draft autosaved per-domain. Submits `MEETING_NOTE_SAVE` to service worker. Local list shows recent notes with sync status (`✓ synced` / `⏳ queued`).
+- Draggable header (position persisted), persisted open/closed state, toast feedback on save/error. Widget only injects after `meetingFlowStarted = true` so it never shows on home pages.
+- **`content/utils/sender.js`**: new promise-based `askAiChat()` + `saveMeetingNote()` wrappers that `sendMessage` to SW with async response.
+- **`background/service-worker.js`** — two new handlers using `return true` for async response:
+  - `AI_CHAT_REQUEST`: hybrid path — tries `POST localhost:7734/ai-chat` first (50s timeout). On any failure, falls back to direct Gemini call (`callGeminiDirect`) using `fiMomGeminiKey` from `chrome.storage.local`. Throws clear "no fallback key set" error if neither path works.
+  - `MEETING_NOTE_SAVE`: tries `POST localhost:7734/meeting-note` (5s timeout). On failure, appends to `chrome.storage.local.fiMomNoteQueue` (capped to 100). New `fi-mom-note-flush` `chrome.alarms` job runs every minute to retry the queue.
+- **`manifest.json`**: widget script wired into `content_scripts.js` load order, after scrapers, before `index.js`.
+
+*Tauri / Rust side:*
+- **`meeting_server.rs`** — two new routes:
+  - `POST /ai-chat`: receives `{ prompt, meetingId?, useTranscriptContext? }`. Generates unique `request_id` (timestamp + atomic counter). Stores oneshot `Sender` in `PendingAiChat` managed state. Emits `extension-ai-chat-request` event to frontend. Awaits the receiver with `AI_CHAT_TIMEOUT_SECS = 45`. Returns `{ answer }` or appropriate error.
+  - `POST /meeting-note`: emits `extension-meeting-note` event (rejects empty text).
+- **New shared state** `PendingAiChat(Mutex<HashMap<String, oneshot::Sender<Result<String,String>>>>)` — managed via `app.manage(...)` in `lib.rs::setup` BEFORE the server task spawns so the command can never see a missing state.
+- **`commands.rs`** new command `complete_ai_chat(request_id, answer?, error?)` — pulls the sender from the pending map and resolves the awaiting HTTP handler.
+- **`lib.rs`**: registers `meeting_server::PendingAiChat` managed state + `complete_ai_chat` command.
+
+*App frontend side:*
+- **`App.tsx`** — two new event listeners inside the existing Tauri-listeners `useEffect`:
+  - `extension-ai-chat-request`: calls `handleExtensionAiChat(prompt, useTranscriptContext)` → invokes `complete_ai_chat`. Helper builds a context message containing attendees, domain context, last 80 transcript segments (capped at 12K chars), and last 15 notes; ships it as `userMessage`. System instruction says "answer concisely; if not in transcript, say so plainly". Uses `callLLM` from `llmClient.ts` so Gemini/Groq switch works seamlessly.
+  - `extension-meeting-note`: calls `transcriptStore.addNote(text, 'extension')`.
+- **`AiChatRequestEvent`** + **`MeetingNoteEvent`** types added.
+
+*In-app notes UI:*
+- **`transcriptStore.ts`** — new `notes: MeetingNote[]` state, `addNote(text, source: 'user'|'extension')`, `removeNote(id)`. Persisted (added to `partialize`). Reset in `clearAll`.
+- **`meetingStore.ts`** — `MeetingNote` imported, optional `notes?: MeetingNote[]` added to `MeetingRecord`.
+- **`App.tsx::handleStopRecording`** — copies `snapshot.notes` into the saved `meetingRecord`.
+- **`components/NotesPanel.tsx`** (new): right-side drawer with header (count + close), composer with Ctrl+Enter shortcut + char count, scrollable note list. Each note card shows source badge (Extension violet / In-app amber), relative timestamp, hover-delete. Backdrop click closes. (Linter polish applied to glass styling, gradients, slide-in animation, `formatRelative` helper.)
+- **`pages/TranscriptPage.tsx`** — floating emerald **Notes** button below the existing violet **Chat** button, with amber count badge when `noteCount > 0`. Opens `NotesPanel`. (Animations + linter polish applied.)
+
+*Why a hybrid AI path?*
+- Single key source-of-truth when the app is running (matches the user's provider/model in Settings → AI). No key duplication.
+- Still usable when the app is offline if user sets a fallback Gemini key in extension storage.
+- Notes are queued locally when the app is offline, so nothing is lost.
+
+*Type & build checks:*
+- `npx tsc --noEmit` clean.
+- `cargo check` clean.
+
+### 2026-05-11 (Active-speaker name hints)
+
+- Added extension active-speaker polling:
+  - `content/index.js` polls `scraper.getActiveSpeaker()` every 500ms.
+  - Sends only on speaker change or every 1.5s for same speaker, avoiding noisy event spam.
+  - Added best-effort `getActiveSpeaker()` implementations for Google Meet, Teams, Zoom, Zoho Meeting, and Webex.
+- Added extension transport:
+  - `sender.js` sends `ACTIVE_SPEAKER` messages to service worker.
+  - `service-worker.js` POSTs active-speaker payloads to `http://localhost:7734/active-speaker`.
+  - Best-effort only; no retry/launch behavior, so meeting detection remains the only connection-critical path.
+- Added Tauri server endpoint:
+  - `meeting_server.rs` now accepts `/active-speaker`.
+  - Emits `extension-active-speaker` to frontend.
+  - No dedup, because active speaker is time-sensitive.
+- Added frontend mapping:
+  - `App.tsx` stores most recent active speaker hint in a ref.
+  - When Deepgram final segment arrives, a hint younger than 4.5s assigns that speaker name to the Deepgram `speakerId`.
+  - Added self-introduction scan on final segments (`"I'm X"`, `"this is X"`) using existing `speakerMapper.scanContextForNames`.
+  - `speakerMapper.assignName()` added to update a speaker ID while preserving existing color/role.
+- Bugs noted:
+  - Initial setup attendee order can still pre-label speakers incorrectly until active-speaker or self-introduction evidence corrects it.
+  - Extension member updates reused `/meeting-detected`; server 30s meeting-ID dedup could suppress scrape updates. Fixed in following extension metadata hardening entry by adding `/meeting-update`.
+
+### 2026-05-11 (Extension participant metadata hardening)
+
+- Fixed participant update delivery:
+  - Chrome extension now sends member-list changes to `/meeting-update` instead of reusing `/meeting-detected`.
+  - Tauri server added `/meeting-update` without 30s dedup, so enriched attendee metadata is no longer suppressed after early empty detection.
+- Hardened scraper flow:
+  - Content script now attempts to open the participant/people roster before waiting for members.
+  - If roster selector still fails, content script performs a fallback scrape and sends any names it finds.
+  - Member hash now includes email, so later-discovered emails trigger an update even when names are unchanged.
+- Improved platform scrapers:
+  - Google Meet, Teams, Zoom, Zoho Meeting, and Webex now have `openParticipantPanel()` plus broader participant selectors.
+  - Added best-effort email extraction from visible DOM text, `data-email`, and platform-specific attributes where available.
+- Setup flow:
+  - Frontend stores extension attendees from meeting metadata.
+  - `SetupModal` receives extracted attendees and merges them into the attendee list when opened.
+  - If Settings auto-start is enabled and extension metadata arrives for a non-dismissed meeting, setup modal opens automatically for recording start confirmation.
+- Constraint:
+  - Emails are not guaranteed. Meet/Zoom/Teams often hide participant email from normal meeting DOM unless a profile card/tooltip is visible or enterprise UI exposes it.
 
 ### 2026-05-12 (Deep link cold-launch + MOM generation metadata/gap fixes)
 

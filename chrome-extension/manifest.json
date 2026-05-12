@@ -38,11 +38,13 @@
         "content/utils/waitFor.js",
         "content/utils/sender.js",
         "content/utils/banner.js",
+        "content/utils/nameUtils.js",
         "content/scrapers/googleMeet.js",
         "content/scrapers/zoom.js",
         "content/scrapers/zohoMeeting.js",
         "content/scrapers/teams.js",
         "content/scrapers/webex.js",
+        "content/widgets/aiChatWidget.js",
         "content/index.js"
       ],
       "run_at": "document_idle"

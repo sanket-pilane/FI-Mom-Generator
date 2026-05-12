@@ -1,9 +1,12 @@
-import { Clipboard, FileText, RotateCcw } from 'lucide-react'
-import { useState } from 'react'
+import { CalendarClock, CheckCircle2, ClipboardCheck, Clipboard, FileText, ListChecks, Loader2, RotateCcw, Sheet, ShieldAlert, Sparkles } from 'lucide-react'
+import { useState, type ComponentType } from 'react'
 import { Button } from '@/components/ui/button'
 import { useMOMStore } from '../../store/momStore'
+import { useSettingsStore } from '../../store/settingsStore'
+import { useTranscriptStore } from '../../store/transcriptStore'
 import { copyMOMToClipboard, exportMOMToDOCX, exportMOMToPDF } from '../../utils/momExport'
 import { formatAttendees, type GeneratedMOM, type MOMActionItem, type MOMMetadata } from '../../utils/momFormatter'
+import { pushMeetingToSheets } from '../../utils/integrations/sheetsDispatch'
 
 interface Props {
   onStartNewMOM: () => void
@@ -13,6 +16,10 @@ export function MOMPreview({ onStartNewMOM }: Props) {
   const generatedMOM = useMOMStore(s => s.generatedMOM)
   const updateGeneratedMOM = useMOMStore(s => s.updateGeneratedMOM)
   const resetMOM = useMOMStore(s => s.resetMOM)
+  const transcriptText = useMOMStore(s => s.transcriptText)
+  const sheetsEnabled = useSettingsStore(s => s.sheetsIntegration.enabled)
+  const notes = useTranscriptStore(s => s.notes)
+  const [pushingSheets, setPushingSheets] = useState(false)
   const [notice, setNotice] = useState('')
 
   if (!generatedMOM) {
@@ -63,6 +70,25 @@ export function MOMPreview({ onStartNewMOM }: Props) {
     }
   }
 
+  const runSheetsPush = async () => {
+    if (pushingSheets) return
+    setPushingSheets(true)
+    try {
+      const meta = generatedMOM.metadata
+      await pushMeetingToSheets({
+        meetingId: `mom-${Date.now()}`,
+        meetingTitle: meta.title || 'Untitled MOM',
+        transcriptText,
+        startedAt: null,
+        endedAt: Date.now(),
+        mom: generatedMOM,
+        notes,
+      })
+    } finally {
+      setPushingSheets(false)
+    }
+  }
+
   const actionGroups = groupActionItems(generatedMOM.action_items)
 
   return (
@@ -84,6 +110,17 @@ export function MOMPreview({ onStartNewMOM }: Props) {
             <Clipboard className="h-4 w-4" />
             Copy to Clipboard
           </Button>
+          {sheetsEnabled && (
+            <Button
+              variant="outline"
+              onClick={runSheetsPush}
+              disabled={pushingSheets || !transcriptText.trim()}
+              title={!transcriptText.trim() ? 'No transcript available' : 'Push to Google Sheets'}
+            >
+              {pushingSheets ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sheet className="h-4 w-4" />}
+              Push to Sheets
+            </Button>
+          )}
           <Button variant="ghost" onClick={startNew}>
             <RotateCcw className="h-4 w-4" />
             Start New MOM
@@ -134,7 +171,7 @@ export function MOMPreview({ onStartNewMOM }: Props) {
           {/* Executive Summary */}
           {generatedMOM.executive_summary && (
             <>
-              <SectionTitle title="Executive Summary" />
+              <SectionTitle title="Executive Summary" icon={Sparkles} />
               <div className="rounded-lg border border-border p-3">
                 <EditableArea
                   className="text-sm leading-6"
@@ -148,7 +185,7 @@ export function MOMPreview({ onStartNewMOM }: Props) {
           {/* Key Discussions */}
           {generatedMOM.key_discussions.length > 0 && (
             <>
-              <SectionTitle title="Key Discussions" />
+              <SectionTitle title="Key Discussions" icon={ListChecks} />
               <div className="space-y-4">
                 {generatedMOM.key_discussions.map((d, index) => (
                   <div key={`discussion-${index}`} className="rounded-lg border border-border p-3">
@@ -178,7 +215,7 @@ export function MOMPreview({ onStartNewMOM }: Props) {
           {/* Decisions */}
           {generatedMOM.decisions.length > 0 && (
             <>
-              <SectionTitle title="Decisions" />
+              <SectionTitle title="Decisions" icon={CheckCircle2} />
               <ul className="space-y-3 text-sm">
                 {generatedMOM.decisions.map((d, index) => (
                   <li key={`decision-${index}`} className="rounded-lg border border-border p-3">
@@ -217,7 +254,7 @@ export function MOMPreview({ onStartNewMOM }: Props) {
           {/* Risks & Concerns */}
           {generatedMOM.risks_and_concerns.length > 0 && (
             <>
-              <SectionTitle title="Risks &amp; Concerns" />
+              <SectionTitle title="Risks & Concerns" icon={ShieldAlert} />
               <div className="space-y-3 text-sm">
                 {generatedMOM.risks_and_concerns.map((r, index) => (
                   <div key={`risk-${index}`} className="rounded-lg border border-border p-3">
@@ -249,7 +286,7 @@ export function MOMPreview({ onStartNewMOM }: Props) {
           {/* Next Steps */}
           {generatedMOM.next_steps && (
             <>
-              <SectionTitle title="Next Steps" />
+              <SectionTitle title="Next Steps" icon={CalendarClock} />
               <div className="rounded-lg border border-border p-3">
                 <EditableArea
                   className="text-sm leading-6"
@@ -335,8 +372,13 @@ function DetailRow({ label, value, onChange }: { label: string; value: string; o
   )
 }
 
-function SectionTitle({ title }: { title: string }) {
-  return <h3 className="mt-6 bg-slate-700 px-3 py-2 text-sm font-bold text-white">{title}</h3>
+function SectionTitle({ title, icon: Icon }: { title: string; icon?: ComponentType<{ className?: string }> }) {
+  return (
+    <h3 className="mt-6 flex items-center gap-2 bg-slate-700 px-3 py-2 text-sm font-bold text-white">
+      {Icon && <Icon className="h-4 w-4 shrink-0" />}
+      <span>{title}</span>
+    </h3>
+  )
 }
 
 function EditableText({ value, onChange, className = '' }: { value: string; onChange: (value: string) => void; className?: string }) {
@@ -361,7 +403,7 @@ function ActionSection({
   if (!items.length) return null
   return (
     <>
-      <SectionTitle title={title} />
+      <SectionTitle title={title} icon={ClipboardCheck} />
       <table className="w-full border-collapse text-sm">
         <thead>
           <tr className="bg-muted">
@@ -395,9 +437,10 @@ function ActionSection({
               </td>
               <td className="border border-border px-2 py-2">
                 <select
-                  className={`w-full rounded-md bg-transparent px-1 py-1 font-medium outline-none ${priorityColor(item.priority)}`}
+                  className={`w-full appearance-none rounded-full border px-2.5 py-1 text-xs font-semibold outline-none transition-colors cursor-pointer ${priorityPillClass(item.priority)}`}
                   value={item.priority}
                   onChange={event => updateActionAt(mom, update, index, { priority: event.target.value as MOMActionItem['priority'] })}
+                  title="Change priority"
                 >
                   <option>High</option>
                   <option>Medium</option>
@@ -477,8 +520,8 @@ function splitList(value: string) {
   return value.split(',').map(item => item.trim()).filter(Boolean)
 }
 
-function priorityColor(priority: MOMActionItem['priority']) {
-  if (priority === 'High') return 'text-red-600'
-  if (priority === 'Low') return 'text-green-600'
-  return 'text-amber-600'
+function priorityPillClass(priority: MOMActionItem['priority']) {
+  if (priority === 'High') return 'border-red-500/40 bg-red-500/10 text-red-700 dark:text-red-300 hover:bg-red-500/20'
+  if (priority === 'Low')  return 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/20'
+  return 'border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300 hover:bg-amber-500/20'
 }

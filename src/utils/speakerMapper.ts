@@ -53,6 +53,22 @@ export const speakerMapper = {
     if (changed) persistToStore()
   },
 
+  assignName(speakerId: number, name: string, role = '') {
+    const cleanName = name.trim()
+    if (!cleanName) return
+
+    const existing = speakerMap.get(speakerId)
+    if (existing?.name === cleanName && existing.role === role) return
+
+    speakerMap.set(speakerId, {
+      id: speakerId,
+      name: cleanName,
+      role: role || existing?.role || '',
+      color: existing?.color ?? SPEAKER_COLORS[colorIndex++ % SPEAKER_COLORS.length],
+    })
+    persistToStore()
+  },
+
   resolve(speakerId: number): string {
     return speakerMap.get(speakerId)?.name ?? `Speaker ${speakerId}`
   },

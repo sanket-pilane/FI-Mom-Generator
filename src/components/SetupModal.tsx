@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -10,15 +10,29 @@ interface Props {
   open: boolean
   onOpenChange: (v: boolean) => void
   onStart: (data: any) => void
+  initialAttendees?: Array<{ name: string; role?: string }>
 }
 
-export function SetupModal({ open, onOpenChange, onStart }: Props) {
+export function SetupModal({ open, onOpenChange, onStart, initialAttendees = [] }: Props) {
   const settings = useSettingsStore()
   const [attendees, setAttendees] = useState(settings.defaultAttendees)
   const [topic, setTopic] = useState('')
   const [extraTerms, setExtraTerms] = useState(settings.domainTerms.join(', '))
   const [newName, setNewName] = useState('')
   const [newRole, setNewRole] = useState('')
+
+  useEffect(() => {
+    if (!open || initialAttendees.length === 0) return
+
+    const existing = new Set(attendees.map(attendee => attendee.name.toLowerCase()))
+    const incoming = initialAttendees
+      .map(attendee => ({ name: attendee.name.trim(), role: attendee.role?.trim() || '' }))
+      .filter(attendee => attendee.name && !existing.has(attendee.name.toLowerCase()))
+
+    if (incoming.length > 0) {
+      setAttendees(current => [...current, ...incoming])
+    }
+  }, [open, initialAttendees, attendees])
 
   const addAttendee = () => {
     if (newName.trim()) {
