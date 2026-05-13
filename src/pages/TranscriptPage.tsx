@@ -9,6 +9,8 @@ import { CheckCircle2, FileText, MessageCircle, Mic, Pencil, Square } from 'luci
 import { useTranscriptStore } from '../store/transcriptStore'
 import { saveCurrentTranscript } from '../utils/saveTranscript'
 import { useState } from 'react'
+import { useLiveInsights } from '../hooks/useLiveInsights'
+import { LiveInsightsWidget } from '../components/LiveInsightsWidget'
 
 interface Props {
   onStartRecording: () => void
@@ -35,6 +37,8 @@ export default function TranscriptPage({
   const isRecording = useTranscriptStore(s => s.isRecording)
   const hasTranscriptContent = useTranscriptStore(s => s.segments.length > 0 || s.interimText.trim().length > 0)
   const noteCount = useTranscriptStore(s => s.notes.length)
+
+  const { triggerInsight, isAnalyzing } = useLiveInsights(isRecording)
 
   const handleSave = async () => {
     try {
@@ -67,6 +71,7 @@ export default function TranscriptPage({
       </div>
       <MeetingAiPanel open={chatOpen} onOpenChange={setChatOpen} />
       <NotesPanel open={notesOpen} onOpenChange={setNotesOpen} />
+      <LiveInsightsWidget />
       <Button
         type="button"
         size="icon-lg"
@@ -109,6 +114,14 @@ export default function TranscriptPage({
             >
               <FileText className="w-4 h-4 mr-1.5" />
               Save Transcript
+            </Button>
+            <Button 
+              variant="outline" 
+              onClick={() => triggerInsight(true)} 
+              disabled={isAnalyzing || !hasTranscriptContent}
+              className="w-full sm:w-auto border-violet-500/30 text-violet-600 hover:bg-violet-50 dark:text-violet-400 dark:hover:bg-violet-900/20"
+            >
+              {isAnalyzing ? <span className="animate-pulse">Analyzing...</span> : 'Test AI Insights'}
             </Button>
             <Button variant="destructive" onClick={onStopRecording} className="w-full sm:w-auto">
               <Square className="w-4 h-4 mr-1.5" />

@@ -35,8 +35,6 @@ export function formatTranscriptAsTxt(
 
     lines.push(`[${ts}]`)
     lines.push(segment.text)
-    if (segment.lowConfidence) lines.push('  ⚠ (low confidence)')
-    if (segment.isRepaired) lines.push('  ✓ (AI corrected)')
     lines.push('')
   })
 

@@ -16,17 +16,20 @@ const MOMPage            = lazy(() => import('./pages/MOMPage'))
 const GeneratedMOMsPage  = lazy(() => import('./pages/GeneratedMOMsPage'))
 const PreMeetingBriefPage = lazy(() => import('./pages/PreMeetingBriefPage'))
 const MOMTemplatesPage   = lazy(() => import('./pages/MOMTemplatesPage'))
+const TasksPage          = lazy(() => import('./pages/TasksPage'))
 import { SetupModal } from './components/SetupModal'
 import { MeetingDetectedBanner } from './components/MeetingDetectedBanner'
 import { MeetingDetectedModal, type MeetingDetectedPayload } from './components/MeetingDetectedModal'
-import { BarChart3, Bot, ClipboardList, FileText, Folder, LayoutTemplate, ListChecks, Settings, Sparkles } from 'lucide-react'
+import { BarChart3, Bot, ClipboardList, FileText, Folder, LayoutTemplate, ListChecks, ListTodo, Settings, Sparkles } from 'lucide-react'
 import { buildLocalSummary } from './utils/meetingAi'
 import { createMeetingFileName, createMeetingTitle, formatMeetingRecord, saveMeetingFile } from './utils/meetingFiles'
 import { saveMeetingToCloud } from './utils/cloudMeetings'
 import { useMOMStore } from './store/momStore'
+import { useTaskStore } from './store/taskStore'
 import { formatTranscriptAsTxt } from './utils/transcriptFormatter'
+import { useTaskNotifications } from './hooks/useTaskNotifications'
 
-type View = 'transcript' | 'mom' | 'generatedMoms' | 'brief' | 'templates' | 'settings' | 'analytics' | 'meetings' | 'insights'
+type View = 'transcript' | 'mom' | 'generatedMoms' | 'brief' | 'templates' | 'tasks' | 'settings' | 'analytics' | 'meetings' | 'insights'
 
 interface ActiveSpeakerPayload {
   platform: string
@@ -57,6 +60,7 @@ const navItems = [
   { id: 'generatedMoms' as const, label: 'Generated MOMs', icon: ListChecks },
   { id: 'brief' as const, label: 'Brief', icon: Sparkles },
   { id: 'templates' as const, label: 'Templates', icon: LayoutTemplate },
+  { id: 'tasks' as const, label: 'Tasks', icon: ListTodo },
   { id: 'meetings' as const, label: 'Meetings', icon: Folder },
   { id: 'analytics' as const, label: 'Analytics', icon: BarChart3 },
   { id: 'insights' as const, label: 'AI Insights', icon: Bot },
@@ -83,6 +87,13 @@ export default function App() {
   const { connect, disconnect, sendChunk, onTranscript } = useDeepgram()
   const { startCapture, stopCapture, toggleMicMute, toggleSystemMute } = useAudioCapture({ onChunk: sendChunk })
   const { startRepairLoop, stopRepairLoop, finalizeRepair } = useGeminiRepair()
+
+  useTaskNotifications()
+
+  useEffect(() => {
+    // Run background cleanups
+    useTaskStore.getState().cleanupOldTasks()
+  }, [])
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', settings.theme === 'dark' || settings.theme === 'purple')
@@ -440,6 +451,7 @@ export default function App() {
               {view === 'generatedMoms' && <GeneratedMOMsPage />}
               {view === 'brief' && <PreMeetingBriefPage />}
               {view === 'templates' && <MOMTemplatesPage />}
+              {view === 'tasks' && <TasksPage />}
               {view === 'meetings' && <MeetingsPage />}
               {view === 'analytics' && <AnalyticsPage />}
               {view === 'insights' && (

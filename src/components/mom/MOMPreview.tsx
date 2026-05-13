@@ -1,4 +1,4 @@
-import { CalendarClock, CheckCircle2, ClipboardCheck, Clipboard, FileText, ListChecks, Loader2, RotateCcw, Sheet, ShieldAlert, Sparkles } from 'lucide-react'
+import { CalendarClock, CheckCircle2, ClipboardCheck, Clipboard, FileText, ListChecks, Loader2, RotateCcw, Sheet, ShieldAlert, Sparkles, Mail } from 'lucide-react'
 import { useState, type ComponentType } from 'react'
 import { Button } from '@/components/ui/button'
 import { useMOMStore } from '../../store/momStore'
@@ -54,6 +54,10 @@ export function MOMPreview({ onStartNewMOM }: Props) {
     window.setTimeout(() => setNotice(''), 3500)
   }
   const runExport = async (type: 'pdf' | 'docx') => {
+    if (!generatedMOM.executive_summary && generatedMOM.action_items.length === 0 && generatedMOM.key_discussions.length === 0) {
+      notify('MOM is empty. Add some content before exporting.')
+      return
+    }
     try {
       const path = type === 'pdf' ? await exportMOMToPDF(generatedMOM) : await exportMOMToDOCX(generatedMOM)
       notify(`MOM ${type.toUpperCase()} saved${path ? `: ${path}` : '.'}`)
@@ -89,6 +93,31 @@ export function MOMPreview({ onStartNewMOM }: Props) {
     }
   }
 
+  const handleEmailMOM = () => {
+    const meta = generatedMOM.metadata
+    const subject = encodeURIComponent(`Minutes of Meeting: ${meta.title || 'Untitled'}`)
+    const supabaseUrl = import.meta.env.VITE_SUPABASE_URL || 'https://your-supabase-project.supabase.co'
+    
+    const bodyText = `Hi team,
+
+Please find the Minutes of Meeting for "${meta.title || 'Untitled'}" below.
+
+Executive Summary:
+${generatedMOM.executive_summary || 'N/A'}
+
+Action Items:
+${generatedMOM.action_items.map(a => `- ${a.task} (Owner: ${a.owner || 'Unassigned'}, Due: ${a.due_date || 'N/A'})`).join('\n')}
+
+View the full document securely on our Cloud Database:
+${supabaseUrl}/rest/v1/mom_ai_meetings?title=eq.${encodeURIComponent(meta.title || 'Untitled')}
+
+Best regards,
+FI MOM AI`
+
+    const gmailUrl = `https://mail.google.com/mail/?view=cm&fs=1&su=${subject}&body=${encodeURIComponent(bodyText)}`
+    window.open(gmailUrl, '_blank')
+  }
+
   const actionGroups = groupActionItems(generatedMOM.action_items)
 
   return (
@@ -109,6 +138,10 @@ export function MOMPreview({ onStartNewMOM }: Props) {
           <Button variant="ghost" onClick={copyText}>
             <Clipboard className="h-4 w-4" />
             Copy to Clipboard
+          </Button>
+          <Button variant="outline" onClick={handleEmailMOM} className="border-blue-500/30 text-blue-600 hover:bg-blue-50 dark:text-blue-400 dark:hover:bg-blue-950/30">
+            <Mail className="h-4 w-4 mr-1.5" />
+            Email MOM
           </Button>
           {sheetsEnabled && (
             <Button

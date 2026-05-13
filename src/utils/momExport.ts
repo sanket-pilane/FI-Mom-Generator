@@ -16,7 +16,7 @@ import {
   VerticalAlign,
   WidthType,
 } from 'docx'
-import { formatAttendees, sanitizeMOMFileName, formatMOMAsText, type GeneratedMOM, type MOMActionItem } from './momFormatter'
+import { formatAttendees, sanitizeMOMFileName, formatMOMAsText, formatMOMAsMarkdown, type GeneratedMOM, type MOMActionItem } from './momFormatter'
 
 // ── Shared constants ────────────────────────────────────────────────────────
 const PDF_MARGIN = 18
@@ -42,6 +42,13 @@ export async function exportMOMToPDF(mom: GeneratedMOM) {
   const m = mom.metadata ?? ({} as GeneratedMOM['metadata'])
 
   let y = PDF_MARGIN
+
+  // ── Document Title ─────────────────────────────────────────────────────
+  doc.setFont('helvetica', 'bold')
+  doc.setFontSize(22)
+  doc.setTextColor(...PDF_TEXT)
+  doc.text(m.title || 'Minutes of Meeting', 105, y + 5, { align: 'center' })
+  y += 18
 
   // ── Meeting Details ────────────────────────────────────────────────────
   y = pdfSectionBar(doc, 'Meeting Details', y)
@@ -182,10 +189,16 @@ export async function exportMOMToDOCX(mom: GeneratedMOM) {
     rows,
   })
 
+  const titleParagraph = new Paragraph({
+    alignment: AlignmentType.CENTER,
+    spacing: { before: 200, after: 400 },
+    children: [new TextRun({ text: m.title || 'Minutes of Meeting', bold: true, size: 48 })],
+  })
+
   const document = new Document({
     sections: [{
       footers: { default: docxFooter() },
-      children: [mainTable],
+      children: [titleParagraph, mainTable],
     }],
   })
 
@@ -197,20 +210,24 @@ export async function copyMOMToClipboard(mom: GeneratedMOM) {
   await navigator.clipboard.writeText(formatMOMAsText(mom))
 }
 
+export async function copyMOMAsMarkdown(mom: GeneratedMOM) {
+  await navigator.clipboard.writeText(formatMOMAsMarkdown(mom))
+}
+
 // ── PDF helpers ──────────────────────────────────────────────────────────────
 
 function pdfSectionBar(doc: jsPDF, title: string, y: number): number {
   if (y + 22 > 280) { doc.addPage(); y = PDF_MARGIN }
   doc.setFillColor(...PDF_BLUE)
-  doc.rect(PDF_MARGIN, y, PDF_INNER_W, 8, 'F')
+  doc.rect(PDF_MARGIN, y, PDF_INNER_W, 10, 'F')
   doc.setFont('helvetica', 'bold')
-  doc.setFontSize(11)
+  doc.setFontSize(16)
   doc.setTextColor(255, 255, 255)
-  doc.text(title, 105, y + 5.6, { align: 'center' })
+  doc.text(title, 105, y + 6.8, { align: 'center' })
   doc.setTextColor(...PDF_TEXT)
   doc.setFont('helvetica', 'normal')
-  ;(doc as any).lastAutoTable = { finalY: y + 8 }
-  return y + 8
+  ;(doc as any).lastAutoTable = { finalY: y + 10 }
+  return y + 10
 }
 
 function pdfLabelValueTable(doc: jsPDF, rows: [string, string][], y: number) {
@@ -253,7 +270,14 @@ function pdfActionTable(doc: jsPDF, items: MOMActionItem[], y: number) {
       if (item.owner) lines.push(`Owner: ${item.owner}`)
       if (item.due_date) lines.push(`Due: ${item.due_date}`)
       lines.push(`Priority: ${(item.priority || 'medium').toLowerCase()}`)
-      return [String(item.serial), lines.join('\n')]
+
+      const p = (item.priority || '').toLowerCase()
+      const color: [number, number, number] = p === 'high' ? [239, 68, 68] : p === 'low' ? [16, 185, 129] : [245, 158, 11]
+
+      return [
+        { content: String(item.serial), styles: { textColor: color } },
+        lines.join('\n')
+      ]
     }),
     tableLineColor: PDF_BORDER,
     tableLineWidth: 0.3,
@@ -317,7 +341,7 @@ function docxSectionHeader(text: string): TableRow {
           new Paragraph({
             alignment: AlignmentType.CENTER,
             spacing: { before: 0, after: 0 },
-            children: [new TextRun({ text, color: 'FFFFFF', bold: true, size: 22 })],
+            children: [new TextRun({ text, color: 'FFFFFF', bold: true, size: 48 })],
           }),
         ],
       }),
@@ -392,10 +416,20 @@ function docxActionRow(item: MOMActionItem): TableRow {
         borders: TABLE_BORDERS,
         margins: CELL_MARGINS,
         verticalAlign: VerticalAlign.CENTER,
-        children: lines.map(line => new Paragraph({
-          spacing: { before: 0, after: 0 },
-          children: [new TextRun({ text: line, color: '111111', size: 20 })],
-        })),
+        children: lines.map(line => {
+          if (line.startsWith('Priority:')) {
+            const p = (item.priority || '').toLowerCase()
+            const color = p === 'high' ? 'EF4444' : p === 'low' ? '10B981' : 'F59E0B'
+            return new Paragraph({
+              spacing: { before: 0, after: 0 },
+              children: [new TextRun({ text: line, color, size: 20 })],
+            })
+          }
+          return new Paragraph({
+            spacing: { before: 0, after: 0 },
+            children: [new TextRun({ text: line, color: '111111', size: 20 })],
+          })
+        }),
       }),
     ],
   })

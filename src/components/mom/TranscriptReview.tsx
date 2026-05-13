@@ -60,6 +60,12 @@ export function TranscriptReview() {
 
   const handleGenerateMOM = async () => {
     try {
+      const quality = evaluateTranscriptQuality(transcriptText)
+      if (!quality.valid) {
+        setProcessingError(quality.reason || 'Transcript quality too low.')
+        return
+      }
+
       const skipRepair = isFullyRepaired && transcriptSource === 'Current transcript'
       let repairedTranscript = transcriptText
 
@@ -221,4 +227,28 @@ function countWordDiff(original: string, repaired: string): number {
     else origMap.set(w, count - 1)
   }
   return changed
+}
+
+function evaluateTranscriptQuality(text: string): { valid: boolean; reason?: string } {
+  const words = text.split(/\s+/).filter(Boolean)
+  const wordCount = words.length
+  
+  if (wordCount < 30) {
+    return { valid: false, reason: `Transcript is too short (${wordCount} words). Minimum 30 words required. Generation aborted to save AI tokens.` }
+  }
+
+  let inaudibleCount = 0
+  for (const word of words) {
+    const w = word.toLowerCase()
+    if (w.includes('[inaudible]') || w.includes('[speaker unknown]') || w === 'inaudible') {
+      inaudibleCount++
+    }
+  }
+
+  const inaudibleRatio = inaudibleCount / wordCount
+  if (inaudibleRatio > 0.2) {
+    return { valid: false, reason: `Transcript contains too much inaudible audio (${Math.round(inaudibleRatio * 100)}%). Generation aborted to save AI tokens.` }
+  }
+
+  return { valid: true }
 }

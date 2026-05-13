@@ -72,6 +72,14 @@ export interface MeetingNote {
   source: 'user' | 'extension'
 }
 
+export interface LiveInsight {
+  id: string
+  type: 'task' | 'clarification'
+  text: string
+  timestamp: number
+  dueDate?: string
+}
+
 export interface SpeakerEntry {
   id: number
   name: string
@@ -96,6 +104,7 @@ interface TranscriptState {
   repairStatus: RepairStatus
   isFullyRepaired: boolean
   notes: MeetingNote[]
+  insights: LiveInsight[]
   addSegment: (data: Omit<TranscriptSegment, 'id' | 'originalText' | 'isRepaired' | 'isManuallyEdited'>) => void
   updateSegment: (id: string, patch: Partial<TranscriptSegment>) => void
   setMeetingContext: (context: { attendees: MeetingAttendee[]; domainTerms: string[]; domainContext: string }) => void
@@ -109,6 +118,8 @@ interface TranscriptState {
   updateSpeakerEntry: (entry: SpeakerEntry) => void
   addNote: (text: string, source?: MeetingNote['source']) => void
   removeNote: (id: string) => void
+  addInsight: (insight: LiveInsight) => void
+  removeInsight: (id: string) => void
   clearAll: () => void
   getLastNSeconds: (n: number) => TranscriptSegment[]
 }
@@ -130,6 +141,7 @@ export const useTranscriptStore = create<TranscriptState>()(
       repairStatus: 'idle',
       isFullyRepaired: false,
       notes: [],
+      insights: [],
 
       addSegment: (data) => set(state => ({
         segments: [...state.segments, {
@@ -194,6 +206,14 @@ export const useTranscriptStore = create<TranscriptState>()(
         notes: state.notes.filter(n => n.id !== id),
       })),
 
+      addInsight: (insight) => set(state => ({
+        insights: [...state.insights, insight]
+      })),
+
+      removeInsight: (id) => set(state => ({
+        insights: state.insights.filter(i => i.id !== id)
+      })),
+
       clearAll: () => set({
         segments: [],
         interimText: '',
@@ -203,6 +223,7 @@ export const useTranscriptStore = create<TranscriptState>()(
         repairStatus: 'idle',
         isFullyRepaired: false,
         notes: [],
+        insights: [],
       }),
 
       getLastNSeconds: (n) => {
