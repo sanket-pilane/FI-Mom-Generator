@@ -12,12 +12,22 @@ window.FiMom.scrapers.zoom = {
   },
 
   openParticipantPanel() {
-    if (document.querySelector('.participants-item, [class*="participants-item"]')) return false;
+    // Already open if any participant item is visible
+    if (document.querySelector([
+      '.participants-item',
+      '[class*="participants-item"]',
+      '[data-participant-id]',
+      '[class*="participant-item"]',
+    ].join(', '))) return false;
+
     return clickFirstVisible([
       '[aria-label*="participants" i]',
       '[aria-label*="participant" i]',
       'button[title*="Participants" i]',
       '[class*="participants" i][role="button"]',
+      // Zoom Web Client 2024+ toolbar icons
+      '[id*="participant" i][role="button"]',
+      'button[data-testid*="participant" i]',
     ]);
   },
 
@@ -26,27 +36,39 @@ window.FiMom.scrapers.zoom = {
     const seen = new Set();
 
     try {
-      // Try primary selector, then fallback variants
+      // Strategy 1: Classic Zoom Web Client selector
       let items = document.querySelectorAll('.participants-item');
+      
+      // Strategy 2: Obfuscated class containing 'participant-item'
+      if (!items.length) items = document.querySelectorAll('[class*="participants-item__item"]');
+      
+      // Strategy 3: Zoom Web Client 2024+ — uses data-participant-id on video tiles
+      if (!items.length) items = document.querySelectorAll('[data-participant-id]');
+      
+      // Strategy 4: Generic fallback — any listitem with an aria-label in a participants region
       if (!items.length) {
-        items = document.querySelectorAll('[class*="participants-item__item"]');
+        const panel = document.querySelector(
+          '[aria-label*="participants" i], [class*="participants-panel" i], [class*="participant-panel" i], [id*="participants" i]'
+        );
+        if (panel) items = panel.querySelectorAll('[role="listitem"], [role="option"], li');
       }
+
+      // Strategy 5: Video tile grid name labels
       if (!items.length) {
-        items = document.querySelectorAll('[data-id][class*="participant"]');
-      }
-      if (!items.length) {
-        items = document.querySelectorAll('[aria-label*="participant" i], [role="listitem"][aria-label]');
+        items = document.querySelectorAll('[class*="video-avatar" i], [class*="participant-video" i], [class*="user-name" i]');
       }
 
       items.forEach(el => {
         const nameEl =
           el.querySelector('.participants-item__display-name') ||
           el.querySelector('[class*="display-name"]') ||
-          el.querySelector('[class*="participant-name"]');
+          el.querySelector('[class*="participant-name"]') ||
+          el.querySelector('[class*="userName"]') ||
+          el.querySelector('[class*="user-name"]');
 
         const raw = nameEl
           ? (nameEl.innerText || nameEl.textContent || '')
-          : (el.getAttribute('aria-label') || el.innerText || el.textContent || '');
+          : (el.getAttribute('aria-label') || el.getAttribute('title') || el.innerText || el.textContent || '');
         const name = cleanZoomParticipantName(raw);
         if (!isValidPersonName(name)) return;
 
@@ -64,24 +86,28 @@ window.FiMom.scrapers.zoom = {
 
   getHost() {
     try {
-      const items = document.querySelectorAll('.participants-item, [class*="participants-item"]');
+      const items = document.querySelectorAll(
+        '.participants-item, [class*="participants-item"], [data-participant-id]'
+      );
       for (const el of items) {
         const hasHostBadge =
           el.querySelector('[aria-label*="host" i]') ||
           el.querySelector('[class*="host-badge"]') ||
-          el.querySelector('[class*="co-host"]');
+          el.querySelector('[class*="co-host"]') ||
+          el.querySelector('[class*="isHost" i]');
 
         if (hasHostBadge) {
           const nameEl =
             el.querySelector('.participants-item__display-name') ||
-            el.querySelector('[class*="display-name"]');
+            el.querySelector('[class*="display-name"]') ||
+            el.querySelector('[class*="user-name"]');
           const candidate = cleanZoomParticipantName(nameEl?.innerText || nameEl?.textContent);
           if (isValidPersonName(candidate)) return candidate;
         }
 
         const label = el.getAttribute('aria-label') || '';
         if (/\bhost\b/i.test(label) && !/co-host/i.test(label)) {
-          const nameEl = el.querySelector('[class*="display-name"]');
+          const nameEl = el.querySelector('[class*="display-name"], [class*="user-name"]');
           const candidate = cleanZoomParticipantName(nameEl?.innerText || nameEl?.textContent || label);
           if (isValidPersonName(candidate)) return candidate;
         }
@@ -123,7 +149,12 @@ window.FiMom.scrapers.zoom = {
   },
 
   getParticipantPanelSelector() {
-    return '.participants-item, [class*="participants-item"], [role="listitem"][aria-label], [aria-label*="participant" i]';
+    return [
+      '.participants-item',
+      '[class*="participants-item"]',
+      '[data-participant-id]',
+      '[role="listitem"][aria-label*="participant" i]',
+    ].join(', ');
   },
 };
 

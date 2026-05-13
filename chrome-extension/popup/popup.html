@@ -233,6 +233,20 @@
     .detected-time {
       font-size: 11px; color: #334155; white-space: nowrap;
     }
+    .btn-refresh {
+      padding: 8px 10px;
+      background: #111827;
+      color: #64748b; border: 1px solid #1e2d3d; border-radius: 7px;
+      font-size: 12px; font-weight: 600;
+      cursor: pointer;
+      transition: background 0.15s, color 0.15s;
+      flex-shrink: 0;
+      display: flex; align-items: center; gap: 5px;
+    }
+    .btn-refresh:hover { background: #1e293b; color: #94a3b8; }
+    .btn-refresh:active { transform: scale(0.97); }
+    .btn-refresh.spinning span { display: inline-block; animation: spin 0.7s linear infinite; }
+    @keyframes spin { to { transform: rotate(360deg); } }
 
     /* ── Scrollbar ───────────────────────────── */
     ::-webkit-scrollbar { width: 4px; }
@@ -299,6 +313,9 @@
     </div>
 
     <div class="footer">
+      <button class="btn-refresh" id="btnRefresh" title="Refresh participants">
+        <span>↻</span> Refresh
+      </button>
       <button class="btn-launch" id="btnLaunch">Launch FI MOM</button>
       <span class="detected-time" id="detectedTime"></span>
     </div>

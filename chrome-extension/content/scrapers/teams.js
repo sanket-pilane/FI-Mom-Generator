@@ -29,13 +29,23 @@ window.FiMom.scrapers.teams = {
   },
 
   openParticipantPanel() {
-    if (document.querySelector('[data-tid="roster-participant"], [data-tid*="participant-item"]')) return false;
+    if (document.querySelector([
+      '[data-tid="roster-participant"]',
+      '[data-tid*="participant-item"]',
+      // New Teams 2024+
+      '[data-testid*="participant" i]',
+      '[class*="participantItem" i]',
+    ].join(', '))) return false;
     return clickFirstVisible([
       '[data-tid*="roster-button" i]',
       '[aria-label*="People" i]',
       '[aria-label*="Participants" i]',
       'button[title*="People" i]',
       'button[title*="Participants" i]',
+      // New Teams 2024+ toolbar
+      '[data-testid*="people" i]',
+      '[data-testid*="roster" i]',
+      'button[id*="roster" i]',
     ]);
   },
 
@@ -44,24 +54,46 @@ window.FiMom.scrapers.teams = {
     const seen = new Set();
 
     try {
-      const participantEls = document.querySelectorAll(
-        '[data-tid="roster-participant"], [data-tid*="participant-item"], [data-tid*="roster"] [role="listitem"], [role="listitem"][aria-label]'
+      // Strategy 1: Old Teams — data-tid attributes
+      let participantEls = document.querySelectorAll(
+        '[data-tid="roster-participant"], [data-tid*="participant-item"], [data-tid*="roster"] [role="listitem"]'
       );
+
+      // Strategy 2: New Teams 2024+ — data-testid attributes
+      if (!participantEls.length) {
+        participantEls = document.querySelectorAll(
+          '[data-testid*="participant" i], [data-testid*="roster-cell" i], [data-testid*="roster-item" i]'
+        );
+      }
+
+      // Strategy 3: Fallback — aria-roledescription or role=listitem inside a people panel
+      if (!participantEls.length) {
+        const panel = document.querySelector(
+          '[aria-label*="People" i], [aria-label*="Participants" i], [data-testid*="roster" i]'
+        );
+        if (panel) {
+          participantEls = panel.querySelectorAll('[role="listitem"], [role="option"], li');
+        }
+      }
 
       participantEls.forEach(el => {
         const nameEl =
           el.querySelector('[data-tid="roster-participant-name"]') ||
           el.querySelector('[data-tid*="participant-name"]') ||
-          el.querySelector('[data-tid*="name"]');
+          el.querySelector('[data-tid*="name"]') ||
+          // New Teams selectors
+          el.querySelector('[data-testid*="name"]') ||
+          el.querySelector('[class*="participantName" i]') ||
+          el.querySelector('[class*="participant-name" i]');
 
         const rawName = nameEl
           ? (nameEl.innerText || nameEl.textContent || '')
-          : (el.getAttribute('aria-label') || el.innerText || el.textContent || '');
+          : (el.getAttribute('aria-label') || el.getAttribute('title') || el.innerText || el.textContent || '');
         const name = cleanTeamsParticipantName(rawName);
         if (!isValidPersonName(name)) return;
 
         const text = el.innerText || el.textContent || el.getAttribute('aria-label') || '';
-        const email = extractEmail(el.getAttribute('data-object-id') || text);
+        const email = extractEmail(el.getAttribute('data-object-id') || el.getAttribute('data-user-id') || text);
 
         const key = window.FiMom.nameUtils.normalizeNameKey(name);
         if (!key || seen.has(key)) return;
@@ -78,18 +110,22 @@ window.FiMom.scrapers.teams = {
   getHost() {
     try {
       const participantEls = document.querySelectorAll(
-        '[data-tid="roster-participant"], [data-tid*="participant-item"]'
+        '[data-tid="roster-participant"], [data-tid*="participant-item"], [data-testid*="participant" i], [data-testid*="roster-item" i]'
       );
 
       for (const el of participantEls) {
         const roleEl =
           el.querySelector('[data-tid="roster-participant-role"]') ||
-          el.querySelector('[data-tid*="role"]');
+          el.querySelector('[data-tid*="role"]') ||
+          el.querySelector('[data-testid*="role" i]') ||
+          el.querySelector('[class*="role" i]');
 
-        if (roleEl && /organizer/i.test(roleEl.innerText || '')) {
+        if (roleEl && /organizer|presenter/i.test(roleEl.innerText || '')) {
           const nameEl =
             el.querySelector('[data-tid="roster-participant-name"]') ||
-            el.querySelector('[data-tid*="name"]');
+            el.querySelector('[data-tid*="name"]') ||
+            el.querySelector('[data-testid*="name" i]') ||
+            el.querySelector('[class*="participantName" i]');
           const candidate = cleanTeamsParticipantName(nameEl?.innerText || nameEl?.textContent);
           if (isValidPersonName(candidate)) return candidate;
         }
@@ -130,7 +166,14 @@ window.FiMom.scrapers.teams = {
   },
 
   getParticipantPanelSelector() {
-    return '[data-tid="roster-participant"], [data-tid*="participant-item"], [data-tid*="roster"] [role="listitem"], [role="listitem"][aria-label]';
+    return [
+      '[data-tid="roster-participant"]',
+      '[data-tid*="participant-item"]',
+      '[data-tid*="roster"] [role="listitem"]',
+      // New Teams 2024+
+      '[data-testid*="participant" i]',
+      '[data-testid*="roster-item" i]',
+    ].join(', ');
   },
 };
 

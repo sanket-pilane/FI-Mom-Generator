@@ -24,13 +24,23 @@ const PLATFORM_LABELS = {
 
 const MEETING_URL_PATTERNS = [
   /^https:\/\/meet\.google\.com\//,
-  /^https:\/\/zoom\.us\/(wc|j)\//,
-  /^https:\/\/app\.zoom\.us\/wc\//,
+  /^https:\/\/zoom\.us\/(wc|j|s)\//,
+  /^https:\/\/app\.zoom\.us\/(wc|j|s)\//,
   /^https:\/\/meeting\.zoho\.(com|in)\//,
   /^https:\/\/zohomeetings\.com\//,
   /^https:\/\/teams\.(microsoft|live)\.com\//,
   /^https:\/\/[^/]+\.webex\.com\/meet\//,
 ];
+
+// Safe wrapper — avoids "No tab with id" when tab was closed
+async function tabExists(tabId) {
+  try {
+    await chrome.tabs.get(tabId);
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 function isMeetingUrl(url) {
   if (!url) return false;
@@ -96,12 +106,18 @@ async function popPayload(key) {
 // ─── Badge ────────────────────────────────────────────────────────────────────
 
 function setBadgeActive(tabId) {
-  chrome.action.setBadgeText({ text: '●', tabId });
-  chrome.action.setBadgeBackgroundColor({ color: '#22c55e', tabId });
+  tabExists(tabId).then(exists => {
+    if (!exists) return;
+    chrome.action.setBadgeText({ text: '●', tabId });
+    chrome.action.setBadgeBackgroundColor({ color: '#22c55e', tabId });
+  });
 }
 
 function clearBadge(tabId) {
-  chrome.action.setBadgeText({ text: '', tabId });
+  tabExists(tabId).then(exists => {
+    if (!exists) return;
+    chrome.action.setBadgeText({ text: '', tabId });
+  });
 }
 
 // ─── Notifications ────────────────────────────────────────────────────────────
@@ -208,12 +224,14 @@ chrome.webNavigation.onCompleted.addListener(
     if (details.frameId !== 0) return; // Top frame only
     setBadgeActive(details.tabId);
   },
-  {
-    url: [
+  { url: [
       { hostEquals: 'meet.google.com' },
       { hostEquals: 'zoom.us', pathContains: '/wc/' },
       { hostEquals: 'zoom.us', pathContains: '/j/' },
+      { hostEquals: 'zoom.us', pathContains: '/s/' },
       { hostEquals: 'app.zoom.us', pathContains: '/wc/' },
+      { hostEquals: 'app.zoom.us', pathContains: '/j/' },
+      { hostEquals: 'app.zoom.us', pathContains: '/s/' },
       { hostEquals: 'meeting.zoho.com' },
       { hostEquals: 'meeting.zoho.in' },
       { hostEquals: 'zohomeetings.com' },
@@ -235,6 +253,56 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message.type === 'LAUNCH_APP') {
     getSession('currentMeeting').then(meeting => launchApp(meeting));
     return;
+  }
+
+  if (message.type === 'REFRESH_PARTICIPANTS') {
+    // Re-inject the content script's participant scraper on the meeting tab
+    getSession('currentMeeting').then(async meeting => {
+      if (!meeting?.tabId) { sendResponse({ ok: false, reason: 'no active meeting' }); return; }
+      const exists = await tabExists(meeting.tabId);
+      if (!exists) { sendResponse({ ok: false, reason: 'tab closed' }); return; }
+      try {
+        await chrome.scripting.executeScript({
+          target: { tabId: meeting.tabId },
+          func: () => {
+            // Reset the init flag so the scraper can re-run
+            window.__fiMomInitialized = false;
+            // Force immediate re-scrape via the already-loaded scraper
+            const ns = window.FiMom;
+            if (!ns?.scrapers) return;
+            const host = location.hostname;
+            const scraperMap = {
+              'meet.google.com': ns.scrapers.googleMeet,
+              'zoom.us': ns.scrapers.zoom,
+              'app.zoom.us': ns.scrapers.zoom,
+              'teams.microsoft.com': ns.scrapers.teams,
+              'teams.live.com': ns.scrapers.teams,
+            };
+            const scraper = scraperMap[host];
+            if (!scraper) return;
+            const members = scraper.getMembers();
+            const host_ = scraper.getHost();
+            if (members.length > 0 || host_) {
+              chrome.runtime.sendMessage({
+                type: 'SCRAPE_UPDATE',
+                payload: {
+                  platform: scraper.platform,
+                  meetingUrl: location.href,
+                  meetingId: scraper.getMeetingId(location.href),
+                  host: host_,
+                  members,
+                  detectedAt: new Date().toISOString(),
+                }
+              });
+            }
+          },
+        });
+        sendResponse({ ok: true });
+      } catch (err) {
+        sendResponse({ ok: false, reason: err.message });
+      }
+    });
+    return true;
   }
 
   if (message.type === 'AI_CHAT_REQUEST') {

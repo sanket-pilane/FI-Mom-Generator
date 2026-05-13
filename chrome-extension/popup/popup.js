@@ -46,6 +46,7 @@ const $membersHeader = document.getElementById('membersHeader');
 const $membersArrow  = document.getElementById('membersArrow');
 const $membersList   = document.getElementById('membersList');
 const $btnLaunch     = document.getElementById('btnLaunch');
+const $btnRefresh    = document.getElementById('btnRefresh');
 const $detectedTime  = document.getElementById('detectedTime');
 
 // ─── Render ───────────────────────────────────────────────────────────────────
@@ -167,6 +168,24 @@ $btnLaunch.addEventListener('click', () => {
     $btnLaunch.textContent = 'Launch FI MOM';
     $btnLaunch.disabled = false;
   }, 2500);
+});
+
+// ─── Refresh Participants button ──────────────────────────────────────────────
+
+$btnRefresh?.addEventListener('click', async () => {
+  $btnRefresh.classList.add('spinning');
+  $btnRefresh.disabled = true;
+  try {
+    const res = await chrome.runtime.sendMessage({ type: 'REFRESH_PARTICIPANTS' });
+    if (res?.ok) {
+      // Wait briefly for the SCRAPE_UPDATE to come back, then reload state
+      setTimeout(loadState, 1200);
+    }
+  } catch (_) {}
+  setTimeout(() => {
+    $btnRefresh.classList.remove('spinning');
+    $btnRefresh.disabled = false;
+  }, 2000);
 });
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
