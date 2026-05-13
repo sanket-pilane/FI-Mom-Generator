@@ -65,11 +65,11 @@ export function TranscriptReview() {
 
       if (!skipRepair) {
         setProcessing('Repairing transcript...')
-        repairedTranscript = await repairTranscriptForMOM(transcriptText, {
-          attendees,
-          domainTerms,
-          domainContext,
-        })
+        repairedTranscript = await repairTranscriptForMOM(
+          transcriptText,
+          { attendees, domainTerms, domainContext },
+          msg => setProcessing(msg),
+        )
         setRepairChanges(countWordDiff(transcriptText, repairedTranscript))
         setShowOriginal(false)
       }

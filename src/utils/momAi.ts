@@ -6,6 +6,8 @@ import { useSettingsStore } from '../store/settingsStore'
 import { callLLM, streamLLM, isLLMConfigured } from './llmClient'
 
 const MAX_TRANSCRIPT_CHARS = 200_000
+const REPAIR_CHUNK_CHARS = 22_000
+const REPAIR_MIN_OUTPUT_RATIO = 0.3
 
 
 interface MOMContext {
@@ -24,18 +26,73 @@ function truncateTranscriptIfNeeded(transcript: string): { text: string; truncat
   return { text: note + trimmed, truncated: true }
 }
 
-export async function repairTranscriptForMOM(transcript: string, context: MOMContext) {
-  const { text } = truncateTranscriptIfNeeded(transcript)
-  const languageMode = useSettingsStore.getState().language
+function splitTranscriptIntoChunks(transcript: string, maxChars: number): string[] {
+  if (transcript.length <= maxChars) return [transcript]
+
+  const lines = transcript.split('\n')
+  const chunks: string[] = []
+  let buf = ''
+
+  for (const line of lines) {
+    if (buf.length + line.length + 1 > maxChars && buf.length > 0) {
+      chunks.push(buf)
+      buf = ''
+    }
+    buf += (buf ? '\n' : '') + line
+  }
+  if (buf) chunks.push(buf)
+  return chunks
+}
+
+async function repairChunk(chunk: string, context: MOMContext, languageMode: string): Promise<string> {
   const prompt = MOM_PROMPTS.transcriptRepair({
-    transcript: text,
+    transcript: chunk,
     attendees: context.attendees,
     domainTerms: context.domainTerms,
     domainContext: context.domainContext,
     languageMode,
   })
-  const repaired = await callLLM(prompt, { temperature: 0.05, maxOutputTokens: 8192 })
-  return repaired.trim() || transcript
+  try {
+    const repaired = (await callLLM(prompt, { temperature: 0.05, maxOutputTokens: 8192 })).trim()
+    if (!repaired) return chunk
+    if (repaired.length < chunk.length * REPAIR_MIN_OUTPUT_RATIO) {
+      console.warn(`[repair] output shrunk ${chunk.length} → ${repaired.length}, using original chunk`)
+      return chunk
+    }
+    return repaired
+  } catch (err) {
+    console.warn('[repair] chunk repair failed, using original:', err)
+    return chunk
+  }
+}
+
+export async function repairTranscriptForMOM(
+  transcript: string,
+  context: MOMContext,
+  onProgress?: (message: string) => void,
+) {
+  const { text } = truncateTranscriptIfNeeded(transcript)
+  const languageMode = useSettingsStore.getState().language
+  const chunks = splitTranscriptIntoChunks(text, REPAIR_CHUNK_CHARS)
+
+  if (chunks.length === 1) {
+    onProgress?.('Repairing transcript...')
+    return repairChunk(chunks[0], context, languageMode)
+  }
+
+  let done = 0
+  const total = chunks.length
+  onProgress?.(`Repairing transcript (0/${total} chunks)...`)
+
+  const repaired = await Promise.all(
+    chunks.map(async chunk => {
+      const result = await repairChunk(chunk, context, languageMode)
+      done++
+      onProgress?.(`Repairing transcript (${done}/${total} chunks)...`)
+      return result
+    }),
+  )
+  return repaired.join('\n')
 }
 
 export async function detectMOMGaps(repairedTranscript: string, _geminiApiKey: string): Promise<GapAnalysis> {

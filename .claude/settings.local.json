@@ -10,7 +10,9 @@
       "PowerShell(python -c \"import openpyxl; wb = openpyxl.load_workbook\\('D:\\\\Playground\\\\Games\\\\FI mom\\\\mom-ai\\\\data\\\\Sakthi Workshop MOM.xlsx'\\); print\\(f'Sheet names: {wb.sheetnames}'\\); ws = wb.active; print\\(f'Sheet: {ws.title}'\\); print\\(f'Dimensions: {ws.dimensions}'\\); print\\('\\\\nFirst 30 rows:'\\); [print\\(f'Row {i}: {[cell.value for cell in row]}'\\) for i, row in enumerate\\(ws.iter_rows\\(min_row=1, max_row=30, values_only=False\\), 1\\)]\")",
       "Bash(npm list *)",
       "Bash(npm install *)",
-      "Bash(findstr /C:\"sonner\" package.json package-lock.json)"
+      "Bash(findstr /C:\"sonner\" package.json package-lock.json)",
+      "Bash(unzip -p MOM_Weekly_Team_Meeting_11052026.docx word/document.xml)",
+      "Bash(python -c ' *)"
     ]
   }
 }

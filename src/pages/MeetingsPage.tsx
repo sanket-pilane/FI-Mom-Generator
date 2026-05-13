@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from 'react'
-import { ArrowLeft, Calendar, Cloud, CloudOff, FileText, Folder, RefreshCw, Search, Trash2, Users } from 'lucide-react'
+import { ArrowLeft, Calendar, Cloud, CloudOff, FileText, Folder, LayoutGrid, List, RefreshCw, Search, Trash2, Users } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { ScrollArea } from '@/components/ui/scroll-area'
+import { CalendarView, type CalendarItem } from '../components/CalendarView'
 import { useMeetingStore, type MeetingRecord } from '../store/meetingStore'
 import { useMOMArchiveStore } from '../store/momArchiveStore'
 import { fetchCloudMeetings, isCloudMeetingsConfigured } from '../utils/cloudMeetings'
@@ -21,6 +22,11 @@ export default function MeetingsPage() {
   const [attendee, setAttendee] = useState('all')
   const [fromDate, setFromDate] = useState('')
   const [toDate, setToDate] = useState('')
+  const [view, setView] = useState<'list' | 'calendar'>('list')
+  const [calendarCursor, setCalendarCursor] = useState(() => {
+    const now = new Date()
+    return new Date(now.getFullYear(), now.getMonth(), 1)
+  })
   const selectedMeeting = useMemo(
     () => meetings.find(meeting => meeting.id === selectedId) ?? null,
     [meetings, selectedId]
@@ -77,10 +83,32 @@ export default function MeetingsPage() {
           <h1 className="text-lg font-semibold">Meeting History</h1>
           <p className="text-sm text-muted-foreground">Search transcripts and generated MOMs across all saved meetings.</p>
         </div>
-        <Button variant="outline" onClick={refreshCloudMeetings}>
-          <RefreshCw className="h-4 w-4" />
-          Refresh Cloud
-        </Button>
+        <div className="flex items-center gap-2">
+          <div className="flex items-center rounded-lg border border-border bg-card p-0.5">
+            <Button
+              variant={view === 'list' ? 'default' : 'ghost'}
+              size="sm"
+              onClick={() => setView('list')}
+              className="h-7 gap-1.5 px-3 text-xs"
+            >
+              <List className="h-3.5 w-3.5" />
+              List
+            </Button>
+            <Button
+              variant={view === 'calendar' ? 'default' : 'ghost'}
+              size="sm"
+              onClick={() => setView('calendar')}
+              className="h-7 gap-1.5 px-3 text-xs"
+            >
+              <LayoutGrid className="h-3.5 w-3.5" />
+              Calendar
+            </Button>
+          </div>
+          <Button variant="outline" onClick={refreshCloudMeetings}>
+            <RefreshCw className="h-4 w-4" />
+            Refresh Cloud
+          </Button>
+        </div>
       </div>
 
       {syncMessage && (
@@ -109,6 +137,22 @@ export default function MeetingsPage() {
         <input type="date" value={toDate} onChange={event => setToDate(event.target.value)} className="h-9 rounded-lg border border-border bg-card px-3 text-sm outline-none" />
       </div>
 
+      {view === 'calendar' && (
+        <CalendarView
+          items={filteredMeetings.map<CalendarItem>(meeting => ({
+            id: meeting.id,
+            date: new Date(meeting.startedAt ?? meeting.createdAt),
+            title: meeting.title || 'Untitled',
+            subtitle: new Date(meeting.startedAt ?? meeting.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+          }))}
+          cursor={calendarCursor}
+          onCursorChange={setCalendarCursor}
+          onItemClick={setSelectedId}
+          emptyDayLabel="No meetings on this day."
+        />
+      )}
+
+      {view === 'list' && (
       <ScrollArea className="min-h-0 flex-1">
         <div className="mx-auto w-full max-w-5xl space-y-3 px-6 py-5">
           {filteredMeetings.length === 0 && (
@@ -186,6 +230,7 @@ export default function MeetingsPage() {
           ))}
         </div>
       </ScrollArea>
+      )}
     </div>
   )
 }
@@ -280,13 +325,14 @@ function unique(values: string[]) {
 
 function findRelatedMOMs(meeting: MeetingRecord, records: ReturnType<typeof useMOMArchiveStore.getState>['moms']) {
   const meetingDate = new Date(meeting.startedAt ?? meeting.createdAt).toLocaleDateString()
-  const meetingTitle = meeting.title.toLowerCase()
+  const meetingTitle = (meeting.title || '').toLowerCase()
   return records.filter(record => {
+    if (!record) return false
     const recordDate = record.meetingDate ? new Date(record.meetingDate).toLocaleDateString() : ''
-    const recordTitle = record.title.toLowerCase()
+    const recordTitle = (record.title || '').toLowerCase()
     return (recordDate && recordDate === meetingDate)
-      || recordTitle.includes(meetingTitle)
-      || meetingTitle.includes(recordTitle)
+      || (recordTitle && meetingTitle && recordTitle.includes(meetingTitle))
+      || (recordTitle && meetingTitle && meetingTitle.includes(recordTitle))
   })
 }
 

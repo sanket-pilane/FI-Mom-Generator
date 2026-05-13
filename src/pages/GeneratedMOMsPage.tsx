@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from 'react'
-import { ArrowLeft, Cloud, CloudOff, FileText, RefreshCw, Trash2 } from 'lucide-react'
+import { ArrowLeft, Cloud, CloudOff, FileText, LayoutGrid, List, RefreshCw, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { ScrollArea } from '@/components/ui/scroll-area'
+import { CalendarView, type CalendarItem } from '../components/CalendarView'
 import { useMOMArchiveStore, type GeneratedMOMRecord } from '../store/momArchiveStore'
 import { fetchCloudMOMs, isCloudMOMsConfigured } from '../utils/cloudMoms'
 import { formatMOMAsText } from '../utils/momFormatter'
@@ -13,7 +14,19 @@ export default function GeneratedMOMsPage() {
   const upsertGeneratedMOMs = useMOMArchiveStore(s => s.upsertGeneratedMOMs)
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [message, setMessage] = useState('')
+  const [view, setView] = useState<'list' | 'calendar'>('list')
+  const [calendarCursor, setCalendarCursor] = useState(() => {
+    const now = new Date()
+    return new Date(now.getFullYear(), now.getMonth(), 1)
+  })
   const selected = useMemo(() => moms.find(record => record.id === selectedId) ?? null, [moms, selectedId])
+
+  const calendarItems = useMemo<CalendarItem[]>(() => moms.map(record => ({
+    id: record.id,
+    date: parseMOMDate(record),
+    title: record.title || 'Untitled MOM',
+    subtitle: record.meetingDate || undefined,
+  })), [moms])
 
   const refreshCloudMOMs = async () => {
     if (!isCloudMOMsConfigured()) {
@@ -45,14 +58,47 @@ export default function GeneratedMOMsPage() {
           <h1 className="text-lg font-semibold">Generated MOMs</h1>
           <p className="text-sm text-muted-foreground">All generated MOM reports saved locally and synced to Supabase when configured.</p>
         </div>
-        <Button variant="outline" onClick={refreshCloudMOMs}>
-          <RefreshCw className="h-4 w-4" />
-          Refresh Cloud
-        </Button>
+        <div className="flex items-center gap-2">
+          <div className="flex items-center rounded-lg border border-border bg-card p-0.5">
+            <Button
+              variant={view === 'list' ? 'default' : 'ghost'}
+              size="sm"
+              onClick={() => setView('list')}
+              className="h-7 gap-1.5 px-3 text-xs"
+            >
+              <List className="h-3.5 w-3.5" />
+              List
+            </Button>
+            <Button
+              variant={view === 'calendar' ? 'default' : 'ghost'}
+              size="sm"
+              onClick={() => setView('calendar')}
+              className="h-7 gap-1.5 px-3 text-xs"
+            >
+              <LayoutGrid className="h-3.5 w-3.5" />
+              Calendar
+            </Button>
+          </div>
+          <Button variant="outline" onClick={refreshCloudMOMs}>
+            <RefreshCw className="h-4 w-4" />
+            Refresh Cloud
+          </Button>
+        </div>
       </div>
 
       {message && <div className="shrink-0 border-b border-border px-6 py-2 text-xs text-muted-foreground">{message}</div>}
 
+      {view === 'calendar' && (
+        <CalendarView
+          items={calendarItems}
+          cursor={calendarCursor}
+          onCursorChange={setCalendarCursor}
+          onItemClick={setSelectedId}
+          emptyDayLabel="No MOMs on this day."
+        />
+      )}
+
+      {view === 'list' && (
       <ScrollArea className="min-h-0 flex-1">
         <div className="mx-auto w-full max-w-5xl space-y-3 px-6 py-5">
           {moms.length === 0 && (
@@ -106,8 +152,18 @@ export default function GeneratedMOMsPage() {
           ))}
         </div>
       </ScrollArea>
+      )}
     </div>
   )
+}
+
+function parseMOMDate(record: GeneratedMOMRecord): Date {
+  const raw = record.meetingDate
+  if (raw) {
+    const parsed = new Date(raw)
+    if (!isNaN(parsed.getTime())) return parsed
+  }
+  return new Date(record.createdAt)
 }
 
 function GeneratedMOMDetail({ record, onBack }: { record: GeneratedMOMRecord; onBack: () => void }) {

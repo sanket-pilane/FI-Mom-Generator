@@ -66,9 +66,10 @@ export interface GeneratedMOM {
   clarification_questions: MOMClarificationQuestion[]
 }
 
-export function formatMOMAsText(mom: GeneratedMOM): string {
+export function formatMOMAsText(mom: GeneratedMOM | null | undefined): string {
+  if (!mom) return ''
   const lines: string[] = []
-  const m = mom.metadata
+  const m = mom.metadata ?? ({} as GeneratedMOM['metadata'])
   lines.push(m.title || 'Minutes of Meeting')
   lines.push(`Date: ${m.date || '–'}`)
   lines.push(`Time: ${m.date_time || '–'}`)
@@ -77,15 +78,15 @@ export function formatMOMAsText(mom: GeneratedMOM): string {
   lines.push(`Recording: ${m.meeting_recording || 'Not provided'}`)
   if (m.facilitator) lines.push(`Facilitator: ${m.facilitator}`)
   if (m.duration) lines.push(`Duration: ${m.duration}`)
-  lines.push(`Attendees: ${formatAttendees(m.attendees)}`)
-  if (mom.agenda_items.length) lines.push(`Agenda: ${mom.agenda_items.join(', ')}`)
+  lines.push(`Attendees: ${formatAttendees(m.attendees ?? [])}`)
+  if (mom.agenda_items?.length) lines.push(`Agenda: ${mom.agenda_items.join(', ')}`)
   lines.push('')
   if (mom.executive_summary) {
     lines.push('Executive Summary')
     lines.push(mom.executive_summary)
     lines.push('')
   }
-  if (mom.key_discussions.length) {
+  if (mom.key_discussions?.length) {
     lines.push('Key Discussions')
     mom.key_discussions.forEach(d => {
       lines.push(`- ${d.topic}`)
@@ -94,12 +95,12 @@ export function formatMOMAsText(mom: GeneratedMOM): string {
     })
     lines.push('')
   }
-  if (mom.decisions.length) {
+  if (mom.decisions?.length) {
     lines.push('Decisions')
     mom.decisions.forEach(d => lines.push(`- ${d.decision} (By: ${d.decided_by}) – ${d.rationale}`))
     lines.push('')
   }
-  if (mom.action_items.length) {
+  if (mom.action_items?.length) {
     const groups: Record<string, MOMActionItem[]> = {}
     mom.action_items.forEach(item => {
       const key = item.group || 'General'
@@ -116,7 +117,7 @@ export function formatMOMAsText(mom: GeneratedMOM): string {
       lines.push('')
     }
   }
-  if (mom.risks_and_concerns.length) {
+  if (mom.risks_and_concerns?.length) {
     lines.push('Risks & Concerns')
     mom.risks_and_concerns.forEach(r => {
       lines.push(`- ${r.risk}`)
@@ -142,7 +143,7 @@ export function formatAttendees(attendees: MOMAttendee[]) {
 }
 
 export function sanitizeMOMFileName(mom: GeneratedMOM, extension: 'pdf' | 'docx') {
-  const title = (mom.metadata.title || 'Meeting').replace(/[^a-z0-9]+/gi, '_').replace(/^_|_$/g, '')
-  const date = (mom.metadata.date || new Date().toISOString().slice(0, 10)).replace(/[^a-z0-9]+/gi, '_')
+  const title = (mom.metadata?.title || 'Meeting').replace(/[^a-z0-9]+/gi, '_').replace(/^_|_$/g, '')
+  const date = (mom.metadata?.date || new Date().toISOString().slice(0, 10)).replace(/[^a-z0-9]+/gi, '_')
   return `MOM_${title}_${date}.${extension}`
 }

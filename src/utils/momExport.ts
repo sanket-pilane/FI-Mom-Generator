@@ -5,147 +5,104 @@ import {
   BorderStyle,
   Document,
   Footer,
+  HeightRule,
+  PageNumber,
   Packer,
   Paragraph,
   Table,
   TableCell,
   TableRow,
   TextRun,
+  VerticalAlign,
   WidthType,
 } from 'docx'
 import { formatAttendees, sanitizeMOMFileName, formatMOMAsText, type GeneratedMOM, type MOMActionItem } from './momFormatter'
 
 // ── Shared constants ────────────────────────────────────────────────────────
-const PDF_MARGIN = 20
-const PDF_LABEL_W = 52
-const PDF_VALUE_W = 118
-const PDF_BLUE: [number, number, number] = [26, 88, 161]
+const PDF_MARGIN = 18
+const PDF_INNER_W = 174
+const PDF_LABEL_W = 38
+const PDF_VALUE_W = PDF_INNER_W - PDF_LABEL_W
+const PDF_BLUE: [number, number, number] = [11, 93, 153]
 const PDF_LABEL_BG: [number, number, number] = [245, 247, 250]
-const DOCX_BLUE = '1A58A1'
+const PDF_BORDER: [number, number, number] = [85, 85, 85]
+const PDF_TEXT: [number, number, number] = [17, 17, 17]
+const PDF_GREY_TEXT: [number, number, number] = [110, 110, 110]
+
+const DOCX_BLUE = '0B5D99'
 const DOCX_LABEL_BG = 'F5F7FA'
-const DOCX_BORDER = { style: BorderStyle.SINGLE, size: 1, color: 'D2DAE6' }
+const DOCX_BORDER = { style: BorderStyle.SINGLE, size: 6, color: '555555' }
 const TABLE_BORDERS = { top: DOCX_BORDER, bottom: DOCX_BORDER, left: DOCX_BORDER, right: DOCX_BORDER, insideH: DOCX_BORDER, insideV: DOCX_BORDER }
+const CELL_MARGINS = { top: 80, bottom: 80, left: 80, right: 80 }
 
 // ── PDF export ──────────────────────────────────────────────────────────────
 
 export async function exportMOMToPDF(mom: GeneratedMOM) {
   const doc = new jsPDF({ unit: 'mm', format: 'a4' })
-  const m = mom.metadata
+  const m = mom.metadata ?? ({} as GeneratedMOM['metadata'])
+
+  let y = PDF_MARGIN
 
   // ── Meeting Details ────────────────────────────────────────────────────
-  pdfSectionBar(doc, 'Meeting Details', PDF_MARGIN)
-  autoTable(doc, {
-    startY: pdfY(doc),
-    margin: { left: PDF_MARGIN, right: PDF_MARGIN },
-    styles: tableBodyStyle(),
-    columnStyles: { 0: { fontStyle: 'bold', cellWidth: PDF_LABEL_W, fillColor: PDF_LABEL_BG }, 1: { cellWidth: PDF_VALUE_W } },
-    body: [
-      ['Meeting Title', m.title || '–'],
-      ['Meeting Type', m.meeting_type || '–'],
-      ['Date & Time', joinDatetime(m.date, m.date_time)],
-      ['Mode', m.mode || '–'],
-      ['Recording', m.meeting_recording || '–'],
-      ...(m.facilitator ? [['Facilitator', m.facilitator] as [string, string]] : []),
-      ...(m.duration ? [['Duration', m.duration] as [string, string]] : []),
-      ['Attendees', formatAttendees(m.attendees)],
-      ['Agenda', mom.agenda_items.join(', ') || '–'],
-    ],
-    tableLineColor: [210, 218, 230],
-    tableLineWidth: 0.25,
-  })
+  y = pdfSectionBar(doc, 'Meeting Details', y)
+  pdfLabelValueTable(doc, [
+    ['Meeting Title', m.title || '–'],
+    ['Meeting date and time', joinDatetime(m.date, m.date_time)],
+    ['Mode', m.mode || '–'],
+    ['Meeting Recording', m.meeting_recording || '–'],
+    ['Meeting attendees', formatAttendees(m.attendees ?? [])],
+    ['Agenda', mom.agenda_items?.join(', ') || '–'],
+    ...(m.facilitator ? [['Facilitator', m.facilitator] as [string, string]] : []),
+    ...(m.duration ? [['Duration', m.duration] as [string, string]] : []),
+  ], y)
 
   // ── Executive Summary ──────────────────────────────────────────────────
   if (mom.executive_summary) {
-    pdfSectionBar(doc, 'Executive Summary', pdfY(doc) + 7)
-    autoTable(doc, {
-      startY: pdfY(doc),
-      margin: { left: PDF_MARGIN, right: PDF_MARGIN },
-      styles: tableBodyStyle(),
-      body: [[mom.executive_summary]],
-      tableLineColor: [210, 218, 230],
-      tableLineWidth: 0.25,
-    })
+    y = pdfSectionBar(doc, 'Executive Summary', pdfY(doc))
+    pdfFullRow(doc, mom.executive_summary, y)
   }
 
-  // ── Key Discussions ────────────────────────────────────────────────────
-  if (mom.key_discussions.length) {
-    pdfSectionBar(doc, 'Key Discussions', pdfY(doc) + 7)
-    const body: [string, string][] = mom.key_discussions.map(d => [
+  // ── Points Discussed ───────────────────────────────────────────────────
+  if (mom.key_discussions?.length) {
+    y = pdfSectionBar(doc, 'Points Discussed', pdfY(doc))
+    pdfLabelValueTable(doc, mom.key_discussions.map(d => [
       d.topic,
       d.outcome ? `${d.summary}\nOutcome: ${d.outcome}` : d.summary,
-    ])
-    autoTable(doc, {
-      startY: pdfY(doc),
-      margin: { left: PDF_MARGIN, right: PDF_MARGIN },
-      styles: tableBodyStyle(),
-      columnStyles: { 0: { fontStyle: 'bold', cellWidth: PDF_LABEL_W, fillColor: PDF_LABEL_BG }, 1: { cellWidth: PDF_VALUE_W } },
-      body,
-      tableLineColor: [210, 218, 230],
-      tableLineWidth: 0.25,
-    })
+    ] as [string, string]), y)
   }
 
-  // ── Decisions ──────────────────────────────────────────────────────────
-  if (mom.decisions.length) {
-    pdfSectionBar(doc, 'Decisions', pdfY(doc) + 7)
-    autoTable(doc, {
-      startY: pdfY(doc),
-      margin: { left: PDF_MARGIN, right: PDF_MARGIN },
-      styles: tableBodyStyle(),
-      columnStyles: { 0: { fontStyle: 'bold', cellWidth: PDF_LABEL_W, fillColor: PDF_LABEL_BG }, 1: { cellWidth: PDF_VALUE_W } },
-      body: mom.decisions.map(d => [d.decision, `By: ${d.decided_by}\n${d.rationale}`] as [string, string]),
-      tableLineColor: [210, 218, 230],
-      tableLineWidth: 0.25,
-    })
+  // ── Decisions (label/value row, not section header per reference) ──────
+  if (mom.decisions?.length) {
+    const decisionsText = mom.decisions
+      .map(d => `${d.decision} (By: ${d.decided_by}) - ${d.rationale}`)
+      .join('\n')
+    pdfLabelValueTable(doc, [['Decisions', decisionsText]], pdfY(doc))
   }
 
   // ── Action Items (grouped) ─────────────────────────────────────────────
-  const actionGroups = groupActionItems(mom.action_items)
+  const actionGroups = groupActionItems(mom.action_items ?? [])
   for (const [group, items] of Object.entries(actionGroups)) {
-    pdfSectionBar(doc, `Action Items – ${group}`, pdfY(doc) + 7)
-    pdfActionTable(doc, items, pdfY(doc))
+    y = pdfSectionBar(doc, `Action items for ${group}`, pdfY(doc))
+    pdfActionTable(doc, items, y)
   }
 
   // ── Risks & Concerns ──────────────────────────────────────────────────
-  if (mom.risks_and_concerns.length) {
-    pdfSectionBar(doc, 'Risks & Concerns', pdfY(doc) + 7)
-    autoTable(doc, {
-      startY: pdfY(doc),
-      margin: { left: PDF_MARGIN, right: PDF_MARGIN },
-      styles: tableBodyStyle(),
-      columnStyles: { 0: { fontStyle: 'bold', cellWidth: PDF_LABEL_W, fillColor: PDF_LABEL_BG }, 1: { cellWidth: PDF_VALUE_W } },
-      body: mom.risks_and_concerns.map(r => {
-        const details = [r.raised_by && `Raised by: ${r.raised_by}`, r.impact && `Impact: ${r.impact}`].filter(Boolean).join('\n')
-        return [r.risk, details || '–'] as [string, string]
-      }),
-      tableLineColor: [210, 218, 230],
-      tableLineWidth: 0.25,
-    })
+  if (mom.risks_and_concerns?.length) {
+    y = pdfSectionBar(doc, 'Risks & Concerns', pdfY(doc))
+    pdfLabelValueTable(doc, mom.risks_and_concerns.map(r => {
+      const details = [r.raised_by && `Raised by: ${r.raised_by}`, r.impact && `Impact: ${r.impact}`].filter(Boolean).join('\n')
+      return [r.risk, details || '–'] as [string, string]
+    }), y)
   }
 
   // ── Next Steps ─────────────────────────────────────────────────────────
   if (mom.next_steps) {
-    pdfSectionBar(doc, 'Next Steps', pdfY(doc) + 7)
-    autoTable(doc, {
-      startY: pdfY(doc),
-      margin: { left: PDF_MARGIN, right: PDF_MARGIN },
-      styles: tableBodyStyle(),
-      body: [[mom.next_steps]],
-      tableLineColor: [210, 218, 230],
-      tableLineWidth: 0.25,
-    })
+    y = pdfSectionBar(doc, 'Next Steps', pdfY(doc))
+    pdfFullRow(doc, mom.next_steps, y)
   }
 
   // ── Next Meeting ───────────────────────────────────────────────────────
-  pdfSectionBar(doc, 'Next Meeting', pdfY(doc) + 7)
-  autoTable(doc, {
-    startY: pdfY(doc),
-    margin: { left: PDF_MARGIN, right: PDF_MARGIN },
-    styles: tableBodyStyle(),
-    body: [[mom.next_meeting || 'Not decided']],
-    tableLineColor: [210, 218, 230],
-    tableLineWidth: 0.25,
-  })
+  pdfLabelValueTable(doc, [['Next Meeting', mom.next_meeting || 'Not decided']], pdfY(doc))
 
   addPdfFooters(doc)
   return saveBinary(sanitizeMOMFileName(mom, 'pdf'), doc.output('arraybuffer'), 'application/pdf')
@@ -154,91 +111,81 @@ export async function exportMOMToPDF(mom: GeneratedMOM) {
 // ── DOCX export ─────────────────────────────────────────────────────────────
 
 export async function exportMOMToDOCX(mom: GeneratedMOM) {
-  const m = mom.metadata
-  const actionGroups = groupActionItems(mom.action_items)
+  const m = mom.metadata ?? ({} as GeneratedMOM['metadata'])
+  const actionGroups = groupActionItems(mom.action_items ?? [])
 
-  const detailRows: TableRow[] = [
-    docxHeaderRow('Meeting Details'),
-    docxDataRow('Meeting Title', m.title || '–'),
-    docxDataRow('Meeting Type', m.meeting_type || '–'),
-    docxDataRow('Date & Time', joinDatetime(m.date, m.date_time)),
-    docxDataRow('Mode', m.mode || '–'),
-    docxDataRow('Recording', m.meeting_recording || '–'),
-    ...(m.facilitator ? [docxDataRow('Facilitator', m.facilitator)] : []),
-    ...(m.duration ? [docxDataRow('Duration', m.duration)] : []),
-    docxDataRow('Attendees', formatAttendees(m.attendees)),
-    docxDataRow('Agenda', mom.agenda_items.join(', ') || '–'),
-  ]
+  const rows: TableRow[] = []
 
-  const summaryRows: TableRow[] = mom.executive_summary
-    ? [docxHeaderRow('Executive Summary'), docxDataRow('', mom.executive_summary)]
-    : []
+  // ── Meeting Details ────────────────────────────────────────────────────
+  rows.push(docxSectionHeader('Meeting Details'))
+  rows.push(docxDataRow('Meeting Title', m.title || '–'))
+  rows.push(docxDataRow('Meeting date and time', joinDatetime(m.date, m.date_time)))
+  rows.push(docxDataRow('Mode', m.mode || '–'))
+  rows.push(docxDataRow('Meeting Recording', m.meeting_recording || '–'))
+  rows.push(docxDataRow('Meeting attendees', formatAttendees(m.attendees ?? [])))
+  rows.push(docxDataRow('Agenda', mom.agenda_items?.join(', ') || '–'))
+  if (m.facilitator) rows.push(docxDataRow('Facilitator', m.facilitator))
+  if (m.duration) rows.push(docxDataRow('Duration', m.duration))
+  if (m.meeting_type) rows.push(docxDataRow('Meeting Type', m.meeting_type))
 
-  const discussionRows: TableRow[] = mom.key_discussions.length
-    ? [
-        docxHeaderRow('Key Discussions'),
-        ...mom.key_discussions.map(d =>
-          docxDataRow(d.topic, d.outcome ? `${d.summary}\nOutcome: ${d.outcome}` : d.summary)
-        ),
-      ]
-    : []
+  // ── Executive Summary ──────────────────────────────────────────────────
+  if (mom.executive_summary) {
+    rows.push(docxSectionHeader('Executive Summary'))
+    rows.push(docxFullWidthRow(mom.executive_summary))
+  }
 
-  const decisionRows: TableRow[] = mom.decisions.length
-    ? [
-        docxHeaderRow('Decisions'),
-        ...mom.decisions.map(d => docxDataRow(d.decision, `By: ${d.decided_by}\n${d.rationale}`)),
-      ]
-    : []
+  // ── Points Discussed ───────────────────────────────────────────────────
+  if (mom.key_discussions?.length) {
+    rows.push(docxSectionHeader('Points Discussed'))
+    for (const d of mom.key_discussions) {
+      rows.push(docxDataRow(d.topic, d.outcome ? `${d.summary}\nOutcome: ${d.outcome}` : d.summary))
+    }
+  }
 
-  const actionRows: TableRow[] = Object.entries(actionGroups).flatMap(([group, items]) => [
-    docxHeaderRow(`Action Items – ${group}`),
-    ...items.map(item => docxActionRow(item)),
-  ])
+  // ── Decisions (single label/value row per reference) ───────────────────
+  if (mom.decisions?.length) {
+    const decisionsText = mom.decisions
+      .map(d => `${d.decision} (By: ${d.decided_by}) - ${d.rationale}`)
+      .join('\n')
+    rows.push(docxDataRow('Decisions', decisionsText))
+  }
 
-  const riskRows: TableRow[] = mom.risks_and_concerns.length
-    ? [
-        docxHeaderRow('Risks & Concerns'),
-        ...mom.risks_and_concerns.map(r => {
-          const details = [r.raised_by && `Raised by: ${r.raised_by}`, r.impact && `Impact: ${r.impact}`].filter(Boolean).join('\n')
-          return docxDataRow(r.risk, details || '–')
-        }),
-      ]
-    : []
+  // ── Action Items ───────────────────────────────────────────────────────
+  for (const [group, items] of Object.entries(actionGroups)) {
+    rows.push(docxSectionHeader(`Action items for ${group}`))
+    for (const item of items) {
+      rows.push(docxActionRow(item))
+    }
+  }
 
-  const nextStepsRows: TableRow[] = mom.next_steps
-    ? [docxHeaderRow('Next Steps'), docxDataRow('', mom.next_steps)]
-    : []
+  // ── Risks & Concerns ──────────────────────────────────────────────────
+  if (mom.risks_and_concerns?.length) {
+    rows.push(docxSectionHeader('Risks & Concerns'))
+    for (const r of mom.risks_and_concerns) {
+      const details = [r.raised_by && `Raised by: ${r.raised_by}`, r.impact && `Impact: ${r.impact}`].filter(Boolean).join('\n')
+      rows.push(docxDataRow(r.risk, details || '–'))
+    }
+  }
 
-  const nextMeetingRows: TableRow[] = [
-    docxHeaderRow('Next Meeting'),
-    docxDataRow('', mom.next_meeting || 'Not decided'),
-  ]
+  // ── Next Steps ─────────────────────────────────────────────────────────
+  if (mom.next_steps) {
+    rows.push(docxSectionHeader('Next Steps'))
+    rows.push(docxFullWidthRow(mom.next_steps))
+  }
 
-  const allRows: TableRow[] = [
-    ...detailRows,
-    ...summaryRows,
-    ...discussionRows,
-    ...decisionRows,
-    ...actionRows,
-    ...riskRows,
-    ...nextStepsRows,
-    ...nextMeetingRows,
-  ]
+  // ── Next Meeting (label/value) ─────────────────────────────────────────
+  rows.push(docxDataRow('Next Meeting', mom.next_meeting || 'Not decided'))
+
+  const mainTable = new Table({
+    width: { size: 100, type: WidthType.PERCENTAGE },
+    borders: TABLE_BORDERS,
+    rows,
+  })
 
   const document = new Document({
     sections: [{
-      footers: {
-        default: new Footer({
-          children: [new Paragraph({ alignment: AlignmentType.CENTER, children: [new TextRun({ text: 'Generated by FI MOM', color: '888888', size: 16 })] })],
-        }),
-      },
-      children: [
-        new Table({
-          width: { size: 100, type: WidthType.PERCENTAGE },
-          borders: TABLE_BORDERS,
-          rows: allRows,
-        }),
-      ],
+      footers: { default: docxFooter() },
+      children: [mainTable],
     }],
   })
 
@@ -253,16 +200,43 @@ export async function copyMOMToClipboard(mom: GeneratedMOM) {
 // ── PDF helpers ──────────────────────────────────────────────────────────────
 
 function pdfSectionBar(doc: jsPDF, title: string, y: number): number {
-  if (y + 20 > 277) { doc.addPage(); y = PDF_MARGIN }
+  if (y + 22 > 280) { doc.addPage(); y = PDF_MARGIN }
   doc.setFillColor(...PDF_BLUE)
-  doc.rect(PDF_MARGIN, y, 170, 7, 'F')
+  doc.rect(PDF_MARGIN, y, PDF_INNER_W, 8, 'F')
   doc.setFont('helvetica', 'bold')
   doc.setFontSize(11)
   doc.setTextColor(255, 255, 255)
-  doc.text(title, PDF_MARGIN + 3, y + 5)
-  doc.setTextColor(0, 0, 0)
+  doc.text(title, 105, y + 5.6, { align: 'center' })
+  doc.setTextColor(...PDF_TEXT)
   doc.setFont('helvetica', 'normal')
-  return y + 7
+  ;(doc as any).lastAutoTable = { finalY: y + 8 }
+  return y + 8
+}
+
+function pdfLabelValueTable(doc: jsPDF, rows: [string, string][], y: number) {
+  autoTable(doc, {
+    startY: y,
+    margin: { left: PDF_MARGIN, right: PDF_MARGIN },
+    styles: tableBodyStyle(),
+    columnStyles: {
+      0: { fontStyle: 'bold', cellWidth: PDF_LABEL_W, fillColor: PDF_LABEL_BG, valign: 'middle' },
+      1: { cellWidth: PDF_VALUE_W, valign: 'middle' },
+    },
+    body: rows,
+    tableLineColor: PDF_BORDER,
+    tableLineWidth: 0.3,
+  })
+}
+
+function pdfFullRow(doc: jsPDF, text: string, y: number) {
+  autoTable(doc, {
+    startY: y,
+    margin: { left: PDF_MARGIN, right: PDF_MARGIN },
+    styles: { ...tableBodyStyle(), cellPadding: { top: 4, bottom: 4, left: 5, right: 5 } },
+    body: [[text]],
+    tableLineColor: PDF_BORDER,
+    tableLineWidth: 0.3,
+  })
 }
 
 function pdfActionTable(doc: jsPDF, items: MOMActionItem[], y: number) {
@@ -271,22 +245,28 @@ function pdfActionTable(doc: jsPDF, items: MOMActionItem[], y: number) {
     margin: { left: PDF_MARGIN, right: PDF_MARGIN },
     styles: tableBodyStyle(),
     columnStyles: {
-      0: { cellWidth: 10, halign: 'center', fontStyle: 'bold', fillColor: PDF_LABEL_BG },
-      1: { cellWidth: 160 },
+      0: { cellWidth: PDF_LABEL_W, halign: 'center', valign: 'middle', fillColor: PDF_LABEL_BG, fontStyle: 'bold' },
+      1: { cellWidth: PDF_VALUE_W, valign: 'middle' },
     },
     body: items.map(item => {
-      const details = [`Owner: ${item.owner}`, `Priority: ${item.priority}`, item.due_date && `Due: ${item.due_date}`]
-        .filter(Boolean)
-        .join(' | ')
-      return [String(item.serial), `${item.task}\n${details}`]
+      const lines = [item.task || '–']
+      if (item.owner) lines.push(`Owner: ${item.owner}`)
+      if (item.due_date) lines.push(`Due: ${item.due_date}`)
+      lines.push(`Priority: ${(item.priority || 'medium').toLowerCase()}`)
+      return [String(item.serial), lines.join('\n')]
     }),
-    tableLineColor: [210, 218, 230],
-    tableLineWidth: 0.25,
+    tableLineColor: PDF_BORDER,
+    tableLineWidth: 0.3,
   })
 }
 
 function tableBodyStyle() {
-  return { fontSize: 9.5, cellPadding: { top: 2.5, bottom: 2.5, left: 4, right: 4 }, valign: 'top' as const }
+  return {
+    fontSize: 10,
+    cellPadding: { top: 3, bottom: 3, left: 4, right: 4 },
+    valign: 'top' as const,
+    textColor: PDF_TEXT,
+  }
 }
 
 function pdfY(doc: jsPDF): number {
@@ -298,24 +278,45 @@ function addPdfFooters(doc: jsPDF) {
   for (let page = 1; page <= pages; page += 1) {
     doc.setPage(page)
     doc.setFont('helvetica', 'normal')
-    doc.setFontSize(9)
-    doc.setTextColor(130, 130, 130)
-    doc.text(`Generated by MOM AI | Page ${page} of ${pages}`, 105, 287, { align: 'center' })
-    doc.setTextColor(0, 0, 0)
+    doc.setFontSize(8.5)
+    doc.setTextColor(...PDF_GREY_TEXT)
+    doc.text(`Page ${page} of ${pages}`, 105, 290, { align: 'center' })
+    doc.setTextColor(...PDF_TEXT)
   }
 }
 
 // ── DOCX helpers ─────────────────────────────────────────────────────────────
 
-function docxHeaderRow(text: string): TableRow {
+function docxFooter(): Footer {
+  return new Footer({
+    children: [
+      new Paragraph({
+        alignment: AlignmentType.CENTER,
+        children: [
+          new TextRun({ text: 'Page ', color: '888888', size: 16 }),
+          new TextRun({ children: [PageNumber.CURRENT], color: '888888', size: 16 }),
+          new TextRun({ text: ' of ', color: '888888', size: 16 }),
+          new TextRun({ children: [PageNumber.TOTAL_PAGES], color: '888888', size: 16 }),
+        ],
+      }),
+    ],
+  })
+}
+
+function docxSectionHeader(text: string): TableRow {
   return new TableRow({
+    height: { value: 360, rule: HeightRule.ATLEAST },
     children: [
       new TableCell({
         columnSpan: 2,
         shading: { fill: DOCX_BLUE },
         borders: TABLE_BORDERS,
+        margins: CELL_MARGINS,
+        verticalAlign: VerticalAlign.CENTER,
         children: [
           new Paragraph({
+            alignment: AlignmentType.CENTER,
+            spacing: { before: 0, after: 0 },
             children: [new TextRun({ text, color: 'FFFFFF', bold: true, size: 22 })],
           }),
         ],
@@ -328,14 +329,37 @@ function docxDataRow(label: string, value: string): TableRow {
   return new TableRow({
     children: [
       new TableCell({
-        width: { size: 28, type: WidthType.PERCENTAGE },
+        width: { size: 22, type: WidthType.PERCENTAGE },
         shading: { fill: DOCX_LABEL_BG },
         borders: TABLE_BORDERS,
-        children: [new Paragraph({ children: [new TextRun({ text: label, bold: true, size: 20 })] })],
+        margins: CELL_MARGINS,
+        verticalAlign: VerticalAlign.CENTER,
+        children: [
+          new Paragraph({
+            spacing: { before: 0, after: 0 },
+            children: [new TextRun({ text: label, bold: true, color: '111111', size: 20 })],
+          }),
+        ],
       }),
       new TableCell({
-        width: { size: 72, type: WidthType.PERCENTAGE },
+        width: { size: 78, type: WidthType.PERCENTAGE },
         borders: TABLE_BORDERS,
+        margins: CELL_MARGINS,
+        verticalAlign: VerticalAlign.CENTER,
+        children: splitLines(value),
+      }),
+    ],
+  })
+}
+
+function docxFullWidthRow(value: string): TableRow {
+  return new TableRow({
+    children: [
+      new TableCell({
+        columnSpan: 2,
+        borders: TABLE_BORDERS,
+        margins: CELL_MARGINS,
+        verticalAlign: VerticalAlign.CENTER,
         children: splitLines(value),
       }),
     ],
@@ -343,28 +367,45 @@ function docxDataRow(label: string, value: string): TableRow {
 }
 
 function docxActionRow(item: MOMActionItem): TableRow {
-  const details = [`Owner: ${item.owner}`, `Priority: ${item.priority}`, item.due_date && `Due: ${item.due_date}`]
-    .filter(Boolean)
-    .join(' | ')
+  const lines = [item.task || '–']
+  if (item.owner) lines.push(`Owner: ${item.owner}`)
+  if (item.due_date) lines.push(`Due: ${item.due_date}`)
+  lines.push(`Priority: ${(item.priority || 'medium').toLowerCase()}`)
+
   return new TableRow({
     children: [
       new TableCell({
-        width: { size: 8, type: WidthType.PERCENTAGE },
-        shading: { fill: DOCX_LABEL_BG },
+        width: { size: 22, type: WidthType.PERCENTAGE },
         borders: TABLE_BORDERS,
-        children: [new Paragraph({ alignment: AlignmentType.CENTER, children: [new TextRun({ text: String(item.serial), bold: true, size: 20 })] })],
+        margins: CELL_MARGINS,
+        verticalAlign: VerticalAlign.CENTER,
+        children: [
+          new Paragraph({
+            alignment: AlignmentType.CENTER,
+            spacing: { before: 0, after: 0 },
+            children: [new TextRun({ text: String(item.serial), color: '111111', size: 20 })],
+          }),
+        ],
       }),
       new TableCell({
-        width: { size: 92, type: WidthType.PERCENTAGE },
+        width: { size: 78, type: WidthType.PERCENTAGE },
         borders: TABLE_BORDERS,
-        children: splitLines(`${item.task}\n${details}`),
+        margins: CELL_MARGINS,
+        verticalAlign: VerticalAlign.CENTER,
+        children: lines.map(line => new Paragraph({
+          spacing: { before: 0, after: 0 },
+          children: [new TextRun({ text: line, color: '111111', size: 20 })],
+        })),
       }),
     ],
   })
 }
 
 function splitLines(text: string): Paragraph[] {
-  return (text || '–').split('\n').map(line => new Paragraph({ children: [new TextRun({ text: line.trim(), size: 20 })] }))
+  return (text || '–').split('\n').map(line => new Paragraph({
+    spacing: { before: 0, after: 0 },
+    children: [new TextRun({ text: line.trim(), color: '111111', size: 20 })],
+  }))
 }
 
 // ── Shared helpers ───────────────────────────────────────────────────────────
