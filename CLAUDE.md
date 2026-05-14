@@ -21,7 +21,7 @@ Primary users: Indian B2B operations team. Transcripts contain Hinglish, Indian 
 | Styling | Tailwind CSS v4, shadcn/ui primitives |
 | State | Zustand v5 (persist middleware to localStorage) |
 | STT | Deepgram Nova-3 (WebSocket, diarization) |
-| AI | Gemini (configurable model, default `gemini-2.0-flash`) |
+| AI | Gemini (generation default `gemini-2.5-flash`, repair default `gemini-2.5-flash-lite`) or Groq (generation default `llama-3.3-70b-versatile`, repair default `llama-3.1-8b-instant`) |
 | Audio (Windows) | CPAL + WASAPI loopback (3-thread: mic + loopback + mixer) |
 | Cloud (optional) | Supabase (meetings + MOMs sync) |
 | Exports | jsPDF, docx library |
@@ -63,7 +63,7 @@ src-tauri/src/
 **Stop recording**: Snapshot transcriptStore → `addMeeting()` → `saveMeetingFile()` (Tauri) → `saveMeetingToCloud()` (Supabase, debounced).
 
 **MOM generation**: TranscriptPage "Generate MOM" → `momStore.setTranscript()` → MOMPage.
-- Step 1 (Review & Generate): If `transcriptStore.isFullyRepaired && source === 'Current transcript'`, skips repair. Calls `detectMOMGaps` to extract title/date/time/mode/attendees/agenda from transcript. Then calls `streamGenerateMOM` with extracted metadata + LLM system+user message split. Status messages: "Repairing transcript..." → "Analyzing meeting metadata..." → streaming progress. Archives result, calls `setGeneratedMOM` → advances to preview.
+- Step 1 (Review & Generate): If `transcriptStore.isFullyRepaired && source === 'Current transcript'`, skips repair. Calls `detectMOMGaps` to extract title/date/time/mode/attendees/agenda from transcript. Then calls `streamGenerateMOM` with extracted metadata + LLM system+user message split. Repair and generation use separate models (`geminiRepairModel` / `geminiModel`). `stripTranscriptForLLM` strips decorative headers/footers before every LLM call. Meeting duration is calculated from `segments[last].timestamp - meetingStartTime` (in minutes) and passed as structured data. Status messages: "Repairing transcript..." → "Analyzing meeting metadata..." → streaming progress. Archives result, calls `setGeneratedMOM` → advances to preview.
 - Step 2 (Add Context — optional): `GapChatInterface` for manual field overrides. Pre-gen fires on mount. Accessible via nav only. Gap analysis is now populated from Step 1's `detectMOMGaps` call.
 - Step 3 (Preview & Export): Renders `generatedMOM` from store → editable preview. Amber banner shows `clarification_questions` and `low_confidence_items` from Gemini output when present. Export PDF/DOCX → save to `momArchiveStore`.
 
@@ -75,7 +75,7 @@ src-tauri/src/
 
 | Store | localStorage key | Persists |
 |---|---|---|
-| settingsStore | `mom-ai-settings` | all fields |
+| settingsStore | `mom-ai-settings` | all fields — includes `geminiModel` (generation), `geminiRepairModel` (repair), `groqModel` (generation), `groqRepairModel` (repair), `llmProvider`, `geminiApiKey`, `groqApiKey`, domain terms, audio settings |
 | meetingStore | `mom-ai-meetings` | meetings[] (max 100) |
 | transcriptStore | `mom-ai-transcript` | segments, attendees, speakerMap, summary |
 | momStore | `fi-mom-workflow` | step, transcript, gapAnalysis, questions, chatHistory, generatedMOM |
@@ -93,7 +93,7 @@ API keys are stored in `settingsStore` (localStorage) — UI-entered, not env va
 - `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` — required to enable cloud sync
 - `VITE_SUPABASE_MEETINGS_TABLE` (default: `mom_ai_meetings`), `VITE_SUPABASE_MOMS_TABLE` (default: `fi_generated_moms`)
 
-Settings → AI tab has: Gemini API key, Gemini model selector (gemini-2.0-flash default), domain terms.
+Settings → AI tab has: LLM provider selector (Gemini/Groq), per-provider API key + generation model + repair model selectors, domain terms. Gemini defaults: generation `gemini-2.5-flash`, repair `gemini-2.5-flash-lite`. Groq defaults: generation `llama-3.3-70b-versatile`, repair `llama-3.1-8b-instant`.
 Settings → Audio tab has: Deepgram key, confidence threshold, runtime diagnostics.
 
 ---
@@ -119,13 +119,13 @@ Settings → Audio tab has: Deepgram key, confidence threshold, runtime diagnost
 | Live transcription | ✅ Done | Deepgram Nova-3, diarization, en-IN default |
 | Live Gemini repair | ✅ Done | Background 90s loop, ≥5 new segments gate |
 | MOM 2-pass generation | ✅ Done | Repair → stream generate. Gap Q&A (Step 2) is optional "Add Context" nav step |
-| PDF/DOCX export | ✅ Done | jsPDF + docx |
+| PDF/DOCX export | ✅ Done | jsPDF + docx. Styled layout: 1.5cm margins, #1F4E79 section headers, 9pt font, 28/72% columns, alternating #F2F2F2/white rows, priority-colored serial cells in action items |
 | Meeting history | ✅ Done | Full-text search across transcripts + MOMs |
 | MOM archive | ✅ Done | Local + Supabase sync. Zustand persist version 2 with old-schema migration |
 | Pre-meeting brief | ✅ Done | Gemini from pasted MOM/agenda |
 | MOM templates | ✅ Done | Operation Team Doubts (default) + Client Review |
 | File upload for MOM | ✅ Done | TXT/PDF/DOCX → MOM generation |
-| Hybrid LLM (Gemini + Groq) | ✅ Done | `llmClient.ts` unified dispatch. Provider switch in Settings → AI |
+| Hybrid LLM (Gemini + Groq) | ✅ Done | `llmClient.ts` unified dispatch. Two-model split: lighter repair model + heavier generation model, both configurable per provider in Settings → AI. `modelOverride` in `LLMCallOptions` routes repair calls to lighter model. |
 | Repair diff banner | ✅ Done | Green banner shows word-count diff, toggle original ↔ repaired |
 | Chrome extension meeting detection | ✅ Done | HTTP server port 7734. `/meeting-detected` emits `extension-meeting-detected` event (30s dedup per meeting ID). `/launch` focuses app window. Frontend deduplicates dismissed meeting IDs in session. Deep link `fi-mom://launch` handled in `App.tsx` via `onOpenUrl` (cold-launch path). |
 | Google Meet detection (process poll) | ❌ Removed | False-positive on any Chrome/Edge open; removed. Replaced by Chrome extension approach. |
@@ -150,7 +150,6 @@ Settings → Audio tab has: Deepgram key, confidence threshold, runtime diagnost
 
 ## Next TODOs (Unimplemented / Planned)
 
-- **MOM report styling** — DOCX/PDF export needs: prominent title header above table, footer page numbers in DOCX, priority color coding in action items (High=red/Medium=amber/Low=green), label column narrowed to 22%, font sizes increased for section headers (24pt).
 - **MOM fields to add** — `prepared_by`, `distributed_to`, `document_ref` (MOM-2026-001), `attendees_absent`, `parking_lot` (deferred topics), `action_items[].status` (Open/Closed), `follow_up_from_last` (continuity across meetings).
 - **Extension notification → launch app** — Chrome extension should call `chrome.notifications.create` with "Launch FI MOM" action button on meeting detect. Button click handler POSTs to `http://127.0.0.1:7734/launch`. Tauri `/launch` endpoint already implemented (`handle_launch` in `meeting_server.rs`: `window.show()` + `window.unminimize()` + `window.set_focus()`). Only extension-side notification UI needed.
 - **API key security** — Keys stored in localStorage (plaintext). Next step: `tauri-plugin-keyring` to store in Windows Credential Manager. UI only needs a boolean "key saved" indicator.

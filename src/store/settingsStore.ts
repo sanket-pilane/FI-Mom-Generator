@@ -22,9 +22,11 @@ interface SettingsState {
   deepgramApiKey: string
   geminiApiKey: string
   geminiModel: string
+  geminiRepairModel: string
   llmProvider: LLMProvider
   groqApiKey: string
   groqModel: string
+  groqRepairModel: string
   defaultAttendees: Attendee[]
   domainTerms: string[]
   confidenceThreshold: number
@@ -41,10 +43,12 @@ export const useSettingsStore = create<SettingsState>()(
     (set) => ({
       deepgramApiKey: '',
       geminiApiKey: '',
-      geminiModel: 'gemini-2.0-flash',
+      geminiModel: 'gemini-2.5-flash',
+      geminiRepairModel: 'gemini-2.5-flash-lite',
       llmProvider: 'gemini',
       groqApiKey: '',
       groqModel: 'llama-3.3-70b-versatile',
+      groqRepairModel: 'llama-3.1-8b-instant',
       defaultAttendees: [],
       domainTerms: [],
       confidenceThreshold: 0.75,
@@ -59,7 +63,7 @@ export const useSettingsStore = create<SettingsState>()(
     }),
     {
       name: 'mom-ai-settings',
-      version: 2,
+      version: 3,
       migrate: (persistedState: unknown, version: number) => {
         const state = persistedState as Record<string, unknown> | null
         if (!state) return state as never
@@ -74,6 +78,11 @@ export const useSettingsStore = create<SettingsState>()(
             webAppUrl: typeof si.webAppUrl === 'string' ? si.webAppUrl : '',
             hmacSecret: typeof si.hmacSecret === 'string' ? si.hmacSecret : '',
           }
+        }
+        // v3: add repair model fields for two-model split
+        if (version < 3) {
+          if (!state.geminiRepairModel) state.geminiRepairModel = 'gemini-2.5-flash-lite'
+          if (!state.groqRepairModel) state.groqRepairModel = 'llama-3.1-8b-instant'
         }
         return state as never
       },

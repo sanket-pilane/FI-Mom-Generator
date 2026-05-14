@@ -4,6 +4,7 @@ import { buildMOMGenerationSystemPrompt, buildMOMGenerationUserPrompt, buildPreM
 import type { GeneratedMOM, MOMActionItem } from './momFormatter'
 import { useSettingsStore } from '../store/settingsStore'
 import { callLLM, streamLLM, isLLMConfigured } from './llmClient'
+import { stripTranscriptForLLM } from './transcriptFormatter'
 
 const MAX_TRANSCRIPT_CHARS = 200_000
 const REPAIR_CHUNK_CHARS = 22_000
@@ -52,8 +53,10 @@ async function repairChunk(chunk: string, context: MOMContext, languageMode: str
     domainContext: context.domainContext,
     languageMode,
   })
+  const { geminiRepairModel, groqRepairModel, llmProvider } = useSettingsStore.getState()
+  const repairModel = llmProvider === 'groq' ? groqRepairModel : geminiRepairModel
   try {
-    const repaired = (await callLLM(prompt, { temperature: 0.05, maxOutputTokens: 8192 })).trim()
+    const repaired = (await callLLM(prompt, { temperature: 0.05, maxOutputTokens: 8192, modelOverride: repairModel || undefined })).trim()
     if (!repaired) return chunk
     if (repaired.length < chunk.length * REPAIR_MIN_OUTPUT_RATIO) {
       console.warn(`[repair] output shrunk ${chunk.length} → ${repaired.length}, using original chunk`)
@@ -71,7 +74,7 @@ export async function repairTranscriptForMOM(
   context: MOMContext,
   onProgress?: (message: string) => void,
 ) {
-  const { text } = truncateTranscriptIfNeeded(transcript)
+  const { text } = truncateTranscriptIfNeeded(stripTranscriptForLLM(transcript))
   const languageMode = useSettingsStore.getState().language
   const chunks = splitTranscriptIntoChunks(text, REPAIR_CHUNK_CHARS)
 
@@ -96,7 +99,7 @@ export async function repairTranscriptForMOM(
 }
 
 export async function detectMOMGaps(repairedTranscript: string, _geminiApiKey: string): Promise<GapAnalysis> {
-  const { text } = truncateTranscriptIfNeeded(repairedTranscript)
+  const { text } = truncateTranscriptIfNeeded(stripTranscriptForLLM(repairedTranscript))
   const raw = await callLLM(MOM_PROMPTS.gapDetection(text), { temperature: 0.1, maxOutputTokens: 8192 })
   try {
     return normalizeGapAnalysis(parseJson(raw))
@@ -144,7 +147,7 @@ async function lookupFieldInText(text: string, question: GapQuestion): Promise<s
 export async function generateFinalMOM(data: MOMGenerationPromptData, _geminiApiKey: string): Promise<GeneratedMOM> {
   if (!isLLMConfigured()) throw new Error('No LLM provider configured. Add an API key in Settings → AI.')
 
-  const truncated = truncateTranscriptIfNeeded(data.transcript ?? '')
+  const truncated = truncateTranscriptIfNeeded(stripTranscriptForLLM(data.transcript ?? ''))
   const languageMode = useSettingsStore.getState().language
   const safeData: MOMGenerationPromptData = {
     ...(truncated.truncated ? { ...data, transcript: truncated.text } : data),
@@ -176,7 +179,7 @@ export async function streamGenerateMOM(
 ): Promise<GeneratedMOM> {
   if (!isLLMConfigured()) throw new Error('No LLM provider configured. Add an API key in Settings → AI.')
 
-  const truncated = truncateTranscriptIfNeeded(data.transcript ?? '')
+  const truncated = truncateTranscriptIfNeeded(stripTranscriptForLLM(data.transcript ?? ''))
   const languageMode = useSettingsStore.getState().language
   const safeData: MOMGenerationPromptData = {
     ...(truncated.truncated ? { ...data, transcript: truncated.text } : data),

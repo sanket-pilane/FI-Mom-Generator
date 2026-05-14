@@ -11,6 +11,7 @@ export interface LLMCallOptions {
   jsonMode?: boolean
   jsonSchema?: object
   systemInstruction?: string
+  modelOverride?: string
 }
 
 export function isLLMConfigured(): boolean {
@@ -21,9 +22,9 @@ export function isLLMConfigured(): boolean {
 export async function callLLM(prompt: string, options: LLMCallOptions): Promise<string> {
   const { llmProvider, geminiApiKey, geminiModel, groqApiKey, groqModel } = useSettingsStore.getState()
   if (llmProvider === 'groq') {
-    return callGroq(groqApiKey, groqModel || FALLBACK_GROQ_MODEL, prompt, options)
+    return callGroq(groqApiKey, options.modelOverride || groqModel || FALLBACK_GROQ_MODEL, prompt, options)
   }
-  return callGemini(geminiApiKey, geminiModel || FALLBACK_GEMINI_MODEL, prompt, options)
+  return callGemini(geminiApiKey, options.modelOverride || geminiModel || FALLBACK_GEMINI_MODEL, prompt, options)
 }
 
 export async function streamLLM(
@@ -33,9 +34,9 @@ export async function streamLLM(
 ): Promise<string> {
   const { llmProvider, geminiApiKey, geminiModel, groqApiKey, groqModel } = useSettingsStore.getState()
   if (llmProvider === 'groq') {
-    return streamGroq(groqApiKey, groqModel || FALLBACK_GROQ_MODEL, prompt, options, onDelta)
+    return streamGroq(groqApiKey, options.modelOverride || groqModel || FALLBACK_GROQ_MODEL, prompt, options, onDelta)
   }
-  return streamGemini(geminiApiKey, geminiModel || FALLBACK_GEMINI_MODEL, prompt, options, onDelta)
+  return streamGemini(geminiApiKey, options.modelOverride || geminiModel || FALLBACK_GEMINI_MODEL, prompt, options, onDelta)
 }
 
 // --- Gemini ---

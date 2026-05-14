@@ -1,4 +1,4 @@
-import { CalendarClock, CheckCircle2, ClipboardCheck, Clipboard, FileText, ListChecks, Loader2, RotateCcw, Sheet, ShieldAlert, Sparkles, Mail } from 'lucide-react'
+import { CalendarClock, CheckCircle2, ClipboardCheck, Clipboard, FileText, ListChecks, Loader2, Mail, Pencil, RotateCcw, Sheet, ShieldAlert, Sparkles } from 'lucide-react'
 import { useState, type ComponentType } from 'react'
 import { Button } from '@/components/ui/button'
 import { useMOMStore } from '../../store/momStore'
@@ -45,14 +45,13 @@ export function MOMPreview({ onStartNewMOM }: Props) {
   const setMom = (patch: Partial<Omit<GeneratedMOM, 'metadata'>>) =>
     updateGeneratedMOM({ ...generatedMOM, ...patch })
 
-  const startNew = () => {
-    resetMOM()
-    onStartNewMOM()
-  }
+  const startNew = () => { resetMOM(); onStartNewMOM() }
+
   const notify = (message: string) => {
     setNotice(message)
     window.setTimeout(() => setNotice(''), 3500)
   }
+
   const runExport = async (type: 'pdf' | 'docx') => {
     if (!generatedMOM.executive_summary && generatedMOM.action_items.length === 0 && generatedMOM.key_discussions.length === 0) {
       notify('MOM is empty. Add some content before exporting.')
@@ -65,6 +64,7 @@ export function MOMPreview({ onStartNewMOM }: Props) {
       if (err !== 'Save cancelled') notify(`Failed to save MOM ${type.toUpperCase()}: ${err instanceof Error ? err.message : String(err)}`)
     }
   }
+
   const copyText = async () => {
     try {
       await copyMOMToClipboard(generatedMOM)
@@ -97,36 +97,17 @@ export function MOMPreview({ onStartNewMOM }: Props) {
     const meta = generatedMOM.metadata
     const subject = encodeURIComponent(`Minutes of Meeting: ${meta.title || 'Untitled'}`)
     const supabaseUrl = import.meta.env.VITE_SUPABASE_URL || 'https://your-supabase-project.supabase.co'
-    
-    const bodyText = `Hi team,
-
-Please find the Minutes of Meeting for "${meta.title || 'Untitled'}" below.
-
-Executive Summary:
-${generatedMOM.executive_summary || 'N/A'}
-
-Action Items:
-${generatedMOM.action_items.map(a => `- ${a.task} (Owner: ${a.owner || 'Unassigned'}, Due: ${a.due_date || 'N/A'})`).join('\n')}
-
-View the full document securely on our Cloud Database:
-${supabaseUrl}/rest/v1/mom_ai_meetings?title=eq.${encodeURIComponent(meta.title || 'Untitled')}
-
-Best regards,
-FI MOM AI`
-
-    const gmailUrl = `https://mail.google.com/mail/?view=cm&fs=1&su=${subject}&body=${encodeURIComponent(bodyText)}`
-    window.open(gmailUrl, '_blank')
+    const bodyText = `Hi team,\n\nPlease find the Minutes of Meeting for "${meta.title || 'Untitled'}" below.\n\nExecutive Summary:\n${generatedMOM.executive_summary || 'N/A'}\n\nAction Items:\n${generatedMOM.action_items.map(a => `- ${a.task} (Owner: ${a.owner || 'Unassigned'}, Due: ${a.due_date || 'N/A'})`).join('\n')}\n\nView the full document:\n${supabaseUrl}/rest/v1/mom_ai_meetings?title=eq.${encodeURIComponent(meta.title || 'Untitled')}\n\nBest regards,\nFI MOM AI`
+    window.open(`https://mail.google.com/mail/?view=cm&fs=1&su=${subject}&body=${encodeURIComponent(bodyText)}`, '_blank')
   }
 
   const actionGroups = groupActionItems(generatedMOM.action_items)
+  const m = generatedMOM.metadata
 
   return (
     <section className="flex h-full min-h-0 flex-col overflow-hidden rounded-lg border border-border bg-card shadow-sm">
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-3">
-        <div>
-          <h2 className="font-semibold">MOM Preview + Export</h2>
-          <p className="text-xs text-muted-foreground">Click any field to edit before export.</p>
-        </div>
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border px-3 py-2">
+        <h2 className="text-sm font-semibold text-foreground/90">MOM Preview + Export</h2>
         <div className="flex flex-wrap gap-2">
           <Button onClick={() => runExport('pdf')}>
             <FileText className="h-4 w-4" />
@@ -137,11 +118,11 @@ FI MOM AI`
           </Button>
           <Button variant="ghost" onClick={copyText}>
             <Clipboard className="h-4 w-4" />
-            Copy to Clipboard
+            Copy
           </Button>
           <Button variant="outline" onClick={handleEmailMOM} className="border-blue-500/30 text-blue-600 hover:bg-blue-50 dark:text-blue-400 dark:hover:bg-blue-950/30">
-            <Mail className="h-4 w-4 mr-1.5" />
-            Email MOM
+            <Mail className="h-4 w-4" />
+            Email
           </Button>
           {sheetsEnabled && (
             <Button
@@ -151,53 +132,42 @@ FI MOM AI`
               title={!transcriptText.trim() ? 'No transcript available' : 'Push to Google Sheets'}
             >
               {pushingSheets ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sheet className="h-4 w-4" />}
-              Push to Sheets
+              Sheets
             </Button>
           )}
           <Button variant="ghost" onClick={startNew}>
             <RotateCcw className="h-4 w-4" />
-            Start New MOM
+            New MOM
           </Button>
         </div>
       </div>
+
       {notice && (
         <div className="shrink-0 border-b border-border bg-emerald-500/10 px-4 py-2 text-sm font-medium text-emerald-700 dark:text-emerald-400">
           {notice}
         </div>
       )}
 
-      <div className="min-h-0 flex-1 overflow-auto bg-background p-5">
-        <div className="mx-auto max-w-4xl rounded-lg border border-border bg-card p-6 shadow-sm">
-          <EditableTitle
-            value={generatedMOM.metadata.title}
-            onChange={value => setMeta({ title: value })}
-          />
+      <div className="min-h-0 flex-1 overflow-auto bg-background p-3">
+        <div className="mx-auto max-w-4xl rounded-lg border border-border bg-card p-4 shadow-sm">
 
-          {/* Meeting Details */}
-          <table className="mt-5 w-full border-collapse text-sm">
+          {/* Meeting details table — skip empty fields */}
+          <table className="w-full border-collapse text-sm">
             <tbody>
-              <DetailRow label="Meeting Title" value={generatedMOM.metadata.title} onChange={value => setMeta({ title: value })} />
-              <DetailRow label="Meeting Type" value={generatedMOM.metadata.meeting_type} onChange={value => setMeta({ meeting_type: value })} />
-              <DetailRow label="Date" value={generatedMOM.metadata.date} onChange={value => setMeta({ date: value })} />
-              <DetailRow label="Time" value={generatedMOM.metadata.date_time} onChange={value => setMeta({ date_time: value })} />
-              <DetailRow label="Mode" value={generatedMOM.metadata.mode} onChange={value => setMeta({ mode: value })} />
-              <DetailRow label="Recording" value={generatedMOM.metadata.meeting_recording} onChange={value => setMeta({ meeting_recording: value })} />
-              {generatedMOM.metadata.facilitator && (
-                <DetailRow label="Facilitator" value={generatedMOM.metadata.facilitator} onChange={value => setMeta({ facilitator: value })} />
+              {m.title && <DetailRow label="Meeting Title" value={m.title} onChange={v => setMeta({ title: v })} />}
+              {m.meeting_type && <DetailRow label="Type" value={m.meeting_type} onChange={v => setMeta({ meeting_type: v })} />}
+              {m.date && <DetailRow label="Date" value={m.date} onChange={v => setMeta({ date: v })} />}
+              {m.date_time && <DetailRow label="Time" value={m.date_time} onChange={v => setMeta({ date_time: v })} />}
+              {m.mode && <DetailRow label="Mode" value={m.mode} onChange={v => setMeta({ mode: v })} />}
+              {m.meeting_recording && <DetailRow label="Recording" value={m.meeting_recording} onChange={v => setMeta({ meeting_recording: v })} />}
+              {m.facilitator && <DetailRow label="Facilitator" value={m.facilitator} onChange={v => setMeta({ facilitator: v })} />}
+              {m.duration && <DetailRow label="Duration" value={m.duration} onChange={v => setMeta({ duration: v })} />}
+              {m.attendees.length > 0 && (
+                <DetailRow label="Attendees" value={formatAttendees(m.attendees)} onChange={v => setMeta({ attendees: parseAttendees(v) })} />
               )}
-              {generatedMOM.metadata.duration && (
-                <DetailRow label="Duration" value={generatedMOM.metadata.duration} onChange={value => setMeta({ duration: value })} />
+              {generatedMOM.agenda_items.length > 0 && (
+                <DetailRow label="Agenda" value={generatedMOM.agenda_items.join(', ')} onChange={v => setMom({ agenda_items: splitList(v) })} />
               )}
-              <DetailRow
-                label="Attendees"
-                value={formatAttendees(generatedMOM.metadata.attendees)}
-                onChange={value => setMeta({ attendees: parseAttendees(value) })}
-              />
-              <DetailRow
-                label="Agenda"
-                value={generatedMOM.agenda_items.join(', ')}
-                onChange={value => setMom({ agenda_items: splitList(value) })}
-              />
             </tbody>
           </table>
 
@@ -219,22 +189,22 @@ FI MOM AI`
           {generatedMOM.key_discussions.length > 0 && (
             <>
               <SectionTitle title="Key Discussions" icon={ListChecks} />
-              <div className="space-y-4">
+              <div className="space-y-3">
                 {generatedMOM.key_discussions.map((d, index) => (
-                  <div key={`discussion-${index}`} className="rounded-lg border border-border p-3">
+                  <div key={`discussion-${index}`} className="rounded-xl border border-border bg-card p-3">
                     <EditableText
-                      className="font-semibold"
+                      className="text-sm font-semibold"
                       value={d.topic}
                       onChange={value => updateDiscussion(generatedMOM, updateGeneratedMOM, index, { topic: value })}
                     />
                     <EditableArea
-                      className="mt-2 pl-4 text-sm leading-6"
+                      className="mt-1.5 pl-3 text-sm leading-6 text-foreground/80"
                       value={d.summary}
                       onChange={value => updateDiscussion(generatedMOM, updateGeneratedMOM, index, { summary: value })}
                     />
                     {d.outcome && (
                       <EditableArea
-                        className="mt-2 pl-4 text-sm italic text-muted-foreground"
+                        className="mt-1.5 pl-3 text-xs italic text-muted-foreground"
                         value={`Outcome: ${d.outcome}`}
                         onChange={value => updateDiscussion(generatedMOM, updateGeneratedMOM, index, { outcome: value.replace(/^Outcome:\s*/i, '') })}
                       />
@@ -245,35 +215,49 @@ FI MOM AI`
             </>
           )}
 
-          {/* Decisions */}
+          {/* Decisions — authoritative cards */}
           {generatedMOM.decisions.length > 0 && (
             <>
               <SectionTitle title="Decisions" icon={CheckCircle2} />
-              <ul className="space-y-3 text-sm">
+              <div className="space-y-2">
                 {generatedMOM.decisions.map((d, index) => (
-                  <li key={`decision-${index}`} className="rounded-lg border border-border p-3">
-                    <EditableArea
-                      value={`${d.decision} (By: ${d.decided_by})`}
-                      onChange={value => {
-                        const byMatch = value.match(/\(By:\s*([^)]+)\)/i)
-                        updateDecision(generatedMOM, updateGeneratedMOM, index, {
-                          decision: value.replace(/\s*\(By:\s*[^)]+\)\s*/i, '').trim(),
-                          decided_by: byMatch?.[1]?.trim() || d.decided_by,
-                        })
-                      }}
-                    />
-                    <EditableArea
-                      className="mt-1 text-xs text-muted-foreground"
-                      value={d.rationale}
-                      onChange={value => updateDecision(generatedMOM, updateGeneratedMOM, index, { rationale: value })}
-                    />
-                  </li>
+                  <div key={`decision-${index}`} className="rounded-xl border border-emerald-500/20 bg-emerald-50/40 p-3 dark:bg-emerald-950/20">
+                    <div className="flex items-start gap-2.5">
+                      <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-500" />
+                      <div className="min-w-0 flex-1 space-y-1.5">
+                        <EditableArea
+                          className="text-sm font-medium leading-5"
+                          value={d.decision}
+                          onChange={value => updateDecision(generatedMOM, updateGeneratedMOM, index, { decision: value })}
+                        />
+                        {d.decided_by && (
+                          <div className="flex flex-wrap items-center gap-1">
+                            <span className="text-[11px] text-muted-foreground">Decided by:</span>
+                            <span className="inline-flex items-center rounded-full bg-primary/10 px-2 py-0.5 text-[11px] font-semibold text-primary">
+                              <EditableText
+                                value={d.decided_by}
+                                onChange={value => updateDecision(generatedMOM, updateGeneratedMOM, index, { decided_by: value })}
+                                className="text-[11px] font-semibold"
+                              />
+                            </span>
+                          </div>
+                        )}
+                        {d.rationale && (
+                          <EditableArea
+                            className="text-xs leading-5 text-muted-foreground"
+                            value={d.rationale}
+                            onChange={value => updateDecision(generatedMOM, updateGeneratedMOM, index, { rationale: value })}
+                          />
+                        )}
+                      </div>
+                    </div>
+                  </div>
                 ))}
-              </ul>
+              </div>
             </>
           )}
 
-          {/* Action Items — grouped */}
+          {/* Action Items — card chips */}
           {Object.entries(actionGroups).map(([group, indexed]) => (
             <ActionSection
               key={group}
@@ -288,9 +272,9 @@ FI MOM AI`
           {generatedMOM.risks_and_concerns.length > 0 && (
             <>
               <SectionTitle title="Risks & Concerns" icon={ShieldAlert} />
-              <div className="space-y-3 text-sm">
+              <div className="space-y-2 text-sm">
                 {generatedMOM.risks_and_concerns.map((r, index) => (
-                  <div key={`risk-${index}`} className="rounded-lg border border-border p-3">
+                  <div key={`risk-${index}`} className="rounded-xl border border-border p-3">
                     <EditableArea
                       className="font-medium"
                       value={r.risk}
@@ -305,7 +289,7 @@ FI MOM AI`
                     )}
                     {r.impact && (
                       <EditableArea
-                        className="mt-1 text-xs text-muted-foreground italic"
+                        className="mt-1 text-xs italic text-muted-foreground"
                         value={`Impact: ${r.impact}`}
                         onChange={value => updateRisk(generatedMOM, updateGeneratedMOM, index, { impact: value.replace(/^Impact:\s*/i, '') })}
                       />
@@ -345,7 +329,7 @@ FI MOM AI`
               {generatedMOM.clarification_questions.length > 0 && (
                 <>
                   <p className="text-xs font-semibold text-amber-700 dark:text-amber-400">
-                    AI needs clarification on {generatedMOM.clarification_questions.length} point{generatedMOM.clarification_questions.length !== 1 ? 's' : ''} — navigate to "Add Context" to answer these:
+                    AI needs clarification on {generatedMOM.clarification_questions.length} point{generatedMOM.clarification_questions.length !== 1 ? 's' : ''} — navigate to "Add Context" to answer:
                   </p>
                   <ul className="mt-2 space-y-1">
                     {generatedMOM.clarification_questions.map((q, i) => (
@@ -358,9 +342,7 @@ FI MOM AI`
               )}
               {generatedMOM.low_confidence_items.length > 0 && (
                 <div className={generatedMOM.clarification_questions.length > 0 ? 'mt-3' : ''}>
-                  <p className="text-xs font-semibold text-amber-600 dark:text-amber-500">
-                    Low confidence items — verify before distributing:
-                  </p>
+                  <p className="text-xs font-semibold text-amber-600 dark:text-amber-500">Low confidence items — verify before distributing:</p>
                   <ul className="mt-1 space-y-1">
                     {generatedMOM.low_confidence_items.map((item, i) => (
                       <li key={i} className="text-xs text-amber-700 dark:text-amber-300">
@@ -384,22 +366,15 @@ FI MOM AI`
 
 // ── UI primitives ────────────────────────────────────────────────────────────
 
-function EditableTitle({ value, onChange }: { value: string; onChange: (value: string) => void }) {
-  return (
-    <input
-      className="w-full bg-transparent text-center text-lg font-bold outline-none focus:bg-muted"
-      value={value}
-      onChange={event => onChange(event.target.value)}
-    />
-  )
-}
-
 function DetailRow({ label, value, onChange }: { label: string; value: string; onChange: (value: string) => void }) {
   return (
-    <tr>
-      <td className="w-44 border border-border bg-muted px-3 py-2 font-semibold">{label}</td>
+    <tr className="group">
+      <td className="w-40 border border-border bg-muted/30 px-3 py-2 text-xs font-medium text-muted-foreground">{label}</td>
       <td className="border border-border px-3 py-2">
-        <EditableText value={value} onChange={onChange} />
+        <div className="flex items-center gap-1.5">
+          <EditableText value={value} onChange={onChange} className="flex-1 text-sm" />
+          <Pencil className="h-3 w-3 shrink-0 text-muted-foreground/30 opacity-0 transition-opacity group-hover:opacity-100" />
+        </div>
       </td>
     </tr>
   )
@@ -407,15 +382,15 @@ function DetailRow({ label, value, onChange }: { label: string; value: string; o
 
 function SectionTitle({ title, icon: Icon }: { title: string; icon?: ComponentType<{ className?: string }> }) {
   return (
-    <h3 className="mt-6 flex items-center gap-2 bg-slate-700 px-3 py-2 text-sm font-bold text-white">
-      {Icon && <Icon className="h-4 w-4 shrink-0" />}
+    <h3 className="mt-6 flex items-center gap-2 rounded-sm bg-[#1F4E79] px-4 py-2.5 text-[11px] font-bold uppercase tracking-[0.1em] text-white">
+      {Icon && <Icon className="h-3.5 w-3.5 shrink-0 opacity-90" />}
       <span>{title}</span>
     </h3>
   )
 }
 
 function EditableText({ value, onChange, className = '' }: { value: string; onChange: (value: string) => void; className?: string }) {
-  return <input className={`w-full bg-transparent outline-none focus:bg-muted ${className}`} value={value} onChange={event => onChange(event.target.value)} />
+  return <input className={`bg-transparent outline-none focus:bg-muted ${className}`} value={value} onChange={event => onChange(event.target.value)} />
 }
 
 function EditableArea({ value, onChange, className = '' }: { value: string; onChange: (value: string) => void; className?: string }) {
@@ -423,10 +398,7 @@ function EditableArea({ value, onChange, className = '' }: { value: string; onCh
 }
 
 function ActionSection({
-  title,
-  items,
-  mom,
-  update,
+  title, items, mom, update,
 }: {
   title: string
   items: { item: MOMActionItem; index: number }[]
@@ -437,59 +409,56 @@ function ActionSection({
   return (
     <>
       <SectionTitle title={title} icon={ClipboardCheck} />
-      <table className="w-full border-collapse text-sm">
-        <thead>
-          <tr className="bg-muted">
-            <th className="w-12 border border-border px-2 py-2 text-left">No.</th>
-            <th className="border border-border px-2 py-2 text-left">Task</th>
-            <th className="w-36 border border-border px-2 py-2 text-left">Owner</th>
-            <th className="w-24 border border-border px-2 py-2 text-left">Priority</th>
-            <th className="w-32 border border-border px-2 py-2 text-left">Due Date</th>
-          </tr>
-        </thead>
-        <tbody>
-          {items.map(({ item, index }) => (
-            <tr key={index}>
-              <td className="border border-border px-2 py-2 text-center">
-                <EditableText
-                  value={String(item.serial)}
-                  onChange={value => updateActionAt(mom, update, index, { serial: Number(value) || item.serial })}
-                />
-              </td>
-              <td className="border border-border px-2 py-2">
-                <EditableText
-                  value={item.task}
-                  onChange={value => updateActionAt(mom, update, index, { task: value })}
-                />
-              </td>
-              <td className="border border-border px-2 py-2">
+      <div className="grid gap-2 sm:grid-cols-2">
+        {items.map(({ item, index }) => (
+          <div key={index} className="space-y-2 rounded-xl border border-border bg-card p-3">
+            {/* Serial + task + priority */}
+            <div className="flex items-start gap-2">
+              <span className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[10px] font-bold text-white ${priorityBg(item.priority)}`}>
+                {item.serial}
+              </span>
+              <EditableText
+                className="min-w-0 flex-1 text-sm font-semibold leading-5"
+                value={item.task}
+                onChange={value => updateActionAt(mom, update, index, { task: value })}
+              />
+              <select
+                className={`ml-1 shrink-0 cursor-pointer appearance-none rounded-full border px-2 py-0.5 text-[10px] font-semibold outline-none ${priorityPillClass(item.priority)}`}
+                value={item.priority}
+                onChange={event => updateActionAt(mom, update, index, { priority: event.target.value as MOMActionItem['priority'] })}
+                title="Change priority"
+              >
+                <option>High</option>
+                <option>Medium</option>
+                <option>Low</option>
+              </select>
+            </div>
+            {/* Owner + due date chips */}
+            <div className="flex flex-wrap gap-1.5 pl-7">
+              <div className="flex items-center gap-1 rounded-full bg-primary/10 px-2 py-0.5">
+                <span className="flex h-3.5 w-3.5 items-center justify-center rounded-full bg-primary text-[8px] font-bold text-primary-foreground">
+                  {(item.owner || '?')[0].toUpperCase()}
+                </span>
                 <EditableText
                   value={item.owner}
                   onChange={value => updateActionAt(mom, update, index, { owner: value })}
+                  className="w-auto max-w-[120px] min-w-[40px] text-[11px] font-medium text-primary"
                 />
-              </td>
-              <td className="border border-border px-2 py-2">
-                <select
-                  className={`w-full appearance-none rounded-full border px-2.5 py-1 text-xs font-semibold outline-none transition-colors cursor-pointer ${priorityPillClass(item.priority)}`}
-                  value={item.priority}
-                  onChange={event => updateActionAt(mom, update, index, { priority: event.target.value as MOMActionItem['priority'] })}
-                  title="Change priority"
-                >
-                  <option>High</option>
-                  <option>Medium</option>
-                  <option>Low</option>
-                </select>
-              </td>
-              <td className="border border-border px-2 py-2">
-                <EditableText
-                  value={item.due_date}
-                  onChange={value => updateActionAt(mom, update, index, { due_date: value })}
-                />
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+              </div>
+              {item.due_date && (
+                <div className="flex items-center gap-1 rounded-full border border-border/50 bg-muted/60 px-2 py-0.5">
+                  <CalendarClock className="h-2.5 w-2.5 shrink-0 text-muted-foreground" />
+                  <EditableText
+                    value={item.due_date}
+                    onChange={value => updateActionAt(mom, update, index, { due_date: value })}
+                    className="w-auto max-w-[120px] min-w-[50px] text-[11px] text-muted-foreground"
+                  />
+                </div>
+              )}
+            </div>
+          </div>
+        ))}
+      </div>
     </>
   )
 }
@@ -555,6 +524,12 @@ function splitList(value: string) {
 
 function priorityPillClass(priority: MOMActionItem['priority']) {
   if (priority === 'High') return 'border-red-500/40 bg-red-500/10 text-red-700 dark:text-red-300 hover:bg-red-500/20'
-  if (priority === 'Low')  return 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/20'
+  if (priority === 'Low') return 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/20'
   return 'border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300 hover:bg-amber-500/20'
+}
+
+function priorityBg(priority: MOMActionItem['priority']) {
+  if (priority === 'High') return 'bg-red-500'
+  if (priority === 'Low') return 'bg-emerald-500'
+  return 'bg-amber-500'
 }

@@ -120,6 +120,7 @@ export interface MOMGenerationPromptData {
   transcript: string
   userAnswers: Array<{ field: string; question: string; answer: string }>
   languageMode?: string
+  meetingDurationMinutes?: number
   template?: {
     name: string
     agendaFocus: string[]
@@ -142,7 +143,7 @@ ${hinglishNote}${templateNote}ACCURACY RULES — follow these exactly:
 - Extract title, date, time, mode, attendees, and agenda FROM the transcript if not provided in context
 - Only mark as a decision if transcript clearly contains: "agreed", "confirmed", "we will", "decided", "approved", "yes let's do", "it's finalised"
 - Never invent owners, due dates, names, budgets, or figures not present in the transcript
-- agenda_items: leave empty array [] if no explicit agenda was stated in the meeting
+- agenda_items: if explicit agenda items were stated at the meeting start, list them verbatim; otherwise derive 3-5 concise topic labels (3-6 words each) from the main discussion topics covered — never return an empty array
 - action_items.group: use "Vendor/Dev Team" for vendor/developer tasks, "Client" for client tasks, exact team name if mentioned
 - For joint ownership write: "Name1/Name2"
 - key_discussions: cover every significant topic — do not skip anything
@@ -169,6 +170,10 @@ export function buildMOMGenerationUserPrompt(data: MOMGenerationPromptData): str
     ctx.push(`Agenda:\n${data.agenda.map((item, i) => `  ${i + 1}. ${item}`).join('\n')}`)
   }
 
+  if (data.meetingDurationMinutes != null) {
+    ctx.push(`Duration: ${data.meetingDurationMinutes} minutes`)
+  }
+
   if (data.userAnswers.length) {
     ctx.push(`Additional context from user:\n${data.userAnswers.map(item => `  ${item.field}: ${item.answer}`).join('\n')}`)
   }
@@ -191,7 +196,7 @@ Generate the MOM JSON now. Use this exact structure:
     "date_time": "string or null",
     "mode": "Online / Offline / Hybrid or null",
     "meeting_recording": "URL or null",
-    "duration": "estimated e.g. 45 minutes",
+    "duration": "${data.meetingDurationMinutes != null ? `${data.meetingDurationMinutes} minutes` : 'estimated e.g. 45 minutes'}",
     "facilitator": "name or empty string",
     "attendees": [{ "name": "string", "role": "string" }]
   },

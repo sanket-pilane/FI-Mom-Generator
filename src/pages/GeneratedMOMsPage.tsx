@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
-import { ArrowLeft, ChevronDown, Cloud, CloudOff, FileText, LayoutGrid, List, RefreshCw, Trash2 } from 'lucide-react'
+import { ArrowLeft, ChevronDown, ChevronRight, Cloud, CloudOff, FileText, Folder, FolderOpen, LayoutGrid, List, RefreshCw, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { ScrollArea } from '@/components/ui/scroll-area'
@@ -17,6 +17,7 @@ export default function GeneratedMOMsPage() {
   const [message, setMessage] = useState('')
   const [view, setView] = useState<'list' | 'calendar'>('list')
   const [expandedIds, setExpandedIds] = useState<string[]>([])
+  const [expandedDates, setExpandedDates] = useState<string[]>([])
   const [calendarCursor, setCalendarCursor] = useState(() => {
     const now = new Date()
     return new Date(now.getFullYear(), now.getMonth(), 1)
@@ -55,6 +56,13 @@ export default function GeneratedMOMsPage() {
     setExpandedIds(current => current.includes(id)
       ? current.filter(item => item !== id)
       : [...current, id]
+    )
+  }
+
+  const toggleDateGroup = (dateKey: string) => {
+    setExpandedDates(current => current.includes(dateKey)
+      ? current.filter(d => d !== dateKey)
+      : [...current, dateKey]
     )
   }
 
@@ -109,7 +117,7 @@ export default function GeneratedMOMsPage() {
 
       {view === 'list' && (
       <ScrollArea className="min-h-0 flex-1">
-        <div className="mx-auto w-full max-w-5xl space-y-3 px-6 py-5">
+        <div className="mx-auto w-full max-w-5xl space-y-4 px-6 py-5">
           {moms.length === 0 && (
             <div className="surface-panel flex min-h-[320px] flex-col items-center justify-center rounded-[1.8rem] border border-dashed px-6 text-center">
               <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-2xl bg-primary/10 text-primary">
@@ -122,107 +130,150 @@ export default function GeneratedMOMsPage() {
             </div>
           )}
 
-          {moms.map(record => (
-            <article
-              key={record.id}
-              role="button"
-              tabIndex={0}
-              onClick={() => setSelectedId(record.id)}
-              onKeyDown={event => {
-                if (event.key === 'Enter' || event.key === ' ') setSelectedId(record.id)
-              }}
-              className="group premium-glass shadow-hover-lift relative cursor-pointer overflow-hidden rounded-[1.45rem] px-4 py-3.5 transition-all duration-300 hover:bg-muted/20"
-            >
-              <div className="absolute left-0 top-0 h-full w-1.5 bg-gradient-to-b from-blue-500 to-violet-500 opacity-60 transition-opacity group-hover:opacity-100" />
-              <div className="flex items-start justify-between gap-3 pl-3">
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-2.5">
-                    <h2 className="line-clamp-1 text-[15px] font-semibold tracking-tight text-foreground/92">{record.title}</h2>
-                    <CloudStatus record={record} />
-                    {record.meetingDate && <Badge variant="outline" className="rounded-full">{record.meetingDate}</Badge>}
-                  </div>
-                  <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-muted-foreground/88">
-                    <span>{new Date(record.createdAt).toLocaleString()}</span>
-                    <span>{getActionItemCount(record)} actions</span>
-                    <span>{record.cloudSyncStatus === 'synced' ? 'Cloud copy' : 'Local copy'}</span>
-                  </div>
-                </div>
-                <div className="flex shrink-0 items-center gap-1 opacity-0 transition-opacity duration-200 group-hover:opacity-100 focus-within:opacity-100">
-                  <Button
-                    variant="ghost"
-                    size="icon-sm"
-                    onClick={event => {
-                      event.stopPropagation()
-                      toggleExpanded(record.id)
-                    }}
-                    title="Toggle details"
-                    className={`transition-transform ${expandedIds.includes(record.id) ? 'rotate-180' : ''}`}
-                  >
-                    <ChevronDown className="h-4 w-4" />
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="icon-sm"
-                    onClick={event => {
-                      event.stopPropagation()
-                      deleteGeneratedMOM(record.id)
-                    }}
-                    title="Delete generated MOM"
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </Button>
-                </div>
-              </div>
+          {groupMOMsByDate(moms).map(({ dateKey, dateLabel, items }) => {
+            const isExpanded = expandedDates.includes(dateKey)
+            return (
+              <div key={dateKey}>
+                {/* Date folder header */}
+                <button
+                  type="button"
+                  className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-sm font-semibold transition-colors hover:bg-muted/40"
+                  onClick={() => toggleDateGroup(dateKey)}
+                >
+                  {isExpanded
+                    ? <FolderOpen className="h-4 w-4 text-primary" />
+                    : <Folder className="h-4 w-4 text-primary" />
+                  }
+                  <span className="text-foreground/90">{dateLabel}</span>
+                  <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
+                    {items.length} {items.length === 1 ? 'MOM' : 'MOMs'}
+                  </span>
+                  {isExpanded
+                    ? <ChevronDown className="ml-auto h-4 w-4 text-muted-foreground" />
+                    : <ChevronRight className="ml-auto h-4 w-4 text-muted-foreground" />
+                  }
+                </button>
 
-              <div className="mt-3 grid gap-3 pl-3 md:grid-cols-[minmax(0,1fr)_12rem]">
-                <div className="min-w-0">
-                  <div className="text-[11px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">Preview</div>
-                  <p className="mt-1.5 line-clamp-2 text-sm leading-6 text-foreground/86">{getMomPreview(record)}</p>
-                </div>
-                <div className="flex items-end justify-between gap-3 md:block">
-                  <div className="grid gap-1 text-[11px] text-muted-foreground/88">
-                    <div>{record.mom.decisions?.length ?? 0} decisions</div>
-                    <div>{getActionItemCount(record)} actions</div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={event => {
-                      event.stopPropagation()
-                      toggleExpanded(record.id)
-                    }}
-                    className="inline-flex items-center gap-1.5 text-xs font-medium text-primary transition hover:text-primary/80"
-                  >
-                    {expandedIds.includes(record.id) ? 'Hide details' : 'Show details'}
-                    <ChevronDown className={`h-3.5 w-3.5 transition-transform ${expandedIds.includes(record.id) ? 'rotate-180' : ''}`} />
-                  </button>
-                </div>
-              </div>
+                {isExpanded && (
+                  <div className="ml-6 mt-2 space-y-2 border-l border-border/50 pl-4">
+                    {items.map(record => (
+                      <article
+                        key={record.id}
+                        role="button"
+                        tabIndex={0}
+                        onClick={() => setSelectedId(record.id)}
+                        onKeyDown={event => {
+                          if (event.key === 'Enter' || event.key === ' ') setSelectedId(record.id)
+                        }}
+                        className="group premium-glass shadow-hover-lift relative cursor-pointer overflow-hidden rounded-[1.45rem] px-4 py-3.5 transition-all duration-300 hover:bg-muted/20"
+                      >
+                        <div className="absolute left-0 top-0 h-full w-1.5 bg-gradient-to-b from-blue-500 to-violet-500 opacity-60 transition-opacity group-hover:opacity-100" />
+                        <div className="flex items-start justify-between gap-3 pl-3">
+                          <div className="min-w-0 flex-1">
+                            <div className="flex flex-wrap items-center gap-2.5">
+                              <h2 className="line-clamp-1 text-[15px] font-semibold tracking-tight text-foreground/92">{record.title}</h2>
+                              <CloudStatus record={record} />
+                            </div>
+                            <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-muted-foreground/88">
+                              <span>{new Date(record.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
+                              <span>{getActionItemCount(record)} actions</span>
+                              <span>{record.mom.decisions?.length ?? 0} decisions</span>
+                              <span>{record.cloudSyncStatus === 'synced' ? 'Cloud copy' : 'Local copy'}</span>
+                            </div>
+                          </div>
+                          <div className="flex shrink-0 items-center gap-1 opacity-0 transition-opacity duration-200 group-hover:opacity-100 focus-within:opacity-100">
+                            <Button
+                              variant="ghost"
+                              size="icon-sm"
+                              onClick={event => { event.stopPropagation(); toggleExpanded(record.id) }}
+                              title="Toggle details"
+                              className={`transition-transform ${expandedIds.includes(record.id) ? 'rotate-180' : ''}`}
+                            >
+                              <ChevronDown className="h-4 w-4" />
+                            </Button>
+                            <Button
+                              variant="ghost"
+                              size="icon-sm"
+                              onClick={event => { event.stopPropagation(); deleteGeneratedMOM(record.id) }}
+                              title="Delete generated MOM"
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </Button>
+                          </div>
+                        </div>
 
-              <AnimatePresence initial={false}>
-                {expandedIds.includes(record.id) && (
-                  <motion.div
-                    initial={{ height: 0, opacity: 0 }}
-                    animate={{ height: 'auto', opacity: 1 }}
-                    exit={{ height: 0, opacity: 0 }}
-                    transition={{ duration: 0.22, ease: 'easeOut' }}
-                    className="overflow-hidden"
-                    onClick={event => event.stopPropagation()}
-                  >
-                    <div className="mt-3 grid gap-2 pl-3 md:grid-cols-3">
-                      <CompactSection title="Decisions" value={toPreviewText(record.mom.decisions?.[0], 'None captured.')} />
-                      <CompactSection title="Actions" value={getActionPreview(record)} />
-                      <CompactSection title="Notes" value={(record.mom as any).notes?.[0] || 'No notes section.'} />
-                    </div>
-                  </motion.div>
+                        <div className="mt-3 grid gap-3 pl-3 md:grid-cols-[minmax(0,1fr)_10rem]">
+                          <div className="min-w-0">
+                            <div className="text-[11px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">Preview</div>
+                            <p className="mt-1 line-clamp-2 text-sm leading-6 text-foreground/86">{getMomPreview(record)}</p>
+                          </div>
+                          <div className="flex items-end justify-end">
+                            <button
+                              type="button"
+                              onClick={event => { event.stopPropagation(); toggleExpanded(record.id) }}
+                              className="inline-flex items-center gap-1.5 text-xs font-medium text-primary transition hover:text-primary/80"
+                            >
+                              {expandedIds.includes(record.id) ? 'Hide details' : 'Show details'}
+                              <ChevronDown className={`h-3.5 w-3.5 transition-transform ${expandedIds.includes(record.id) ? 'rotate-180' : ''}`} />
+                            </button>
+                          </div>
+                        </div>
+
+                        <AnimatePresence initial={false}>
+                          {expandedIds.includes(record.id) && (
+                            <motion.div
+                              initial={{ height: 0, opacity: 0 }}
+                              animate={{ height: 'auto', opacity: 1 }}
+                              exit={{ height: 0, opacity: 0 }}
+                              transition={{ duration: 0.22, ease: 'easeOut' }}
+                              className="overflow-hidden"
+                              onClick={event => event.stopPropagation()}
+                            >
+                              <div className="mt-3 grid gap-2 pl-3 md:grid-cols-3">
+                                <CompactSection title="Decisions" value={toPreviewText(record.mom.decisions?.[0], 'None captured.')} />
+                                <CompactSection title="Actions" value={getActionPreview(record)} />
+                                <CompactSection title="Notes" value={(record.mom as any).notes?.[0] || 'No notes section.'} />
+                              </div>
+                            </motion.div>
+                          )}
+                        </AnimatePresence>
+                      </article>
+                    ))}
+                  </div>
                 )}
-              </AnimatePresence>
-            </article>
-          ))}
+              </div>
+            )
+          })}
         </div>
       </ScrollArea>
       )}
     </div>
   )
+}
+
+function groupMOMsByDate(moms: GeneratedMOMRecord[]): { dateKey: string; dateLabel: string; items: GeneratedMOMRecord[] }[] {
+  const groups = new Map<string, GeneratedMOMRecord[]>()
+  for (const record of moms) {
+    const d = parseMOMDate(record)
+    const key = d.toLocaleDateString('en-CA')
+    if (!groups.has(key)) groups.set(key, [])
+    groups.get(key)!.push(record)
+  }
+  return Array.from(groups.entries())
+    .sort(([a], [b]) => b.localeCompare(a))
+    .map(([dateKey, items]) => ({
+      dateKey,
+      dateLabel: formatDateLabel(new Date(dateKey)),
+      items,
+    }))
+}
+
+function formatDateLabel(date: Date): string {
+  const now = new Date()
+  const diff = Math.floor((now.getTime() - date.getTime()) / 86400000)
+  if (diff === 0) return 'Today'
+  if (diff === 1) return 'Yesterday'
+  return date.toLocaleDateString(undefined, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })
 }
 
 function parseMOMDate(record: GeneratedMOMRecord): Date {

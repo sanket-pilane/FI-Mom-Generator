@@ -29,6 +29,8 @@ export function TranscriptReview() {
   const domainTerms = useTranscriptStore(s => s.meetingDomainTerms)
   const domainContext = useTranscriptStore(s => s.meetingDomainContext)
   const isFullyRepaired = useTranscriptStore(s => s.isFullyRepaired)
+  const segments = useTranscriptStore(s => s.segments)
+  const meetingStartTime = useTranscriptStore(s => s.meetingStartTime)
   const addGeneratedMOM = useMOMArchiveStore(s => s.addGeneratedMOM)
   const updateGeneratedMOMRecord = useMOMArchiveStore(s => s.updateGeneratedMOMRecord)
   const selectedTemplateId = useMOMTemplateStore(s => s.selectedTemplateId)
@@ -66,6 +68,14 @@ export function TranscriptReview() {
         return
       }
 
+      const meetingDurationMinutes = (
+        transcriptSource === 'Current transcript' &&
+        segments.length > 0 &&
+        meetingStartTime != null
+      )
+        ? Math.max(1, Math.round((segments[segments.length - 1].timestamp - meetingStartTime) / 60000))
+        : undefined
+
       const skipRepair = isFullyRepaired && transcriptSource === 'Current transcript'
       let repairedTranscript = transcriptText
 
@@ -98,6 +108,7 @@ export function TranscriptReview() {
           agenda: gapAnalysis.agenda,
           transcript: repairedTranscript,
           userAnswers: [],
+          meetingDurationMinutes,
           template: getMOMTemplate(selectedTemplateId),
         },
         geminiApiKey,

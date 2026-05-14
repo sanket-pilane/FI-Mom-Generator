@@ -182,7 +182,7 @@ export default function SettingsPage() {
                     })}
                   />
                   <div className="space-y-1.5">
-                    <Label>Gemini model</Label>
+                    <Label>Generation model</Label>
                     <input
                       list="gemini-models"
                       value={settings.geminiModel}
@@ -190,7 +190,6 @@ export default function SettingsPage() {
                       className="w-full rounded-xl border border-input bg-background/70 px-3 py-2 text-sm"
                       placeholder="e.g. gemini-2.5-flash"
                     />
-
                     <datalist id="gemini-models">
                       <option value="gemini-2.5-flash" />
                       <option value="gemini-2.5-pro" />
@@ -200,11 +199,26 @@ export default function SettingsPage() {
                       <option value="gemini-2.0-flash-lite" />
                       <option value="gemini-1.5-flash" />
                       <option value="gemini-1.5-pro" />
-                      <option value="gemini-3.0-flash" />
-                      <option value="gemini-3.1-flash-preview" />
-                      <option value="gemini-3.5-flash" />
                     </datalist>
-                    <p className="text-xs text-muted-foreground">Used for transcript repair, MOM generation, and summaries.</p>
+                    <p className="text-xs text-muted-foreground">MOM generation, meeting summaries, and AI chat.</p>
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label>Repair model</Label>
+                    <input
+                      list="gemini-repair-models"
+                      value={settings.geminiRepairModel}
+                      onChange={e => settings.updateSettings({ geminiRepairModel: e.target.value })}
+                      className="w-full rounded-xl border border-input bg-background/70 px-3 py-2 text-sm"
+                      placeholder="e.g. gemini-2.5-flash-lite"
+                    />
+                    <datalist id="gemini-repair-models">
+                      <option value="gemini-2.5-flash-lite" />
+                      <option value="gemini-2.5-flash" />
+                      <option value="gemini-2.0-flash-lite" />
+                      <option value="gemini-2.0-flash" />
+                      <option value="gemini-1.5-flash" />
+                    </datalist>
+                    <p className="text-xs text-muted-foreground">Live transcript repair and post-stop finalize pass. Lighter = faster + cheaper.</p>
                   </div>
                 </ProviderPanel>
 
@@ -227,7 +241,7 @@ export default function SettingsPage() {
                     })}
                   />
                   <div className="space-y-1.5">
-                    <Label>Groq model</Label>
+                    <Label>Generation model</Label>
                     <input
                       list="groq-models"
                       value={settings.groqModel}
@@ -238,11 +252,26 @@ export default function SettingsPage() {
                     <datalist id="groq-models">
                       <option value="llama-3.3-70b-versatile" />
                       <option value="llama-3.1-70b-versatile" />
-                      <option value="llama-3.1-8b-instant" />
                       <option value="mixtral-8x7b-32768" />
                       <option value="gemma2-9b-it" />
                     </datalist>
-                    <p className="text-xs text-muted-foreground">Keep both providers configured to switch instantly.</p>
+                    <p className="text-xs text-muted-foreground">MOM generation, summaries, and AI chat.</p>
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label>Repair model</Label>
+                    <input
+                      list="groq-repair-models"
+                      value={settings.groqRepairModel}
+                      onChange={e => settings.updateSettings({ groqRepairModel: e.target.value })}
+                      className="w-full rounded-xl border border-input bg-background/70 px-3 py-2 text-sm"
+                      placeholder="e.g. llama-3.1-8b-instant"
+                    />
+                    <datalist id="groq-repair-models">
+                      <option value="llama-3.1-8b-instant" />
+                      <option value="llama-3.3-70b-versatile" />
+                      <option value="gemma2-9b-it" />
+                    </datalist>
+                    <p className="text-xs text-muted-foreground">Live transcript repair. Fast 8B model recommended.</p>
                   </div>
                 </ProviderPanel>
               </div>

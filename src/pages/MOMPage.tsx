@@ -49,17 +49,14 @@ export default function MOMPage({ onStartNewMOM }: Props) {
 
   return (
     <div className="page-shell flex h-full min-h-0 flex-col">
-      <div className="glass shrink-0 border-b border-border/50 px-6 py-5">
-        <div className="flex items-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-violet-500/10 text-violet-600 dark:bg-violet-500/20 dark:text-violet-400">
-            <ClipboardList className="h-5 w-5" />
+      <div className="glass shrink-0 border-b border-border/50 px-4 py-3">
+        <div className="flex items-center gap-2.5">
+          <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-violet-500/10 text-violet-600 dark:bg-violet-500/20 dark:text-violet-400">
+            <ClipboardList className="h-3.5 w-3.5" />
           </div>
-          <div>
-            <h1 className="panel-title text-2xl font-bold text-foreground/90">Generate MOM</h1>
-            <p className="text-sm text-muted-foreground/80 mt-1">Review transcript, fill context gaps, and generate final meeting minutes.</p>
-          </div>
+          <h1 className="panel-title text-base font-bold text-foreground/90">Generate MOM</h1>
         </div>
-        <div className="relative mt-5 flex flex-wrap items-center gap-3">
+        <div className="relative mt-3 flex flex-wrap items-center gap-2.5">
           <div className="absolute left-0 top-1/2 h-0.5 w-[300px] -translate-y-1/2 bg-muted-foreground/20 hidden md:block" />
           {MOM_STEPS.map((step, index) => {
             const active = currentStep === step
@@ -72,7 +69,7 @@ export default function MOMPage({ onStartNewMOM }: Props) {
                 size="sm"
                 disabled={!unlocked}
                 onClick={() => goToStep(step)}
-                className={`relative z-10 gap-2 transition-all duration-300 ${active ? 'shadow-soft shadow-hover-lift scale-105 bg-primary text-primary-foreground' : 'border-border/60 bg-card/60'}`}
+                className={`relative z-10 gap-1.5 transition-all duration-300 ${active ? 'shadow-soft shadow-hover-lift scale-105 bg-primary text-primary-foreground' : 'border-border/60 bg-card/60'}`}
               >
                 <span className={`flex h-5 w-5 items-center justify-center rounded-full border border-current text-[11px] ${completed ? 'bg-primary/20 text-primary border-primary' : ''}`}>
                   {completed ? <Check className="h-3 w-3" /> : index + 1}
@@ -85,7 +82,7 @@ export default function MOMPage({ onStartNewMOM }: Props) {
             <select
               value={selectedTemplateId}
               onChange={event => setSelectedTemplateId(event.target.value)}
-              className="h-10 rounded-xl border border-border/60 bg-card/65 px-3 text-sm shadow-soft transition hover:border-primary/50"
+              className="h-8 rounded-lg border border-border/60 bg-card/65 px-3 text-xs shadow-soft transition hover:border-primary/50"
               title="MOM template"
             >
               {MOM_TEMPLATES.map(template => (
@@ -116,7 +113,7 @@ export default function MOMPage({ onStartNewMOM }: Props) {
         </div>
       )}
 
-      <div className="min-h-0 flex-1 overflow-hidden px-6 py-5">
+      <div className="min-h-0 flex-1 overflow-hidden px-4 py-3">
         <div className="mx-auto flex h-full min-h-0 w-full max-w-5xl flex-col">
           {currentStep === 'review' && <TranscriptReview />}
           {currentStep === 'gaps' && <GapChatInterface />}

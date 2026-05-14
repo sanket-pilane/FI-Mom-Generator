@@ -1,6 +1,7 @@
 import { useCallback, useRef } from 'react'
 import { useTranscriptStore, type TranscriptSegment } from '../store/transcriptStore'
 import { callLLM, isLLMConfigured } from '../utils/llmClient'
+import { useSettingsStore } from '../store/settingsStore'
 
 const MIN_NEW_SEGMENTS_FOR_REPAIR = 5
 const MIN_NEW_SEGMENTS_FOR_REPAIR_HINGLISH = 3
@@ -56,9 +57,11 @@ async function processRepairBatch(
 
   const prompt = buildRepairPrompt(segments, options)
 
+  const { geminiRepairModel, groqRepairModel, llmProvider } = useSettingsStore.getState()
+  const repairModel = llmProvider === 'groq' ? groqRepairModel : geminiRepairModel
   let corrected: string
   try {
-    corrected = await callLLM(prompt, { temperature: 0.1, maxOutputTokens })
+    corrected = await callLLM(prompt, { temperature: 0.1, maxOutputTokens, modelOverride: repairModel || undefined })
   } catch {
     return 0
   }

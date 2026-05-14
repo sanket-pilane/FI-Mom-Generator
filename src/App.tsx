@@ -9,14 +9,14 @@ import { useMeetingStore } from './store/meetingStore'
 import { speakerMapper } from './utils/speakerMapper'
 import TranscriptPage from './pages/TranscriptPage'
 // Lazy-loaded routes — reduce initial bundle. Each chunk loads on first nav.
-const SettingsPage       = lazy(() => import('./pages/SettingsPage'))
-const MeetingsPage       = lazy(() => import('./pages/MeetingsPage'))
-const AnalyticsPage      = lazy(() => import('./pages/AnalyticsPage'))
-const MOMPage            = lazy(() => import('./pages/MOMPage'))
-const GeneratedMOMsPage  = lazy(() => import('./pages/GeneratedMOMsPage'))
+const SettingsPage = lazy(() => import('./pages/SettingsPage'))
+const MeetingsPage = lazy(() => import('./pages/MeetingsPage'))
+const AnalyticsPage = lazy(() => import('./pages/AnalyticsPage'))
+const MOMPage = lazy(() => import('./pages/MOMPage'))
+const GeneratedMOMsPage = lazy(() => import('./pages/GeneratedMOMsPage'))
 const PreMeetingBriefPage = lazy(() => import('./pages/PreMeetingBriefPage'))
-const MOMTemplatesPage   = lazy(() => import('./pages/MOMTemplatesPage'))
-const TasksPage          = lazy(() => import('./pages/TasksPage'))
+const MOMTemplatesPage = lazy(() => import('./pages/MOMTemplatesPage'))
+const TasksPage = lazy(() => import('./pages/TasksPage'))
 import { SetupModal } from './components/SetupModal'
 import { MeetingDetectedBanner } from './components/MeetingDetectedBanner'
 import { MeetingDetectedModal, type MeetingDetectedPayload } from './components/MeetingDetectedModal'
@@ -200,7 +200,7 @@ export default function App() {
           await invoke('complete_ai_chat', { requestId, answer, error: null })
         } catch (err) {
           const message = err instanceof Error ? err.message : String(err)
-          await invoke('complete_ai_chat', { requestId, answer: null, error: message }).catch(() => {})
+          await invoke('complete_ai_chat', { requestId, answer: null, error: message }).catch(() => { })
         }
       }).then(fn => { unlistenAiChat = fn })
 
@@ -408,7 +408,7 @@ export default function App() {
         <div className={`mb-4 transition-all duration-300 ${sidebarExpanded ? 'px-3' : 'px-2.5'}`}>
           <div className={`flex items-center gap-3 rounded-2xl border border-white/6 bg-white/[0.03] px-3 py-3 transition-all duration-300 ${sidebarExpanded ? '' : 'justify-center px-0'}`}>
             <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-[linear-gradient(135deg,rgba(139,92,246,0.95),rgba(45,212,191,0.82))] text-white shadow-[0_18px_30px_-18px_rgba(15,23,42,0.9)]">
-              <FileText className="h-5 w-5" />
+              <FileText className="h-5 w-" />
             </div>
             <div className={`min-w-0 overflow-hidden transition-all duration-300 ${sidebarExpanded ? 'max-w-[9rem] opacity-100' : 'max-w-0 opacity-0'}`}>
               <div className="truncate text-sm font-semibold tracking-[-0.02em] text-foreground">FI MOM</div>
