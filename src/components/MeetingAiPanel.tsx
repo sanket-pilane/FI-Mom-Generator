@@ -89,16 +89,16 @@ export function MeetingAiPanel({ open, onOpenChange }: Props) {
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent
         side="right"
-        className="w-full max-w-[440px] gap-0 border-l border-slate-700 bg-[#0B1020] p-0 text-slate-100 sm:max-w-[440px]"
+        className="w-full max-w-[460px] gap-0 border-l border-border/60 p-0 text-foreground sm:max-w-[460px]"
       >
-        <SheetHeader className="border-b border-slate-800 px-5 py-4">
+        <SheetHeader className="border-b border-border/50 px-5 py-5">
           <div className="flex items-start gap-3 pr-9">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-violet-600 text-white shadow-sm">
+            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[linear-gradient(135deg,rgba(139,92,246,0.94),rgba(45,212,191,0.82))] text-white shadow-soft">
               <Bot className="h-5 w-5" />
             </div>
             <div className="min-w-0">
-              <SheetTitle className="text-base font-semibold text-white">AI Meeting Chat</SheetTitle>
-              <SheetDescription className="mt-0.5 text-xs text-slate-400">
+              <SheetTitle className="text-base text-foreground">AI Meeting Chat</SheetTitle>
+              <SheetDescription className="mt-0.5 text-xs text-muted-foreground">
                 Ask about decisions, speakers, blockers, or dates.
               </SheetDescription>
             </div>
@@ -111,7 +111,7 @@ export function MeetingAiPanel({ open, onOpenChange }: Props) {
                 type="button"
                 onClick={() => handleAsk(suggestion)}
                 disabled={loadingChat}
-                className="rounded-full border border-slate-700 bg-slate-900 px-3 py-1 text-left text-xs font-medium text-slate-300 transition hover:border-violet-500/60 hover:bg-violet-500/10 hover:text-white disabled:opacity-50"
+                className="rounded-full border border-border/60 bg-card/55 px-3 py-1.5 text-left text-xs font-medium text-muted-foreground transition hover:border-secondary/45 hover:bg-secondary/18 hover:text-secondary-foreground disabled:opacity-50"
               >
                 {suggestion}
               </button>
@@ -119,10 +119,10 @@ export function MeetingAiPanel({ open, onOpenChange }: Props) {
           </div>
         </SheetHeader>
 
-        <ScrollArea className="min-h-0 flex-1 bg-[#0B1020]">
+        <ScrollArea className="min-h-0 flex-1">
           <div className="space-y-4 px-5 py-5">
             {messages.length === 0 && (
-              <div className="rounded-lg border border-dashed border-slate-700 bg-slate-900/70 px-4 py-8 text-center text-sm text-slate-400">
+              <div className="surface-panel rounded-[1.5rem] border-dashed px-4 py-8 text-center text-sm text-muted-foreground">
                 Ask meeting AI...
               </div>
             )}
@@ -133,10 +133,10 @@ export function MeetingAiPanel({ open, onOpenChange }: Props) {
                 className={`flex ${message.role === 'user' ? 'justify-end' : 'justify-start'}`}
               >
                 <div
-                  className={`max-w-[82%] rounded-lg px-3 py-2 text-sm leading-6 shadow-sm ${
+                  className={`max-w-[82%] rounded-[1.35rem] px-4 py-3 text-sm leading-6 shadow-soft ${
                     message.role === 'user'
-                      ? 'bg-violet-600 text-white'
-                      : 'border border-slate-700 bg-slate-900 text-slate-100'
+                      ? 'border border-primary/25 bg-[linear-gradient(180deg,rgba(139,92,246,0.96),rgba(124,58,237,0.88))] text-white'
+                      : 'surface-panel text-foreground'
                   }`}
                 >
                   {message.role === 'user'
@@ -151,9 +151,9 @@ export function MeetingAiPanel({ open, onOpenChange }: Props) {
           </div>
         </ScrollArea>
 
-        <div className="space-y-3 border-t border-slate-800 bg-[#0B1020] p-4">
+        <div className="space-y-3 border-t border-border/50 p-5">
           <Button
-            className="h-9 w-full bg-violet-600 text-white hover:bg-violet-500"
+            className="h-10 w-full"
             onClick={() => handleAsk('Generate a concise meeting summary covering main topics, decisions, action items, blockers, and deadlines.')}
             disabled={loadingChat || segments.length === 0}
           >
@@ -171,14 +171,14 @@ export function MeetingAiPanel({ open, onOpenChange }: Props) {
               value={question}
               onChange={event => setQuestion(event.target.value)}
               placeholder="Ask meeting AI..."
-              className="h-10 min-w-0 border-slate-700 bg-slate-950 text-slate-100 placeholder:text-slate-500"
+              className="min-w-0"
             />
             <Button
               type="submit"
               size="icon-lg"
               disabled={!question.trim() || loadingChat}
               title="Send question"
-              className="bg-violet-600 text-white hover:bg-violet-500"
+              className="shrink-0"
             >
               <Send className="h-4 w-4" />
             </Button>

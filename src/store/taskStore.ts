@@ -1,23 +1,28 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 
+export type TaskStatus = 'todo' | 'in_progress' | 'completed'
+
 export interface MOMTask {
   id: string
   title: string
   description?: string
   dueDate: string | null // ISO format string
-  status: 'open' | 'completed'
+  status: TaskStatus
   meetingId?: string
+  order: number
   createdAt: number
   completedAt?: number
 }
 
 interface TaskState {
   tasks: MOMTask[]
-  addTask: (task: Omit<MOMTask, 'id' | 'createdAt' | 'status'>) => void
+  addTask: (task: Omit<MOMTask, 'id' | 'createdAt' | 'status' | 'order'>) => void
   updateTask: (id: string, updates: Partial<MOMTask>) => void
   deleteTask: (id: string) => void
   toggleTaskStatus: (id: string) => void
+  setTaskStatus: (id: string, status: TaskStatus) => void
+  reorderTask: (id: string, targetStatus: TaskStatus, targetIndex: number) => void
   clearCompleted: () => void
   cleanupOldTasks: () => void
 }
@@ -33,7 +38,8 @@ export const useTaskStore = create<TaskState>()(
             ...task,
             id: crypto.randomUUID(),
             createdAt: Date.now(),
-            status: 'open'
+            status: 'todo',
+            order: getTopOrder(state.tasks, 'todo'),
           },
           ...state.tasks
         ]
@@ -51,11 +57,65 @@ export const useTaskStore = create<TaskState>()(
         tasks: state.tasks.map((t) => {
           if (t.id === id) {
             const isCompleted = t.status !== 'completed'
-            return { ...t, status: isCompleted ? 'completed' : 'open', completedAt: isCompleted ? Date.now() : undefined }
+            return { ...t, status: isCompleted ? 'completed' : 'todo', completedAt: isCompleted ? Date.now() : undefined }
           }
           return t
         })
       })),
+
+      setTaskStatus: (id, status) => set((state) => ({
+        tasks: state.tasks.map((t) => {
+          if (t.id !== id) return t
+          return {
+            ...t,
+            status,
+            order: getTopOrder(state.tasks.filter(task => task.id !== id), status),
+            completedAt: status === 'completed' ? Date.now() : undefined,
+          }
+        })
+      })),
+
+      reorderTask: (id, targetStatus, targetIndex) => set((state) => {
+        const moving = state.tasks.find(task => task.id === id)
+        if (!moving) return state
+
+        const sameStatus = moving.status === targetStatus
+        const sourceTasks = sortTasks(state.tasks.filter(task => task.status === moving.status && task.id !== id))
+        const targetTasks = sameStatus
+          ? sourceTasks
+          : sortTasks(state.tasks.filter(task => task.status === targetStatus))
+
+        const insertIndex = Math.max(0, Math.min(targetIndex, targetTasks.length))
+        const movedTask: MOMTask = {
+          ...moving,
+          status: targetStatus,
+          completedAt: targetStatus === 'completed' ? moving.completedAt ?? Date.now() : undefined,
+        }
+
+        const nextTargetTasks = [...targetTasks]
+        nextTargetTasks.splice(insertIndex, 0, movedTask)
+
+        const normalizedTarget = normalizeOrders(nextTargetTasks)
+        const normalizedSource = sameStatus ? [] : normalizeOrders(sourceTasks)
+
+        return {
+          tasks: state.tasks.map(task => {
+            if (task.id === id) {
+              return normalizedTarget.find(item => item.id === id) ?? movedTask
+            }
+
+            if (!sameStatus && task.status === moving.status) {
+              return normalizedSource.find(item => item.id === task.id) ?? task
+            }
+
+            if (task.status === targetStatus) {
+              return normalizedTarget.find(item => item.id === task.id) ?? task
+            }
+
+            return task
+          })
+        }
+      }),
 
       clearCompleted: () => set((state) => ({
         tasks: state.tasks.filter((t) => t.status !== 'completed')
@@ -73,7 +133,34 @@ export const useTaskStore = create<TaskState>()(
     }),
     {
       name: 'mom-ai-tasks',
-      version: 1,
+      version: 2,
+      migrate: (persistedState: any, version) => {
+        if (!persistedState?.tasks) return persistedState
+
+        if (version < 2) {
+          persistedState.tasks = persistedState.tasks.map((task: any, index: number) => ({
+            ...task,
+            status: task.status === 'completed' ? 'completed' : 'todo',
+            order: typeof task.order === 'number' ? task.order : index,
+          }))
+        }
+
+        return persistedState
+      },
     }
   )
 )
+
+function sortTasks(tasks: MOMTask[]) {
+  return [...tasks].sort((a, b) => a.order - b.order || b.createdAt - a.createdAt)
+}
+
+function normalizeOrders(tasks: MOMTask[]) {
+  return tasks.map((task, index) => ({ ...task, order: index }))
+}
+
+function getTopOrder(tasks: MOMTask[], status: TaskStatus) {
+  const statusTasks = tasks.filter(task => task.status === status)
+  if (statusTasks.length === 0) return 0
+  return Math.min(...statusTasks.map(task => task.order)) - 1
+}

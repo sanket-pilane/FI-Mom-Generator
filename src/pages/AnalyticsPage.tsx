@@ -12,56 +12,57 @@ export default function AnalyticsPage() {
   const recent = meetings.slice(0, 5)
 
   return (
-    <div className="flex h-full flex-col bg-background">
-      <div className="border-b border-border bg-card px-6 py-4">
-        <h1 className="text-lg font-semibold">Analytics</h1>
-        <p className="text-sm text-muted-foreground">Live rollups from saved meeting recordings.</p>
+    <div className="page-shell flex h-full flex-col">
+      <div className="glass shrink-0 border-b border-border/50 px-6 py-5">
+        <h1 className="panel-title text-2xl font-bold text-foreground/90">Analytics</h1>
+        <p className="text-sm text-muted-foreground/80">Live rollups from saved meeting recordings.</p>
       </div>
 
       <ScrollArea className="flex-1">
-        <div className="mx-auto w-full max-w-6xl space-y-5 px-6 py-5">
-          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <div className="mx-auto w-full max-w-6xl space-y-6 px-6 py-6">
+          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
             <MetricCard icon={FileText} label="Saved meetings" value={String(meetings.length)} />
             <MetricCard icon={Clock} label="Total recording time" value={formatDuration(totalDuration)} />
             <MetricCard icon={BarChart3} label="Transcript segments" value={String(totalSegments)} />
             <MetricCard icon={Users} label="Unique speakers" value={String(speakers.length)} />
           </div>
 
-          <div className="grid gap-4 xl:grid-cols-[1.2fr_0.8fr]">
-            <section className="rounded-lg border border-border bg-card p-4 shadow-sm">
-              <div className="mb-4 flex items-center justify-between gap-3">
+          <div className="grid gap-6 xl:grid-cols-[1.2fr_0.8fr]">
+            <section className="premium-glass p-5">
+              <div className="mb-5 flex items-center justify-between gap-3">
                 <div>
-                  <h2 className="font-semibold">Recent Meetings</h2>
-                  <p className="text-xs text-muted-foreground">Newest saved recordings with transcript density.</p>
+                  <h2 className="text-lg font-semibold tracking-tight text-foreground/90">Recent Meetings</h2>
+                  <p className="text-xs text-muted-foreground/80">Newest saved recordings with transcript density.</p>
                 </div>
-                <Badge variant="secondary" className="rounded-md">Avg {formatDuration(avgDuration)}</Badge>
+                <Badge variant="secondary" className="rounded-full shadow-soft font-medium">Avg {formatDuration(avgDuration)}</Badge>
               </div>
 
               <div className="space-y-3">
                 {recent.length === 0 && (
-                  <div className="rounded-lg border border-dashed border-border bg-background px-4 py-8 text-center text-sm text-muted-foreground">
+                  <div className="rounded-xl border border-dashed border-border/60 bg-background/50 px-4 py-8 text-center text-sm text-muted-foreground/80">
                     Analytics will appear after your first recording is stopped and saved.
                   </div>
                 )}
                 {recent.map(meeting => (
-                  <div key={meeting.id} className="rounded-lg border border-border bg-background p-3">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="font-medium">{meeting.title}</div>
-                      <div className="text-xs text-muted-foreground">{formatDuration(meeting.durationSeconds)}</div>
+                  <div key={meeting.id} className="group relative overflow-hidden rounded-xl border border-border/50 bg-card/50 p-4 transition-all duration-300 hover:bg-muted/30 shadow-hover-lift">
+                    <div className="absolute left-0 top-0 h-full w-1 bg-gradient-to-b from-blue-500 to-violet-500 opacity-50 transition-opacity group-hover:opacity-100" />
+                    <div className="flex flex-wrap items-center justify-between gap-2 pl-2">
+                      <div className="font-semibold text-foreground/90">{meeting.title}</div>
+                      <div className="text-xs font-medium text-muted-foreground">{formatDuration(meeting.durationSeconds)}</div>
                     </div>
-                    <div className="mt-2 flex flex-wrap gap-2 text-xs text-muted-foreground">
-                      <span>{meeting.segments.length} segments</span>
-                      <span>{meeting.speakers.length} speakers</span>
-                      <span>{new Date(meeting.startedAt ?? meeting.createdAt).toLocaleString()}</span>
+                    <div className="mt-3 flex flex-wrap gap-3 pl-2 text-xs font-medium text-muted-foreground/70">
+                      <span className="flex items-center gap-1.5"><FileText className="h-3 w-3" /> {meeting.segments.length} segments</span>
+                      <span className="flex items-center gap-1.5"><Users className="h-3 w-3" /> {meeting.speakers.length} speakers</span>
+                      <span className="flex items-center gap-1.5"><Clock className="h-3 w-3" /> {new Date(meeting.startedAt ?? meeting.createdAt).toLocaleString()}</span>
                     </div>
                   </div>
                 ))}
               </div>
             </section>
 
-            <section className="rounded-lg border border-border bg-card p-4 shadow-sm">
-              <h2 className="font-semibold">Speaker Activity</h2>
-              <p className="text-xs text-muted-foreground">Turn counts across saved meetings.</p>
+            <section className="premium-glass p-5">
+              <h2 className="text-lg font-semibold tracking-tight text-foreground/90">Speaker Activity</h2>
+              <p className="text-xs text-muted-foreground/80">Turn counts across saved meetings.</p>
               <div className="mt-4 space-y-3">
                 {getSpeakerActivity(meetings).map(item => (
                   <div key={item.name} className="space-y-1.5">
@@ -90,14 +91,14 @@ export default function AnalyticsPage() {
 
 function MetricCard({ icon: Icon, label, value }: { icon: typeof FileText; label: string; value: string }) {
   return (
-    <div className="rounded-lg border border-border bg-card p-4 shadow-sm">
+    <div className="premium-card group p-5">
       <div className="flex items-center justify-between gap-3">
-        <div>
-          <p className="text-xs text-muted-foreground">{label}</p>
-          <div className="mt-1 text-2xl font-semibold">{value}</div>
+        <div className="space-y-2">
+          <p className="text-xs font-medium text-muted-foreground/80">{label}</p>
+          <div className="text-3xl font-bold tracking-tighter text-foreground/90">{value}</div>
         </div>
-        <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-primary/10 text-primary">
-          <Icon className="h-5 w-5" />
+        <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-primary/10 text-primary transition-transform duration-300 group-hover:scale-110 shadow-soft">
+          <Icon className="h-6 w-6" />
         </div>
       </div>
     </div>

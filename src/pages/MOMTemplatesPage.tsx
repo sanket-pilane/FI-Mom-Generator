@@ -8,13 +8,17 @@ export default function MOMTemplatesPage() {
   const setSelectedTemplateId = useMOMTemplateStore(s => s.setSelectedTemplateId)
 
   return (
-    <div className="flex h-full min-h-0 flex-col bg-background">
-      <div className="shrink-0 border-b border-border bg-card px-6 py-4">
-        <div className="flex items-center gap-2">
-          <LayoutTemplate className="h-5 w-5 text-primary" />
-          <h1 className="text-lg font-semibold">MOM Templates</h1>
+    <div className="page-shell flex h-full min-h-0 flex-col">
+      <div className="glass shrink-0 border-b border-border/50 px-6 py-5">
+        <div className="flex items-center gap-3">
+          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-violet-500/10 text-violet-600 dark:bg-violet-500/20 dark:text-violet-400">
+            <LayoutTemplate className="h-5 w-5" />
+          </div>
+          <div>
+            <h1 className="panel-title text-2xl font-bold text-foreground/90">MOM Templates</h1>
+            <p className="text-sm text-muted-foreground/80">Choose the default structure Gemini should follow while generating MOMs.</p>
+          </div>
         </div>
-        <p className="mt-1 text-sm text-muted-foreground">Choose the default structure Gemini should follow while generating MOMs.</p>
       </div>
 
       <div className="min-h-0 flex-1 overflow-auto px-6 py-5">
@@ -26,8 +30,9 @@ export default function MOMTemplatesPage() {
                 key={template.id}
                 type="button"
                 onClick={() => setSelectedTemplateId(template.id)}
-                className={`rounded-lg border bg-card p-4 text-left shadow-sm transition hover:border-primary/50 ${selected ? 'border-primary ring-2 ring-primary/20' : 'border-border'}`}
+                className={`group relative overflow-hidden rounded-[1.5rem] border p-5 text-left transition-all duration-300 shadow-hover-lift ${selected ? 'border-primary ring-1 ring-primary/30 bg-primary/5' : 'premium-glass hover:bg-muted/24'}`}
               >
+                {selected && <div className="absolute left-0 top-0 h-full w-1.5 bg-primary" />}
                 <div className="flex items-start justify-between gap-3">
                   <div>
                     <h2 className="font-semibold">{template.name}</h2>

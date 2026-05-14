@@ -398,14 +398,25 @@ export default function App() {
   }, [settings.defaultAttendees])
 
   return (
-    <div className={`flex h-screen bg-background text-foreground transition-shadow duration-300 ${isRecording ? 'shadow-[inset_0_0_0_2px_rgba(239,68,68,0.55)]' : ''}`}>
-      {/* Nav sidebar */}
+    <div className={`relative flex h-screen overflow-hidden bg-background text-foreground transition-shadow duration-300 ${isRecording ? 'shadow-[inset_0_0_0_2px_rgba(239,68,68,0.45)]' : ''}`}>
+      <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_top_left,rgba(139,92,246,0.12),transparent_28%),radial-gradient(circle_at_top_right,rgba(45,212,191,0.08),transparent_24%)]" />
       <nav
-        className={`glass border-r py-4 transition-all duration-200 ${sidebarExpanded ? 'w-44' : 'w-16'}`}
+        className={`glass relative z-20 flex flex-col border-r border-sidebar-border/70 py-4 transition-all duration-300 ease-[cubic-bezier(0.2,0.8,0.2,1)] ${sidebarExpanded ? 'w-60 shadow-soft' : 'w-16'}`}
         onMouseEnter={() => setSidebarExpanded(true)}
         onMouseLeave={() => setSidebarExpanded(false)}
       >
-        <div className="flex flex-col gap-1 px-2">
+        <div className={`mb-4 transition-all duration-300 ${sidebarExpanded ? 'px-3' : 'px-2.5'}`}>
+          <div className={`flex items-center gap-3 rounded-2xl border border-white/6 bg-white/[0.03] px-3 py-3 transition-all duration-300 ${sidebarExpanded ? '' : 'justify-center px-0'}`}>
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-[linear-gradient(135deg,rgba(139,92,246,0.95),rgba(45,212,191,0.82))] text-white shadow-[0_18px_30px_-18px_rgba(15,23,42,0.9)]">
+              <FileText className="h-5 w-5" />
+            </div>
+            <div className={`min-w-0 overflow-hidden transition-all duration-300 ${sidebarExpanded ? 'max-w-[9rem] opacity-100' : 'max-w-0 opacity-0'}`}>
+              <div className="truncate text-sm font-semibold tracking-[-0.02em] text-foreground">FI MOM</div>
+              <div className="truncate text-[11px] text-muted-foreground">Meeting intelligence</div>
+            </div>
+          </div>
+        </div>
+        <div className="flex flex-col gap-1.5 px-2.5">
           {navItems.map(item => {
             const Icon = item.icon
             const active = view === item.id
@@ -414,14 +425,26 @@ export default function App() {
                 key={item.id}
                 id={`nav-${item.id}`}
                 onClick={() => setView(item.id)}
-                title={item.label}
-                className={`flex h-10 items-center gap-3 rounded-lg px-3 text-sm font-medium transition-all duration-200 ${active
-                  ? 'bg-gradient-to-r from-blue-600 to-violet-600 text-white shadow-md shadow-blue-500/30 dark:shadow-blue-500/20'
-                  : 'text-muted-foreground hover:bg-muted hover:text-foreground motion-safe:hover:translate-x-0.5'
+                title={sidebarExpanded ? undefined : item.label}
+                className={`group relative flex h-11 w-full items-center overflow-hidden rounded-2xl text-sm font-medium transition-all duration-300 ease-[cubic-bezier(0.2,0.8,0.2,1)] ${sidebarExpanded ? 'gap-3 px-3 justify-start' : 'justify-center px-0'} ${active
+                  ? sidebarExpanded
+                    ? 'animate-nav-active-glow border border-primary/20 bg-primary/12 text-foreground shadow-[0_18px_34px_-26px_rgba(139,92,246,0.8)]'
+                    : 'border border-transparent bg-transparent text-foreground shadow-none'
+                  : 'border border-transparent text-muted-foreground hover:border-white/6 hover:bg-white/[0.03] hover:text-foreground'
                   }`}
               >
-                <Icon className="h-4 w-4 shrink-0" />
-                <span className={`overflow-hidden whitespace-nowrap transition-opacity ${sidebarExpanded ? 'opacity-100' : 'opacity-0'}`}>
+                {active && sidebarExpanded && (
+                  <div className="absolute inset-y-1 left-1 w-1 rounded-full bg-[linear-gradient(180deg,rgba(139,92,246,1),rgba(45,212,191,0.7))]" />
+                )}
+                <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl transition-all duration-300 ${active
+                  ? sidebarExpanded
+                    ? 'bg-primary/16 text-primary'
+                    : 'border border-primary/25 bg-primary/14 text-primary shadow-[0_16px_28px_-22px_rgba(139,92,246,0.82)]'
+                  : 'bg-transparent text-muted-foreground group-hover:text-foreground'
+                  }`}>
+                  <Icon className={`transition-all duration-300 ${active ? 'h-[1.125rem] w-[1.125rem] scale-110' : 'h-[1.05rem] w-[1.05rem]'}`} />
+                </span>
+                <span className={`overflow-hidden whitespace-nowrap transition-all duration-300 ${sidebarExpanded ? 'ml-1 w-auto opacity-100' : 'w-0 opacity-0'}`}>
                   {item.label}
                 </span>
               </button>
@@ -431,7 +454,7 @@ export default function App() {
       </nav>
 
       {/* Main content */}
-      <main className="flex-1 overflow-hidden flex flex-col">
+      <main className="page-shell relative z-10 flex flex-1 flex-col overflow-hidden">
         <MeetingDetectedBanner platform={detectedMeeting?.platform} />
 
         {view === 'transcript' ? (
@@ -446,7 +469,7 @@ export default function App() {
           />
         ) : (
           <Suspense fallback={<PageLoading />}>
-            <div key={view} className="flex h-full min-h-0 flex-col motion-safe:animate-in motion-safe:fade-in motion-safe:duration-200">
+            <div key={view} className="animate-fade-slide-up flex h-full min-h-0 flex-col">
               {view === 'mom' && <MOMPage onStartNewMOM={() => setView('transcript')} />}
               {view === 'generatedMoms' && <GeneratedMOMsPage />}
               {view === 'brief' && <PreMeetingBriefPage />}
@@ -493,10 +516,10 @@ export default function App() {
 
 function PlaceholderPage({ title, description }: { title: string; description: string }) {
   return (
-    <div className="flex h-full items-center justify-center bg-background p-6">
-      <div className="max-w-md rounded-lg border border-border bg-card p-6 text-center shadow-sm">
-        <h1 className="text-lg font-semibold">{title}</h1>
-        <p className="mt-2 text-sm text-muted-foreground">{description}</p>
+    <div className="flex h-full items-center justify-center p-8">
+      <div className="premium-glass max-w-md px-8 py-7 text-center">
+        <h1 className="panel-title text-xl font-semibold">{title}</h1>
+        <p className="mt-2 text-sm leading-6 text-muted-foreground">{description}</p>
       </div>
     </div>
   )
@@ -504,8 +527,11 @@ function PlaceholderPage({ title, description }: { title: string; description: s
 
 function PageLoading() {
   return (
-    <div className="flex h-full items-center justify-center bg-background">
-      <div className="h-5 w-5 animate-spin rounded-full border-2 border-muted-foreground border-t-transparent" />
+    <div className="flex h-full items-center justify-center">
+      <div className="surface-panel flex items-center gap-3 rounded-2xl px-4 py-3">
+        <div className="h-5 w-5 animate-spin rounded-full border-2 border-primary/50 border-t-transparent" />
+        <span className="text-sm text-muted-foreground">Loading workspace</span>
+      </div>
     </div>
   )
 }

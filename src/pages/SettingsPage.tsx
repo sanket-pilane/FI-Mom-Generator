@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { type ReactNode, useEffect, useState } from 'react'
 import { toast } from 'sonner'
 import { Bot, Check, CheckCircle2, ExternalLink, Eye, EyeOff, Loader2, Mic2, MonitorCog, Palette, Plug, RefreshCw, Settings, Sheet, XCircle } from 'lucide-react'
 import { testConnection } from '../utils/integrations/sheetsAdapter'
@@ -60,6 +60,7 @@ export default function SettingsPage() {
       domainTerms: localTerms.split(',').map(t => t.trim()).filter(Boolean)
     })
     setSaved(true)
+    toast.success('Settings saved', { description: 'Your changes have been applied.' })
     setTimeout(() => setSaved(false), 2000)
   }
 
@@ -97,14 +98,14 @@ export default function SettingsPage() {
   }, [activeTab])
 
   return (
-    <div className="h-full overflow-auto bg-background">
-      <div className="mx-auto w-full max-w-5xl space-y-5 px-6 py-6">
+    <div className="page-shell h-full overflow-auto">
+      <div className="mx-auto w-full max-w-5xl space-y-6 px-6 py-8">
         <div>
-          <h1 className="text-xl font-semibold">Settings</h1>
-          <p className="text-sm text-muted-foreground">Grouped controls for recording, AI, meeting defaults, and appearance.</p>
+          <h1 className="panel-title text-3xl font-bold text-foreground/92">Settings</h1>
+          <p className="mt-1 text-sm text-muted-foreground/80">Grouped controls for recording, AI, meeting defaults, and appearance.</p>
         </div>
 
-        <div className="flex flex-wrap gap-1 rounded-lg border border-border bg-card p-1">
+        <div className="glass flex flex-wrap gap-2 rounded-[1.35rem] border border-border/50 p-1.5 shadow-soft">
           {tabs.map(tab => {
             const Icon = tab.icon
             const active = activeTab === tab.id
@@ -113,31 +114,31 @@ export default function SettingsPage() {
                 key={tab.id}
                 type="button"
                 onClick={() => setActiveTab(tab.id)}
-                className={`flex h-9 items-center gap-2 rounded-md px-3 text-sm font-medium transition-colors ${active ? 'bg-primary text-primary-foreground shadow-sm' : 'text-muted-foreground hover:bg-muted hover:text-foreground'
+                className={`relative flex h-10 items-center gap-2.5 rounded-xl px-4 text-sm font-medium transition-all duration-300 ${active ? 'border border-primary/20 bg-background/90 text-foreground shadow-soft' : 'border border-transparent text-muted-foreground hover:bg-muted/50 hover:text-foreground'
                   }`}
               >
-                <Icon className="h-4 w-4" />
+                <Icon className={`h-4 w-4 transition-transform duration-300 ${active ? 'text-primary scale-110' : ''}`} />
                 {tab.label}
               </button>
             )
           })}
         </div>
 
-        {activeTab === 'general' && (
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-base">General</CardTitle>
-              <CardDescription>App behavior that applies to every meeting.</CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              <div className="flex items-center justify-between gap-4">
-                <div>
-                  <Label>Auto-start on meeting detection</Label>
-                  <p className="text-xs text-muted-foreground">Open setup dialog when Zoom or Teams is detected.</p>
+        <div className="mt-8 space-y-8 pb-10">
+          {activeTab === 'general' && (
+            <Card className="premium-glass">
+              <CardHeader className="pb-4">
+                <CardTitle className="text-lg tracking-tight">General</CardTitle>
+                <CardDescription>App behavior that applies to every meeting.</CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-6">
+                <div className="flex items-center justify-between gap-4 rounded-xl border border-border/40 bg-card/30 p-4 transition-colors hover:bg-card/60">
+                  <div>
+                    <Label className="text-base cursor-pointer" onClick={() => settings.updateSettings({ autoStart: !settings.autoStart })}>Auto-start on meeting detection</Label>
+                    <p className="text-sm text-muted-foreground/80 mt-1">Open setup dialog when Zoom or Teams is detected.</p>
+                  </div>
+                  <Switch checked={settings.autoStart} onCheckedChange={v => settings.updateSettings({ autoStart: v })} className="data-[state=checked]:bg-primary shadow-soft" />
                 </div>
-                <Switch checked={settings.autoStart} onCheckedChange={v => settings.updateSettings({ autoStart: v })} />
-              </div>
-              <Separator />
               <div className="space-y-1.5">
                 <Label>Language</Label>
                 <select
@@ -155,96 +156,97 @@ export default function SettingsPage() {
         )}
 
         {activeTab === 'ai' && (
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-base">AI</CardTitle>
+          <Card className="premium-glass">
+            <CardHeader className="pb-4">
+              <CardTitle className="text-lg tracking-tight">AI</CardTitle>
               <CardDescription>Configure AI providers for transcript repair, MOM generation, and meeting chat.</CardDescription>
             </CardHeader>
-            <CardContent className="space-y-4">
-              <div className="space-y-1.5">
-                <Label>AI Provider</Label>
-                <select
-                  value={settings.llmProvider}
-                  onChange={e => settings.updateSettings({ llmProvider: e.target.value as LLMProvider })}
-                  className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+            <CardContent className="space-y-6">
+              <div className="grid gap-4 xl:grid-cols-2">
+                <ProviderPanel
+                  title="Google Gemini"
+                  provider="gemini"
+                  activeProvider={settings.llmProvider}
+                  description="Balanced default for transcript repair and meeting summaries."
+                  onActivate={(provider) => settings.updateSettings({ llmProvider: provider })}
                 >
-                  <option value="gemini">Google Gemini</option>
-                  <option value="groq">Groq</option>
-                </select>
-                <p className="text-xs text-muted-foreground">Active provider used for all AI features. Configure both keys to switch freely.</p>
-              </div>
-              <Separator />
-              <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Gemini</p>
-              <SecretInput
-                label="Gemini API Key"
-                placeholder="AIza..."
-                value={localGeminiKey}
-                visible={showGemini}
-                onToggle={() => setShowGemini(!showGemini)}
-                onChange={setLocalGeminiKey}
-                onBlur={() => settings.updateSettings({
-                  geminiApiKey: normalizeApiKeyInput(localGeminiKey, ['VITE_GEMINI_API_KEY', 'GEMINI_API_KEY'])
-                })}
-              />
-              <Separator />
-              <div className="space-y-1.5">
-                <Label>Gemini model</Label>
-                <input
-                  list="gemini-models"
-                  value={settings.geminiModel}
-                  onChange={e => settings.updateSettings({ geminiModel: e.target.value })}
-                  className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
-                  placeholder="e.g. gemini-2.5-flash"
-                />
+                  <SecretInput
+                    label="Gemini API Key"
+                    placeholder="AIza..."
+                    value={localGeminiKey}
+                    visible={showGemini}
+                    onToggle={() => setShowGemini(!showGemini)}
+                    onChange={setLocalGeminiKey}
+                    onBlur={() => settings.updateSettings({
+                      geminiApiKey: normalizeApiKeyInput(localGeminiKey, ['VITE_GEMINI_API_KEY', 'GEMINI_API_KEY'])
+                    })}
+                  />
+                  <div className="space-y-1.5">
+                    <Label>Gemini model</Label>
+                    <input
+                      list="gemini-models"
+                      value={settings.geminiModel}
+                      onChange={e => settings.updateSettings({ geminiModel: e.target.value })}
+                      className="w-full rounded-xl border border-input bg-background/70 px-3 py-2 text-sm"
+                      placeholder="e.g. gemini-2.5-flash"
+                    />
 
-                <datalist id="gemini-models">
-                  <option value="gemini-2.5-flash" />
-                  <option value="gemini-2.5-pro" />
-                  <option value="gemini-2.5-flash-lite" />
-                  <option value="gemini-2.5-flash-preview-04-17" />
-                  <option value="gemini-2.0-flash" />
-                  <option value="gemini-2.0-flash-lite" />
-                  <option value="gemini-1.5-flash" />
-                  <option value="gemini-1.5-pro" />
-                  <option value="gemini-3.0-flash" />
-                  <option value="gemini-3.1-flash-preview" />
-                  <option value="gemini-3.5-flash" />
-                </datalist>
-                <p className="text-xs text-muted-foreground">Type or select a model ID. Used for transcript repair, MOM generation, and summaries.</p>
+                    <datalist id="gemini-models">
+                      <option value="gemini-2.5-flash" />
+                      <option value="gemini-2.5-pro" />
+                      <option value="gemini-2.5-flash-lite" />
+                      <option value="gemini-2.5-flash-preview-04-17" />
+                      <option value="gemini-2.0-flash" />
+                      <option value="gemini-2.0-flash-lite" />
+                      <option value="gemini-1.5-flash" />
+                      <option value="gemini-1.5-pro" />
+                      <option value="gemini-3.0-flash" />
+                      <option value="gemini-3.1-flash-preview" />
+                      <option value="gemini-3.5-flash" />
+                    </datalist>
+                    <p className="text-xs text-muted-foreground">Used for transcript repair, MOM generation, and summaries.</p>
+                  </div>
+                </ProviderPanel>
+
+                <ProviderPanel
+                  title="Groq"
+                  provider="groq"
+                  activeProvider={settings.llmProvider}
+                  description="Fast alternate path for meeting chat and generation."
+                  onActivate={(provider) => settings.updateSettings({ llmProvider: provider })}
+                >
+                  <SecretInput
+                    label="Groq API Key"
+                    placeholder="gsk_..."
+                    value={localGroqKey}
+                    visible={showGroq}
+                    onToggle={() => setShowGroq(!showGroq)}
+                    onChange={setLocalGroqKey}
+                    onBlur={() => settings.updateSettings({
+                      groqApiKey: normalizeApiKeyInput(localGroqKey, ['VITE_GROQ_API_KEY', 'GROQ_API_KEY'])
+                    })}
+                  />
+                  <div className="space-y-1.5">
+                    <Label>Groq model</Label>
+                    <input
+                      list="groq-models"
+                      value={settings.groqModel}
+                      onChange={e => settings.updateSettings({ groqModel: e.target.value })}
+                      className="w-full rounded-xl border border-input bg-background/70 px-3 py-2 text-sm"
+                      placeholder="e.g. llama-3.3-70b-versatile"
+                    />
+                    <datalist id="groq-models">
+                      <option value="llama-3.3-70b-versatile" />
+                      <option value="llama-3.1-70b-versatile" />
+                      <option value="llama-3.1-8b-instant" />
+                      <option value="mixtral-8x7b-32768" />
+                      <option value="gemma2-9b-it" />
+                    </datalist>
+                    <p className="text-xs text-muted-foreground">Keep both providers configured to switch instantly.</p>
+                  </div>
+                </ProviderPanel>
               </div>
-              <Separator />
-              <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Groq</p>
-              <SecretInput
-                label="Groq API Key"
-                placeholder="gsk_..."
-                value={localGroqKey}
-                visible={showGroq}
-                onToggle={() => setShowGroq(!showGroq)}
-                onChange={setLocalGroqKey}
-                onBlur={() => settings.updateSettings({
-                  groqApiKey: normalizeApiKeyInput(localGroqKey, ['VITE_GROQ_API_KEY', 'GROQ_API_KEY'])
-                })}
-              />
-              <Separator />
-              <div className="space-y-1.5">
-                <Label>Groq model</Label>
-                <input
-                  list="groq-models"
-                  value={settings.groqModel}
-                  onChange={e => settings.updateSettings({ groqModel: e.target.value })}
-                  className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
-                  placeholder="e.g. llama-3.3-70b-versatile"
-                />
-                <datalist id="groq-models">
-                  <option value="llama-3.3-70b-versatile" />
-                  <option value="llama-3.1-70b-versatile" />
-                  <option value="llama-3.1-8b-instant" />
-                  <option value="mixtral-8x7b-32768" />
-                  <option value="gemma2-9b-it" />
-                </datalist>
-                <p className="text-xs text-muted-foreground">Type or select a Groq model ID.</p>
-              </div>
-              <Separator />
+
               <div className="space-y-1.5">
                 <Label>Domain terms</Label>
                 <Input value={localTerms} onChange={e => setLocalTerms(e.target.value)} placeholder="FSD, BRD, KYC, NSDL, Zoho" />
@@ -255,12 +257,12 @@ export default function SettingsPage() {
         )}
 
         {activeTab === 'audio' && (
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-base">Audio</CardTitle>
+          <Card className="premium-glass">
+            <CardHeader className="pb-4">
+              <CardTitle className="text-lg tracking-tight">Audio</CardTitle>
               <CardDescription>Transcription stream and confidence controls.</CardDescription>
             </CardHeader>
-            <CardContent className="space-y-4">
+            <CardContent className="space-y-6">
               <SecretInput
                 label="Deepgram API Key"
                 placeholder="dg_..."
@@ -334,12 +336,12 @@ export default function SettingsPage() {
         )}
 
         {activeTab === 'meeting' && (
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-base">Meeting</CardTitle>
+          <Card className="premium-glass">
+            <CardHeader className="pb-4">
+              <CardTitle className="text-lg tracking-tight">Meeting</CardTitle>
               <CardDescription>Default attendees are pre-filled in setup for recurring meetings.</CardDescription>
             </CardHeader>
-            <CardContent className="space-y-3">
+            <CardContent className="space-y-4">
               <div className="flex gap-2">
                 <Input placeholder="Name" value={newName} onChange={e => setNewName(e.target.value)} />
                 <Input placeholder="Role" value={newRole} onChange={e => setNewRole(e.target.value)} className="w-36" />
@@ -374,18 +376,19 @@ export default function SettingsPage() {
         )}
 
         {activeTab === 'integrations' && (
-          <div className="grid gap-3">
+          <div className="grid gap-6">
             <SheetsIntegrationCard />
-            <Card>
-              <CardHeader>
-                <CardTitle className="text-base">Coming Soon</CardTitle>
+            <Card className="premium-glass">
+              <CardHeader className="pb-4">
+                <CardTitle className="text-lg tracking-tight">Coming Soon</CardTitle>
                 <CardDescription>More integrations on the roadmap.</CardDescription>
               </CardHeader>
-              <CardContent className="grid gap-3 sm:grid-cols-2">
+              <CardContent className="grid gap-4 sm:grid-cols-2">
                 {['Slack', 'Linear / Jira', 'Notion', 'Calendar'].map(name => (
-                  <div key={name} className="rounded-lg border border-border bg-background p-3 opacity-60">
-                    <div className="text-sm font-medium">{name}</div>
-                    <p className="mt-1 text-xs text-muted-foreground">Planned.</p>
+                  <div key={name} className="group relative overflow-hidden rounded-xl border border-border/40 bg-card/30 p-4 opacity-60 transition-all duration-300 hover:opacity-80 hover:bg-card/50">
+                    <div className="absolute left-0 top-0 h-full w-1 bg-muted-foreground/20" />
+                    <div className="pl-2 text-sm font-semibold">{name}</div>
+                    <p className="mt-1 pl-2 text-xs text-muted-foreground">Planned.</p>
                   </div>
                 ))}
               </CardContent>
@@ -394,12 +397,12 @@ export default function SettingsPage() {
         )}
 
         {activeTab === 'appearance' && (
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-base">Appearance</CardTitle>
+          <Card className="premium-glass">
+            <CardHeader className="pb-4">
+              <CardTitle className="text-lg tracking-tight">Appearance</CardTitle>
               <CardDescription>Choose the workspace theme.</CardDescription>
             </CardHeader>
-            <CardContent className="grid gap-3 sm:grid-cols-3">
+            <CardContent className="grid gap-4 sm:grid-cols-3">
               {themes.map(theme => {
                 const active = settings.theme === theme.value
                 return (
@@ -407,14 +410,15 @@ export default function SettingsPage() {
                     key={theme.value}
                     type="button"
                     onClick={() => settings.updateSettings({ theme: theme.value })}
-                    className={`rounded-lg border p-4 text-left transition ${active ? 'border-primary bg-primary/10 ring-2 ring-primary/30' : 'border-border bg-background hover:bg-muted'
+                    className={`group relative overflow-hidden rounded-xl border p-5 text-left transition-all duration-300 shadow-hover-lift ${active ? 'border-primary bg-primary/5 ring-1 ring-primary/30' : 'border-border/50 bg-card/50 hover:bg-muted/30'
                       }`}
                   >
-                    <div className="flex items-center justify-between gap-3">
-                      <div className="font-medium">{theme.label}</div>
+                    {active && <div className="absolute left-0 top-0 h-full w-1.5 bg-primary" />}
+                    <div className="flex items-center justify-between gap-3 pl-1">
+                      <div className="font-semibold tracking-tight">{theme.label}</div>
                       {active && <Check className="h-4 w-4 text-primary" />}
                     </div>
-                    <p className="mt-1 text-xs text-muted-foreground">{theme.description}</p>
+                    <p className="mt-1.5 pl-1 text-xs text-muted-foreground/80">{theme.description}</p>
                   </button>
                 )
               })}
@@ -422,9 +426,10 @@ export default function SettingsPage() {
           </Card>
         )}
 
-        <Button onClick={handleSave} className="w-full sm:w-auto">
-          {saved ? 'Saved' : 'Save Settings'}
+        <Button onClick={handleSave} className={`w-full sm:w-auto h-11 px-8 text-base shadow-hover-lift transition-all duration-300 ${saved ? 'bg-emerald-600 hover:bg-emerald-500 text-white shadow-emerald-500/30' : 'shadow-primary/20'}`}>
+          {saved ? <><Check className="h-4 w-4 mr-2" /> Saved</> : 'Save Settings'}
         </Button>
+        </div>
       </div>
     </div>
   )
@@ -559,15 +564,15 @@ function SheetsIntegrationCard() {
   }
 
   return (
-    <Card>
-      <CardHeader>
-        <div className="flex items-start justify-between gap-3">
+    <Card className="premium-glass">
+      <CardHeader className="pb-4">
+        <div className="flex items-start justify-between gap-4">
           <div className="flex items-start gap-3">
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-emerald-500/10 text-emerald-600">
-              <Sheet className="h-4 w-4" />
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-500/10 text-emerald-600 dark:bg-emerald-500/20 dark:text-emerald-400">
+              <Sheet className="h-5 w-5" />
             </div>
             <div>
-              <CardTitle className="text-base">Google Sheets</CardTitle>
+              <CardTitle className="text-lg tracking-tight">Google Sheets</CardTitle>
               <CardDescription>Push transcript data to your sheet on demand from the MOM page.</CardDescription>
             </div>
           </div>
@@ -575,12 +580,13 @@ function SheetsIntegrationCard() {
             checked={integ.enabled}
             onCheckedChange={enabled => update({ enabled })}
             aria-label="Enable Sheets integration"
+            className="data-[state=checked]:bg-emerald-500 shadow-soft"
           />
         </div>
       </CardHeader>
 
       {integ.enabled && (
-        <CardContent className="grid gap-3">
+        <CardContent className="grid gap-4">
           <div className="grid gap-2">
             <Label htmlFor="sheets-url">Apps Script Web App URL</Label>
             <Input
@@ -696,12 +702,12 @@ function SheetsIntegrationCard() {
 
 function DiagnosticRow({ ok, label, detail }: { ok: boolean; label: string; detail: string }) {
   return (
-    <div className="flex items-center justify-between gap-3 rounded-md border border-border bg-card px-3 py-2">
-      <span className="flex min-w-0 items-center gap-2">
+    <div className="flex items-center justify-between gap-3 rounded-xl border border-border/40 bg-card/30 px-4 py-3 transition-colors hover:bg-card/60">
+      <span className="flex min-w-0 items-center gap-2.5">
         {ok ? <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-500" /> : <XCircle className="h-4 w-4 shrink-0 text-destructive" />}
-        <span className="font-medium">{label}</span>
+        <span className="font-medium text-foreground/90">{label}</span>
       </span>
-      <span className="min-w-0 truncate text-right text-xs text-muted-foreground">{detail}</span>
+      <span className="min-w-0 truncate text-right text-xs font-medium text-muted-foreground/70">{detail}</span>
     </div>
   )
 }
@@ -731,6 +737,41 @@ function SecretInput({
         <Button variant="outline" size="icon" onClick={onToggle} title={visible ? 'Hide key' : 'Show key'}>
           {visible ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
         </Button>
+      </div>
+    </div>
+  )
+}
+
+function ProviderPanel({
+  title,
+  description,
+  provider,
+  activeProvider,
+  onActivate,
+  children,
+}: {
+  title: string
+  description: string
+  provider: LLMProvider
+  activeProvider: LLMProvider
+  onActivate: (provider: LLMProvider) => void
+  children: ReactNode
+}) {
+  const active = activeProvider === provider
+
+  return (
+    <div className={`rounded-[1.5rem] border p-4 transition-all duration-300 ${active ? 'border-primary/25 bg-primary/5 shadow-soft' : 'border-border/50 bg-card/35'}`}>
+      <div className="mb-4 flex items-start justify-between gap-3">
+        <div>
+          <div className="panel-title text-base font-semibold">{title}</div>
+          <p className="mt-1 text-xs leading-5 text-muted-foreground">{description}</p>
+        </div>
+        <Button variant={active ? 'default' : 'outline'} size="sm" onClick={() => onActivate(provider)}>
+          {active ? 'Active' : 'Use'}
+        </Button>
+      </div>
+      <div className="space-y-4">
+        {children}
       </div>
     </div>
   )

@@ -1,35 +1,72 @@
-import { useState } from 'react'
-import { useTaskStore, type MOMTask } from '../store/taskStore'
+import { type ReactNode, useMemo, useState } from 'react'
+import { useTaskStore, type MOMTask, type TaskStatus } from '../store/taskStore'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { CheckCircle2, Circle, Trash2, Plus, Clock, LayoutList } from 'lucide-react'
+import { Badge } from '@/components/ui/badge'
+import { CheckCircle2, Circle, Clock, GripVertical, LayoutList, LoaderCircle, Plus, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { motion, AnimatePresence } from 'framer-motion'
 
+const COLUMNS: Array<{
+  status: TaskStatus
+  title: string
+  description: string
+  accent: string
+}> = [
+  {
+    status: 'todo',
+    title: 'To Do',
+    description: 'Captured next steps',
+    accent: 'from-sky-500/70 to-violet-500/70',
+  },
+  {
+    status: 'in_progress',
+    title: 'In Progress',
+    description: 'Work moving now',
+    accent: 'from-teal-400/80 to-cyan-400/80',
+  },
+  {
+    status: 'completed',
+    title: 'Done',
+    description: 'Closed recent work',
+    accent: 'from-emerald-400/80 to-teal-400/80',
+  },
+]
+
 export default function TasksPage() {
   return (
-    <div className="h-full overflow-auto bg-gradient-to-br from-background via-background to-muted/20">
-      <div className="mx-auto w-full max-w-4xl space-y-6 px-6 py-8">
+    <div className="page-shell h-full overflow-auto">
+      <div className="mx-auto w-full max-w-7xl space-y-6 px-6 py-8">
         <div className="flex items-center gap-3">
           <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-violet-500/10 text-violet-600 dark:bg-violet-500/20 dark:text-violet-400">
             <LayoutList className="h-5 w-5" />
           </div>
           <div className="flex-1">
-            <h1 className="text-2xl font-bold tracking-tight">Action Items</h1>
-            <p className="text-sm text-muted-foreground">Manage and track your meeting follow-ups and personal tasks.</p>
+            <h1 className="panel-title text-2xl font-bold text-foreground/90">Action Items</h1>
+            <p className="text-sm text-muted-foreground/80">Drag tasks between columns like sprint board. Keep meeting follow-ups moving.</p>
           </div>
         </div>
 
-        <TaskList />
+        <TaskBoard />
       </div>
     </div>
   )
 }
 
-function TaskList() {
-  const { tasks, addTask } = useTaskStore()
+function TaskBoard() {
+  const { tasks, addTask, setTaskStatus, reorderTask } = useTaskStore()
   const [newTaskTitle, setNewTaskTitle] = useState('')
   const [newTaskDue, setNewTaskDue] = useState('')
+  const [draggingId, setDraggingId] = useState<string | null>(null)
+  const [dropTarget, setDropTarget] = useState<{ status: TaskStatus; index: number | null } | null>(null)
+
+  const tasksByStatus = useMemo(() => ({
+    todo: sortTasks(tasks.filter(task => task.status === 'todo')),
+    in_progress: sortTasks(tasks.filter(task => task.status === 'in_progress')),
+    completed: sortTasks(tasks.filter(task => task.status === 'completed')),
+  }), [tasks])
+
+  const activeTasks = [...tasksByStatus.todo, ...tasksByStatus.in_progress]
 
   const handleAdd = (e: React.FormEvent) => {
     e.preventDefault()
@@ -40,141 +77,258 @@ function TaskList() {
     toast.success('Task created')
   }
 
-  const openTasks = tasks.filter(t => t.status === 'open')
-  const completedTasks = tasks.filter(t => t.status === 'completed')
-
   const handleCopySummary = () => {
-    if (openTasks.length === 0) {
-      toast.info('No open tasks to copy.')
+    if (activeTasks.length === 0) {
+      toast.info('No active tasks to copy.')
       return
     }
-    const text = openTasks.map(t => {
-      let line = `- [ ] ${t.title}`
-      if (t.dueDate) {
-        line += ` *(Due: ${new Date(t.dueDate).toLocaleString([], { weekday: 'short', month: 'short', day: 'numeric' })})*`
+
+    const text = activeTasks.map(task => {
+      const mark = task.status === 'completed' ? 'x' : ' '
+      let line = `- [${mark}] ${task.title}`
+      if (task.dueDate) {
+        line += ` *(Due: ${formatDueDate(task.dueDate)})*`
+      }
+      if (task.status === 'in_progress') {
+        line += ' _(In progress)_'
       }
       return line
     }).join('\n')
-    
-    const header = `**Open Action Items**\n`
-    navigator.clipboard.writeText(header + text)
-      .then(() => toast.success('Copied formatted tasks to clipboard'))
+
+    navigator.clipboard.writeText(`**Sprint Board**\n${text}`)
+      .then(() => toast.success('Copied sprint board to clipboard'))
       .catch(() => toast.error('Failed to copy'))
   }
 
+  const handleDropToColumn = (status: TaskStatus) => {
+    if (!draggingId) return
+    const targetTasks = tasksByStatus[status]
+    reorderTask(draggingId, status, targetTasks.length)
+    setDraggingId(null)
+    setDropTarget(null)
+  }
+
+  const handleDropToCard = (status: TaskStatus, index: number) => {
+    if (!draggingId) return
+    reorderTask(draggingId, status, index)
+    setDraggingId(null)
+    setDropTarget(null)
+  }
+
   return (
-    <div className="space-y-8 mt-8">
-      <motion.form 
+    <div className="space-y-6">
+      <motion.form
         initial={{ opacity: 0, y: 10 }}
         animate={{ opacity: 1, y: 0 }}
-        onSubmit={handleAdd} 
-        className="flex flex-col sm:flex-row gap-3 rounded-2xl border border-border/50 bg-card p-4 shadow-sm"
+        onSubmit={handleAdd}
+        className="premium-glass flex flex-col gap-3 p-4 lg:flex-row lg:items-center"
       >
-        <Input 
-          placeholder="What needs to be done?" 
-          value={newTaskTitle} 
-          onChange={e => setNewTaskTitle(e.target.value)} 
-          className="flex-1 border-0 bg-transparent shadow-none focus-visible:ring-0 text-base px-2"
+        <Input
+          placeholder="What needs to be done?"
+          value={newTaskTitle}
+          onChange={e => setNewTaskTitle(e.target.value)}
+          className="flex-1 border-0 bg-transparent shadow-none text-base focus-visible:ring-0"
         />
-        <div className="flex gap-2 sm:border-l sm:border-border sm:pl-3">
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center lg:border-l lg:border-border/50 lg:pl-4">
           <Input
             type="datetime-local"
             value={newTaskDue}
             onChange={e => setNewTaskDue(e.target.value)}
-            className="w-auto border-0 bg-transparent shadow-none text-muted-foreground focus-visible:ring-0 text-sm"
+            className="min-w-0 border-0 bg-transparent text-sm text-muted-foreground shadow-none focus-visible:ring-0 sm:min-w-[15rem]"
           />
-          <Button type="submit" size="sm" className="rounded-xl px-4 bg-violet-600 hover:bg-violet-700 text-white shadow-md shadow-violet-500/20">
-            <Plus className="h-4 w-4 mr-1.5" /> Add
+          <Button type="submit" size="sm" className="rounded-xl px-4">
+            <Plus className="mr-1.5 h-4 w-4" /> Add Task
           </Button>
         </div>
       </motion.form>
 
-      <div className="space-y-4">
-        <div className="flex items-center justify-between px-1">
-          <h2 className="text-xs font-bold text-muted-foreground uppercase tracking-widest">Open Tasks ({openTasks.length})</h2>
-          {openTasks.length > 0 && (
-            <Button variant="ghost" size="sm" onClick={handleCopySummary} className="h-7 text-xs text-violet-600 hover:bg-violet-50 hover:text-violet-700 dark:text-violet-400 dark:hover:bg-violet-900/20">
-              Copy for Slack
-            </Button>
-          )}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap gap-2">
+          <Badge variant="outline">{tasksByStatus.todo.length} To Do</Badge>
+          <Badge variant="outline">{tasksByStatus.in_progress.length} In Progress</Badge>
+          <Badge variant="outline">{tasksByStatus.completed.length} Done</Badge>
         </div>
-        <div className="space-y-2">
-          <AnimatePresence mode="popLayout">
-            {openTasks.length === 0 ? (
-              <motion.p 
-                initial={{ opacity: 0 }} 
-                animate={{ opacity: 1 }} 
-                exit={{ opacity: 0 }}
-                className="text-sm text-muted-foreground italic px-1"
-              >
-                You're all caught up! No open tasks.
-              </motion.p>
-            ) : (
-              openTasks.map(task => <TaskItem key={task.id} task={task} />)
-            )}
-          </AnimatePresence>
-        </div>
+        <Button variant="ghost" size="sm" onClick={handleCopySummary} className="text-violet-400 hover:bg-violet-500/10 hover:text-violet-300">
+          Copy sprint summary
+        </Button>
       </div>
 
-      {completedTasks.length > 0 && (
-        <motion.div 
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          className="space-y-4 pt-8"
-        >
-          <h2 className="text-xs font-bold text-muted-foreground uppercase tracking-widest px-1">Completed ({completedTasks.length})</h2>
-          <div className="space-y-2">
-            <AnimatePresence mode="popLayout">
-              {completedTasks.map(task => <TaskItem key={task.id} task={task} />)}
-            </AnimatePresence>
-          </div>
-        </motion.div>
-      )}
+      <div className="grid gap-4 xl:grid-cols-3">
+        {COLUMNS.map(column => (
+          <section
+            key={column.status}
+            className={`premium-glass flex min-h-[28rem] flex-col p-4 transition-all duration-200 ${dropTarget?.status === column.status && dropTarget.index === null ? 'border-primary/30 shadow-[0_0_0_1px_rgba(139,92,246,0.24)]' : ''}`}
+            onDragOver={(event) => {
+              event.preventDefault()
+              setDropTarget({ status: column.status, index: null })
+            }}
+            onDrop={(event) => {
+              event.preventDefault()
+              handleDropToColumn(column.status)
+            }}
+          >
+            <div className="mb-4 flex items-start justify-between gap-3">
+              <div>
+                <div className="flex items-center gap-2">
+                  <div className={`h-2.5 w-2.5 rounded-full bg-gradient-to-r ${column.accent}`} />
+                  <h2 className="panel-title text-base font-semibold text-foreground">{column.title}</h2>
+                  <Badge variant="secondary">{tasksByStatus[column.status].length}</Badge>
+                </div>
+                <p className="mt-1 text-xs text-muted-foreground">{column.description}</p>
+              </div>
+            </div>
+
+            <div className="flex min-h-0 flex-1 flex-col gap-3">
+              <AnimatePresence mode="popLayout">
+                {tasksByStatus[column.status].map((task, index) => (
+                  <TaskCard
+                    key={task.id}
+                    task={task}
+                    dragging={draggingId === task.id}
+                    highlighted={dropTarget?.status === column.status && dropTarget.index === index}
+                    onDragStart={() => setDraggingId(task.id)}
+                    onDragEnd={() => {
+                      setDraggingId(null)
+                      setDropTarget(null)
+                    }}
+                    onDragOver={(event) => {
+                      event.preventDefault()
+                      setDropTarget({ status: column.status, index })
+                    }}
+                    onDrop={(event) => {
+                      event.preventDefault()
+                      handleDropToCard(column.status, index)
+                    }}
+                    onSetStatus={status => setTaskStatus(task.id, status)}
+                  />
+                ))}
+              </AnimatePresence>
+
+              {tasksByStatus[column.status].length === 0 && (
+                <div className="surface-subtle flex flex-1 items-center justify-center rounded-[1.4rem] border border-dashed px-4 py-10 text-center text-sm text-muted-foreground">
+                  Drop task here.
+                </div>
+              )}
+            </div>
+          </section>
+        ))}
+      </div>
     </div>
   )
 }
 
-function TaskItem({ task }: { task: MOMTask }) {
-  const { toggleTaskStatus, deleteTask } = useTaskStore()
+function TaskCard({
+  task,
+  dragging,
+  highlighted,
+  onDragStart,
+  onDragEnd,
+  onDragOver,
+  onDrop,
+  onSetStatus,
+}: {
+  task: MOMTask
+  dragging: boolean
+  highlighted: boolean
+  onDragStart: () => void
+  onDragEnd: () => void
+  onDragOver: (event: React.DragEvent<HTMLDivElement>) => void
+  onDrop: (event: React.DragEvent<HTMLDivElement>) => void
+  onSetStatus: (status: TaskStatus) => void
+}) {
+  const deleteTask = useTaskStore(s => s.deleteTask)
   const isCompleted = task.status === 'completed'
 
   return (
-    <motion.div 
+    <motion.div
       layout
-      initial={{ opacity: 0, scale: 0.95, y: 10 }}
-      animate={{ opacity: 1, scale: 1, y: 0 }}
-      exit={{ opacity: 0, scale: 0.95, y: -10, transition: { duration: 0.2 } }}
+      initial={{ opacity: 0, scale: 0.98, y: 8 }}
+      animate={{ opacity: dragging ? 0.6 : 1, scale: 1, y: 0 }}
+      exit={{ opacity: 0, scale: 0.96, y: -8, transition: { duration: 0.2 } }}
       transition={{ duration: 0.2 }}
-      className={`group flex items-center justify-between gap-3 p-4 rounded-2xl border transition-all duration-300 ${isCompleted ? 'bg-muted/30 border-transparent opacity-60' : 'bg-card border-border/60 hover:border-violet-500/30 hover:shadow-md hover:shadow-violet-500/5'}`}
+      draggable
+      onDragStart={onDragStart}
+      onDragEnd={onDragEnd}
+      onDragOver={onDragOver}
+      onDrop={onDrop}
+      className={`group premium-card relative cursor-grab p-4 active:cursor-grabbing ${highlighted ? 'border-primary/30 shadow-[0_0_0_1px_rgba(139,92,246,0.22)]' : ''} ${isCompleted ? 'opacity-70' : ''}`}
     >
-      <div className="flex items-center gap-4 min-w-0 flex-1">
-        <button 
-          onClick={() => toggleTaskStatus(task.id)} 
-          className="text-muted-foreground hover:text-violet-600 dark:hover:text-violet-400 transition-colors shrink-0 outline-none"
-        >
-          {isCompleted ? <CheckCircle2 className="h-6 w-6 text-emerald-500" /> : <Circle className="h-6 w-6" />}
-        </button>
-        <div className="min-w-0">
-          <p className={`text-[15px] font-medium truncate transition-all duration-300 ${isCompleted ? 'line-through text-muted-foreground' : 'text-foreground'}`}>
-            {task.title}
-          </p>
-          {task.dueDate && (
-            <p className={`text-xs flex items-center gap-1.5 mt-1 transition-colors duration-300 ${isCompleted ? 'text-muted-foreground/60' : 'text-violet-600/70 dark:text-violet-400/70'}`}>
-              <Clock className="h-3.5 w-3.5" /> {new Date(task.dueDate).toLocaleString([], { weekday: 'short', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
+      <div className="mb-3 flex items-start justify-between gap-3">
+        <div className="flex min-w-0 items-start gap-3">
+          <button
+            type="button"
+            onClick={() => onSetStatus(isCompleted ? 'todo' : 'completed')}
+            className="mt-0.5 shrink-0 text-muted-foreground transition-colors hover:text-violet-400"
+            title={isCompleted ? 'Move back to To Do' : 'Mark done'}
+          >
+            {isCompleted ? <CheckCircle2 className="h-5 w-5 text-emerald-400" /> : task.status === 'in_progress' ? <LoaderCircle className="h-5 w-5 text-cyan-300" /> : <Circle className="h-5 w-5" />}
+          </button>
+          <div className="min-w-0">
+            <p className={`text-[15px] font-medium leading-6 ${isCompleted ? 'text-muted-foreground line-through' : 'text-foreground'}`}>
+              {task.title}
             </p>
-          )}
+            {task.dueDate && (
+              <p className={`mt-1 flex items-center gap-1.5 text-xs ${isCompleted ? 'text-muted-foreground/60' : 'text-violet-300/90'}`}>
+                <Clock className="h-3.5 w-3.5" />
+                {formatDueDate(task.dueDate)}
+              </p>
+            )}
+          </div>
         </div>
+        <GripVertical className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground/60" />
       </div>
-      <div className="flex items-center gap-2 shrink-0 opacity-0 group-hover:opacity-100 transition-opacity duration-200">
-        <Button 
-          variant="ghost" 
-          size="icon" 
-          onClick={() => deleteTask(task.id)} 
-          className="h-9 w-9 rounded-full text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap gap-1.5">
+          <QuickMoveButton active={task.status === 'todo'} onClick={() => onSetStatus('todo')}>To Do</QuickMoveButton>
+          <QuickMoveButton active={task.status === 'in_progress'} onClick={() => onSetStatus('in_progress')}>Doing</QuickMoveButton>
+          <QuickMoveButton active={task.status === 'completed'} onClick={() => onSetStatus('completed')}>Done</QuickMoveButton>
+        </div>
+
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          onClick={() => deleteTask(task.id)}
+          className="opacity-0 transition-opacity duration-200 group-hover:opacity-100 focus-visible:opacity-100"
+          title="Delete task"
         >
           <Trash2 className="h-4 w-4" />
         </Button>
       </div>
     </motion.div>
   )
+}
+
+function QuickMoveButton({
+  active,
+  children,
+  onClick,
+}: {
+  active: boolean
+  children: ReactNode
+  onClick: () => void
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={`rounded-full px-2.5 py-1 text-[11px] font-semibold transition-all ${active ? 'bg-primary/16 text-primary' : 'bg-muted/50 text-muted-foreground hover:bg-muted hover:text-foreground'}`}
+    >
+      {children}
+    </button>
+  )
+}
+
+function sortTasks(tasks: MOMTask[]) {
+  return [...tasks].sort((a, b) => a.order - b.order || b.createdAt - a.createdAt)
+}
+
+function formatDueDate(value: string) {
+  return new Date(value).toLocaleString([], {
+    weekday: 'short',
+    month: 'short',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  })
 }

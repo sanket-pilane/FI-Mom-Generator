@@ -42,16 +42,16 @@ export function NotesPanel({ open, onOpenChange }: Props) {
     <>
       {/* Backdrop — click to close */}
       <div
-        className="motion-safe:animate-in motion-safe:fade-in motion-safe:duration-200 fixed inset-0 z-40 bg-black/30 backdrop-blur-sm"
+        className="motion-safe:animate-in motion-safe:fade-in motion-safe:duration-200 fixed inset-0 z-40 bg-black/42 backdrop-blur-md"
         onClick={() => onOpenChange(false)}
         aria-hidden
       />
 
-      <div className="glass-strong motion-safe:animate-slide-in-right fixed inset-y-0 right-0 z-50 flex w-full max-w-md flex-col border-l shadow-2xl">
+      <div className="glass-strong motion-safe:animate-slide-in-right fixed inset-y-0 right-0 z-50 flex w-full max-w-md flex-col border-l border-border/60 shadow-2xl">
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-border/60 px-4 py-3">
+        <div className="flex items-center justify-between border-b border-border/60 px-5 py-4">
           <div className="flex items-center gap-2">
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-gradient-to-br from-violet-500 to-fuchsia-500 text-white shadow-sm">
+            <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-[linear-gradient(135deg,rgba(139,92,246,0.94),rgba(45,212,191,0.82))] text-white shadow-soft">
               <NotebookPen className="h-4 w-4" />
             </div>
             <div>
@@ -67,7 +67,7 @@ export function NotesPanel({ open, onOpenChange }: Props) {
         </div>
 
         {/* Composer */}
-        <div className="border-b border-border/60 p-3">
+        <div className="border-b border-border/60 p-4">
           <div className="relative">
             <textarea
               ref={textareaRef}
@@ -76,7 +76,7 @@ export function NotesPanel({ open, onOpenChange }: Props) {
               onKeyDown={handleKeyDown}
               placeholder="Type a quick note..."
               rows={3}
-              className="w-full resize-none rounded-lg border border-input/70 bg-background/60 px-3 py-2 pr-3 text-sm shadow-sm backdrop-blur-sm transition-shadow focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
+              className="w-full resize-none rounded-2xl border border-input/70 bg-card/58 px-4 py-3 pr-3 text-sm shadow-soft backdrop-blur-sm transition-shadow focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
             />
           </div>
           <div className="mt-2 flex items-center justify-between">
@@ -91,7 +91,7 @@ export function NotesPanel({ open, onOpenChange }: Props) {
               size="sm"
               onClick={handleSave}
               disabled={!draft.trim()}
-              className="bg-gradient-to-r from-violet-600 to-fuchsia-600 text-white shadow-sm transition-transform duration-150 hover:opacity-95 motion-safe:hover:scale-[1.02]"
+              className="transition-transform duration-150 motion-safe:hover:scale-[1.02]"
             >
               <Plus className="mr-1 h-3.5 w-3.5" />
               Add Note
@@ -131,7 +131,7 @@ function NoteCard({
 
   return (
     <div
-      className={`group rounded-lg border border-border/70 border-l-[3px] ${accent} p-3 text-sm shadow-sm backdrop-blur-sm transition-all duration-200 hover:shadow-md motion-safe:hover:-translate-y-0.5`}
+      className={`group rounded-[1.35rem] border border-border/70 border-l-[3px] ${accent} p-4 text-sm shadow-soft backdrop-blur-sm transition-all duration-200 motion-safe:hover:-translate-y-0.5`}
     >
       <div className="mb-1.5 flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">

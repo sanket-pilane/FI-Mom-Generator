@@ -78,25 +78,25 @@ export function StatusBar({
   }, [])
 
   return (
-    <div className="glass flex flex-wrap items-center justify-between gap-3 border-b px-5 py-3 shadow-sm">
+    <div className="glass flex flex-wrap items-center justify-between gap-4 border-b border-border/60 px-6 py-4 shadow-soft">
       <div className="flex min-w-0 items-center gap-3">
-        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-blue-600 to-violet-600 text-white shadow-sm">
+        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-[linear-gradient(135deg,rgba(45,212,191,0.88),rgba(139,92,246,0.94))] text-white shadow-soft">
           <Mic2 className="h-4 w-4" />
         </div>
         <div className="min-w-0">
-          <div className="text-base font-semibold leading-tight text-foreground">FI MOM</div>
+          <div className="panel-title text-base font-semibold leading-tight text-foreground">FI MOM</div>
           <div className="text-xs text-muted-foreground">Live meeting transcript</div>
         </div>
         {isRecording && (
-          <Badge className="flex shrink-0 items-center gap-1.5 border-red-200 bg-red-50 text-red-700 hover:bg-red-50">
+          <Badge className="flex shrink-0 items-center gap-1.5 border-red-500/20 bg-red-500/12 text-red-300 hover:bg-red-500/12">
             <span className="h-2 w-2 rounded-full bg-red-500 animate-pulse" />
             Recording
           </Badge>
         )}
       </div>
-      <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
+      <div className="flex shrink-0 flex-wrap items-center justify-end gap-2.5">
         {isRecording && (
-          <span className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border bg-background px-2.5 text-sm font-medium text-foreground">
+          <span className="surface-subtle inline-flex h-9 items-center gap-1.5 rounded-xl px-3 text-sm font-medium text-foreground">
             <Timer className="h-3.5 w-3.5 text-muted-foreground" />
             <span className="font-mono">{elapsed}</span>
           </span>
@@ -109,6 +109,7 @@ export function StatusBar({
               onToggleMicMuted(!micMuted)
             }}
             title={micMuted ? 'Mic muted - system audio only' : 'Mute mic'}
+            className={micMuted ? '' : 'border-secondary/35 bg-secondary/12 text-secondary-foreground hover:bg-secondary/20'}
           >
             {micMuted ? <MicOff className="h-3.5 w-3.5 mr-1.5" /> : <Mic2 className="h-3.5 w-3.5 mr-1.5" />}
             {micMuted ? 'Mic Muted' : 'Mute Mic'}
@@ -122,6 +123,7 @@ export function StatusBar({
               onToggleSystemMuted(!systemMuted)
             }}
             title={systemMuted ? 'System audio muted - microphone only' : 'Mute system audio'}
+            className={systemMuted ? '' : 'border-secondary/35 bg-secondary/12 text-secondary-foreground hover:bg-secondary/20'}
           >
             {systemMuted ? <VolumeX className="h-3.5 w-3.5 mr-1.5" /> : <Volume2 className="h-3.5 w-3.5 mr-1.5" />}
             {systemMuted ? 'System Muted' : 'Mute System'}
@@ -129,7 +131,7 @@ export function StatusBar({
         )}
         {isRecording && audioLevels && (
           <span
-            className="inline-flex h-8 items-center gap-2 rounded-lg border border-border bg-background px-2.5 text-xs font-medium text-foreground"
+            className="surface-subtle inline-flex h-9 items-center gap-2 rounded-xl px-3 text-xs font-medium text-foreground"
             title={`${audioLevels.outputs} speaker output device(s) monitored`}
           >
             <span className={micMuted || audioLevels.mic_muted ? 'text-destructive' : undefined}>
@@ -177,7 +179,7 @@ function RepairStatusIndicator({ status }: { status: 'idle' | 'repairing' | 'all
       : 'bg-slate-400'
 
   return (
-    <span className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border bg-background px-2.5 text-xs font-medium text-foreground">
+    <span className="surface-subtle inline-flex h-9 items-center gap-1.5 rounded-xl px-3 text-xs font-medium text-foreground">
       <span className={`h-2 w-2 rounded-full ${dotClass}`} />
       {label}
     </span>

@@ -57,17 +57,18 @@ export function SetupModal({ open, onOpenChange, onStart, initialAttendees = [] 
       <DialogContent className="max-w-md">
         <DialogHeader>
           <DialogTitle>Quick setup for best accuracy</DialogTitle>
+          <p className="text-sm leading-6 text-muted-foreground">Add attendees and context so transcript repair and AI outputs stay grounded.</p>
         </DialogHeader>
 
         <div className="max-h-[min(68vh,520px)] space-y-4 overflow-y-auto py-2 pr-1">
           <div>
-            <Label className="text-sm mb-2 block">Attendees today</Label>
-            <div className="flex gap-2 mb-2">
+            <Label className="mb-2 block text-sm">Attendees today</Label>
+            <div className="mb-3 flex gap-2">
               <Input placeholder="Name" value={newName} onChange={e => setNewName(e.target.value)} className="flex-1" />
               <Input placeholder="Role" value={newRole} onChange={e => setNewRole(e.target.value)} className="w-28" />
               <Button variant="outline" size="sm" onClick={addAttendee}>Add</Button>
             </div>
-            <div className="max-h-32 overflow-y-auto rounded-lg border border-border bg-background/60 p-2">
+            <div className="surface-panel max-h-32 overflow-y-auto rounded-2xl p-3">
               <div className="flex flex-wrap gap-1.5">
                 {attendees.map((a, i) => (
                   <Badge key={i} variant="secondary" className="cursor-pointer"
@@ -80,12 +81,12 @@ export function SetupModal({ open, onOpenChange, onStart, initialAttendees = [] 
           </div>
 
           <div>
-            <Label className="text-sm mb-1 block">Topic / project name</Label>
+            <Label className="mb-1 block text-sm">Topic / project name</Label>
             <Input placeholder="e.g. Q4 FSD Review" value={topic} onChange={e => setTopic(e.target.value)} />
           </div>
 
           <div>
-            <Label className="text-sm mb-1 block">Domain terms (comma-separated)</Label>
+            <Label className="mb-1 block text-sm">Domain terms (comma-separated)</Label>
             <Input placeholder="FSD, BRD, KYC, NSDL" value={extraTerms} onChange={e => setExtraTerms(e.target.value)} />
           </div>
         </div>

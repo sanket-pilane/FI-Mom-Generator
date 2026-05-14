@@ -5,7 +5,7 @@ import { TranscriptPanel } from '../components/TranscriptPanel'
 import { MeetingAiPanel } from '../components/MeetingAiPanel'
 import { NotesPanel } from '../components/NotesPanel'
 import { Button } from '@/components/ui/button'
-import { CheckCircle2, FileText, MessageCircle, Mic, Pencil, Square } from 'lucide-react'
+import { CheckCircle2, FileText, MessageCircle, Mic, Pencil, Square, Loader2 } from 'lucide-react'
 import { useTranscriptStore } from '../store/transcriptStore'
 import { saveCurrentTranscript } from '../utils/saveTranscript'
 import { useState } from 'react'
@@ -56,7 +56,7 @@ export default function TranscriptPage({
   }
 
   return (
-    <div className="relative flex h-full min-w-0 flex-col bg-background">
+    <div className="relative flex h-full min-w-0 flex-col">
       <StatusBar
         onStop={onStopRecording}
         onGenerateMOM={onGenerateMOM}
@@ -77,7 +77,7 @@ export default function TranscriptPage({
         size="icon-lg"
         onClick={() => setChatOpen(true)}
         title="Open AI Meeting Chat"
-        className="motion-safe:animate-float-gentle fixed bottom-24 right-6 z-40 h-12 w-12 rounded-full bg-violet-600 text-white shadow-lg shadow-violet-950/30 transition-transform duration-200 hover:scale-105 hover:bg-violet-500 hover:[animation-play-state:paused]"
+        className="floating-action motion-safe:animate-float-gentle fixed bottom-24 right-6 z-40 h-12 w-12 rounded-full border border-primary/30 bg-[linear-gradient(180deg,rgba(139,92,246,0.96),rgba(124,58,237,0.9))] text-white transition-transform duration-200 hover:scale-[1.03] hover:[animation-play-state:paused]"
       >
         <MessageCircle className="h-5 w-5" />
       </Button>
@@ -86,7 +86,7 @@ export default function TranscriptPage({
         size="icon-lg"
         onClick={() => setNotesOpen(true)}
         title={`Notes${noteCount ? ` (${noteCount})` : ''}`}
-        className="motion-safe:animate-float-gentle fixed bottom-40 right-6 z-40 h-12 w-12 rounded-full bg-emerald-600 text-white shadow-lg shadow-emerald-950/30 transition-transform duration-200 hover:scale-105 hover:bg-emerald-500 hover:[animation-play-state:paused] [animation-delay:1.5s]"
+        className="floating-action motion-safe:animate-float-gentle fixed bottom-40 right-6 z-40 h-12 w-12 rounded-full border border-secondary/40 bg-[linear-gradient(180deg,rgba(13,148,136,0.96),rgba(15,118,110,0.9))] text-white transition-transform duration-200 hover:scale-[1.03] hover:[animation-play-state:paused] [animation-delay:1.5s]"
       >
         <Pencil className="h-5 w-5" />
         {noteCount > 0 && (
@@ -96,50 +96,60 @@ export default function TranscriptPage({
         )}
       </Button>
 
-      <div className="glass border-t px-4 py-3 shadow-[0_-8px_24px_rgba(15,23,42,0.08)]">
+      <div className="glass z-10 shrink-0 rounded-none border-t border-border/50 px-4 py-4 sm:px-6 sm:py-5">
         {saveMessage && (
-          <div className="mb-2 flex items-center justify-end gap-2 text-xs font-medium text-emerald-700">
-            <CheckCircle2 className="h-3.5 w-3.5" />
+          <div className="mb-4 flex items-center justify-end gap-2 text-xs font-medium text-emerald-500 motion-safe:animate-in motion-safe:fade-in">
+            <CheckCircle2 className="h-4 w-4" />
             <span className="max-w-full truncate">{saveMessage}</span>
           </div>
         )}
         {isRecording ? (
-          <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-end">
+          <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_auto] xl:items-center">
+            <div className="min-w-0 text-sm text-muted-foreground">
+              <span className="font-medium text-foreground">Capture running.</span> Save transcript, test insights, or stop when meeting ends.
+            </div>
+            <div className="flex min-w-0 flex-wrap items-stretch gap-2.5 sm:justify-end">
             <Button
               variant="outline"
               onClick={handleSave}
               disabled={!hasTranscriptContent}
               title={!hasTranscriptContent ? 'Transcript text will be available to save after audio is transcribed.' : 'Save transcript'}
-              className="w-full sm:w-auto"
+              className="min-h-10 flex-1 sm:flex-none shadow-hover-lift"
             >
-              <FileText className="w-4 h-4 mr-1.5" />
+              <FileText className="w-4 h-4 mr-2" />
               Save Transcript
             </Button>
             <Button 
               variant="outline" 
               onClick={() => triggerInsight(true)} 
               disabled={isAnalyzing || !hasTranscriptContent}
-              className="w-full sm:w-auto border-violet-500/30 text-violet-600 hover:bg-violet-50 dark:text-violet-400 dark:hover:bg-violet-900/20"
+              className="min-h-10 flex-1 sm:flex-none border-secondary/50 bg-secondary/15 text-secondary-foreground hover:bg-secondary/26 shadow-hover-lift"
             >
-              {isAnalyzing ? <span className="animate-pulse">Analyzing...</span> : 'Test AI Insights'}
+              {isAnalyzing ? <span className="animate-pulse flex items-center gap-2"><Loader2 className="h-3 w-3 animate-spin"/> Analyzing...</span> : 'Test AI Insights'}
             </Button>
-            <Button variant="destructive" onClick={onStopRecording} className="w-full sm:w-auto">
-              <Square className="w-4 h-4 mr-1.5" />
+            <Button variant="destructive" onClick={onStopRecording} className="min-h-10 flex-1 sm:flex-none shadow-hover-lift shadow-red-500/20">
+              <Square className="w-4 h-4 mr-2 fill-current" />
               Stop Recording
             </Button>
+            </div>
           </div>
         ) : (
-          <div className="flex flex-col gap-2 sm:flex-row">
+          <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_auto] xl:items-center">
+            <div className="min-w-0 text-sm text-muted-foreground">
+              Start new recording with attendee context for cleaner transcript grouping and AI output.
+            </div>
+            <div className="flex min-w-0 flex-wrap items-stretch gap-2.5 sm:justify-end">
             {hasTranscriptContent && (
-              <Button variant="outline" onClick={handleSave} className="w-full sm:w-auto">
-                <FileText className="w-4 h-4 mr-1.5" />
+              <Button variant="outline" onClick={handleSave} className="min-h-10 flex-1 sm:flex-none shadow-hover-lift">
+                <FileText className="w-4 h-4 mr-2" />
                 Save Transcript
               </Button>
             )}
-            <Button className="w-full bg-gradient-to-r from-blue-600 to-violet-600 text-white hover:opacity-95 sm:flex-1" onClick={onStartRecording}>
-              <Mic className="w-4 h-4 mr-1.5" />
+            <Button className="min-h-11 min-w-0 flex-1 text-base shadow-soft shadow-hover-lift shadow-primary/30 sm:min-w-[17rem] sm:flex-none" onClick={onStartRecording}>
+              <Mic className="w-5 h-5 mr-2" />
               Create New Meeting Recording
             </Button>
+            </div>
           </div>
         )}
       </div>

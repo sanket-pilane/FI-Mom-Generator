@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
-import { ArrowLeft, Calendar, Cloud, CloudOff, FileText, Folder, LayoutGrid, List, RefreshCw, Search, Trash2, Users } from 'lucide-react'
+import { AnimatePresence, motion } from 'framer-motion'
+import { ArrowLeft, Calendar, ChevronDown, Cloud, CloudOff, FileText, Folder, LayoutGrid, List, RefreshCw, Search, Trash2, Users } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { ScrollArea } from '@/components/ui/scroll-area'
@@ -23,6 +24,7 @@ export default function MeetingsPage() {
   const [fromDate, setFromDate] = useState('')
   const [toDate, setToDate] = useState('')
   const [view, setView] = useState<'list' | 'calendar'>('list')
+  const [expandedIds, setExpandedIds] = useState<string[]>([])
   const [calendarCursor, setCalendarCursor] = useState(() => {
     const now = new Date()
     return new Date(now.getFullYear(), now.getMonth(), 1)
@@ -72,19 +74,26 @@ export default function MeetingsPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
+  const toggleExpanded = (id: string) => {
+    setExpandedIds(current => current.includes(id)
+      ? current.filter(item => item !== id)
+      : [...current, id]
+    )
+  }
+
   if (selectedMeeting) {
     return <MeetingDetail meeting={selectedMeeting} onBack={() => setSelectedId(null)} />
   }
 
   return (
-    <div className="flex h-full flex-col bg-background">
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border bg-card px-6 py-4">
+    <div className="page-shell flex h-full flex-col">
+      <div className="glass flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-border/50 px-6 py-5">
         <div>
-          <h1 className="text-lg font-semibold">Meeting History</h1>
-          <p className="text-sm text-muted-foreground">Search transcripts and generated MOMs across all saved meetings.</p>
+          <h1 className="panel-title text-2xl font-bold text-foreground/90">Meeting History</h1>
+          <p className="text-sm text-muted-foreground/80">Search transcripts and generated MOMs across all saved meetings.</p>
         </div>
         <div className="flex items-center gap-2">
-          <div className="flex items-center rounded-lg border border-border bg-card p-0.5">
+          <div className="surface-subtle flex items-center rounded-2xl p-0.5">
             <Button
               variant={view === 'list' ? 'default' : 'ghost'}
               size="sm"
@@ -112,29 +121,29 @@ export default function MeetingsPage() {
       </div>
 
       {syncMessage && (
-        <div className="border-b border-border bg-background px-6 py-2 text-xs text-muted-foreground">
+        <div className="border-b border-border/50 bg-background/40 px-6 py-2 text-xs text-muted-foreground">
           {syncMessage}
         </div>
       )}
 
-      <div className="grid shrink-0 gap-3 border-b border-border bg-background px-6 py-3 md:grid-cols-[1.5fr_1fr_1fr_1fr_1fr]">
-        <label className="flex h-9 items-center gap-2 rounded-lg border border-border bg-card px-3 text-sm">
+      <div className="grid shrink-0 gap-3 border-b border-border/50 bg-background/30 px-6 py-4 md:grid-cols-[1.5fr_1fr_1fr_1fr_1fr]">
+        <label className="surface-subtle flex h-10 items-center gap-2 rounded-xl px-3 text-sm">
           <Search className="h-4 w-4 text-muted-foreground" />
           <input value={search} onChange={event => setSearch(event.target.value)} placeholder="Search transcripts or MOMs..." className="min-w-0 flex-1 bg-transparent outline-none" />
         </label>
-        <select value={platform} onChange={event => setPlatform(event.target.value)} className="h-9 rounded-lg border border-border bg-card px-3 text-sm">
+        <select value={platform} onChange={event => setPlatform(event.target.value)} className="surface-subtle h-10 rounded-xl px-3 text-sm">
           <option value="all">All platforms</option>
           {platforms.map(item => <option key={item} value={item}>{item}</option>)}
         </select>
-        <select value={attendee} onChange={event => setAttendee(event.target.value)} className="h-9 rounded-lg border border-border bg-card px-3 text-sm">
+        <select value={attendee} onChange={event => setAttendee(event.target.value)} className="surface-subtle h-10 rounded-xl px-3 text-sm">
           <option value="all">All attendees</option>
           {attendees.map(item => <option key={item} value={item}>{item}</option>)}
         </select>
-        <label className="flex h-9 items-center gap-2 rounded-lg border border-border bg-card px-3 text-sm">
+        <label className="surface-subtle flex h-10 items-center gap-2 rounded-xl px-3 text-sm">
           <Calendar className="h-4 w-4 text-muted-foreground" />
           <input type="date" value={fromDate} onChange={event => setFromDate(event.target.value)} className="min-w-0 bg-transparent outline-none" />
         </label>
-        <input type="date" value={toDate} onChange={event => setToDate(event.target.value)} className="h-9 rounded-lg border border-border bg-card px-3 text-sm outline-none" />
+        <input type="date" value={toDate} onChange={event => setToDate(event.target.value)} className="surface-subtle h-10 rounded-xl px-3 text-sm outline-none" />
       </div>
 
       {view === 'calendar' && (
@@ -156,8 +165,8 @@ export default function MeetingsPage() {
       <ScrollArea className="min-h-0 flex-1">
         <div className="mx-auto w-full max-w-5xl space-y-3 px-6 py-5">
           {filteredMeetings.length === 0 && (
-            <div className="flex min-h-[300px] flex-col items-center justify-center rounded-lg border border-dashed border-border bg-card px-6 text-center">
-              <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-lg bg-primary/10 text-primary">
+            <div className="surface-panel flex min-h-[320px] flex-col items-center justify-center rounded-[1.8rem] border border-dashed px-6 text-center">
+              <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-2xl bg-primary/10 text-primary">
                 <FileText className="h-5 w-5" />
               </div>
               <div className="text-sm font-semibold">{meetings.length === 0 ? 'No saved meetings yet' : 'No matching meetings'}</div>
@@ -176,56 +185,108 @@ export default function MeetingsPage() {
               onKeyDown={event => {
                 if (event.key === 'Enter' || event.key === ' ') setSelectedId(meeting.id)
               }}
-              className="cursor-pointer rounded-lg border border-border bg-card p-4 shadow-sm transition-all duration-200 hover:border-primary/50 hover:shadow-md motion-safe:hover:-translate-y-0.5"
+              className="group premium-glass shadow-hover-lift relative cursor-pointer overflow-hidden rounded-[1.45rem] px-4 py-3.5 transition-all duration-300 hover:bg-muted/20"
             >
-              <div className="flex flex-wrap items-start justify-between gap-3">
-                <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <h2 className="font-semibold">{meeting.title}</h2>
+              <div className="absolute left-0 top-0 h-full w-1.5 bg-gradient-to-b from-blue-500 to-violet-500 opacity-60 transition-opacity group-hover:opacity-100" />
+              <div className="flex items-start justify-between gap-3 pl-3">
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <h2 className="line-clamp-1 text-[15px] font-semibold tracking-tight text-foreground/92">{meeting.title}</h2>
                     <CloudStatus meeting={meeting} />
-                    <Badge variant="outline" className="rounded-md">{meeting.platform || 'Unknown'}</Badge>
+                    <Badge variant="outline" className="rounded-full">{meeting.platform || 'Unknown'}</Badge>
                   </div>
-                  <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                  <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted-foreground/88">
                     <span>{new Date(meeting.createdAt).toLocaleString()}</span>
                     <span>{formatDuration(meeting.durationSeconds)}</span>
-                  <span>{meeting.segments.length} transcript segments</span>
+                    <span>{meeting.segments.length} segments</span>
                     <span>{findRelatedMOMs(meeting, generatedMOMs).length} MOMs</span>
                   </div>
-                  <div className="mt-1 flex items-center gap-1.5 text-xs text-muted-foreground">
+                  <div className="mt-2 flex items-center gap-1.5 text-[11px] text-muted-foreground/80">
                     <Folder className="h-3 w-3" />
                     <span className="truncate">{meeting.filePath || meeting.fileName}</span>
                   </div>
                 </div>
-                <Button
-                  variant="ghost"
-                  size="icon-sm"
-                  onClick={(event) => {
-                    event.stopPropagation()
-                    deleteMeeting(meeting.id)
-                  }}
-                  title="Delete meeting"
-                >
-                  <Trash2 className="h-4 w-4" />
-                </Button>
+                <div className="flex shrink-0 items-center gap-1 opacity-0 transition-opacity duration-200 group-hover:opacity-100 focus-within:opacity-100">
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    onClick={(event) => {
+                      event.stopPropagation()
+                      toggleExpanded(meeting.id)
+                    }}
+                    title="Toggle summary details"
+                    className={`transition-transform ${expandedIds.includes(meeting.id) ? 'rotate-180' : ''}`}
+                  >
+                    <ChevronDown className="h-4 w-4" />
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    onClick={(event) => {
+                      event.stopPropagation()
+                      deleteMeeting(meeting.id)
+                    }}
+                    title="Delete meeting"
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </Button>
+                </div>
               </div>
 
-              <div className="mt-3 flex flex-wrap gap-1.5">
+              <div className="mt-3 flex flex-wrap gap-1.5 pl-3">
                 {meeting.speakers.map(speaker => (
-                  <Badge key={speaker} variant="secondary" className="gap-1.5 rounded-md">
+                  <Badge key={speaker} variant="secondary" className="gap-1.5 rounded-full">
                     <Users className="h-3 w-3" />
                     {speaker}
                   </Badge>
                 ))}
               </div>
 
-              {meeting.summary && (
-                <div className="mt-4 grid gap-2 md:grid-cols-2 xl:grid-cols-4">
-                  <SummaryMini title="Key discussion" items={meeting.summary.keyDiscussion} />
-                  <SummaryMini title="Decisions" items={meeting.summary.decisions} />
-                  <SummaryMini title="Blockers" items={meeting.summary.blockers} />
-                  <SummaryMini title="Next steps" items={meeting.summary.nextSteps} />
+              <div className="mt-3 grid gap-3 pl-3 md:grid-cols-[minmax(0,1fr)_12rem]">
+                <div className="min-w-0">
+                  <div className="text-[11px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">Preview</div>
+                  <p className="mt-1.5 line-clamp-2 text-sm leading-6 text-foreground/86">{getMeetingPreview(meeting)}</p>
                 </div>
-              )}
+                <div className="flex items-end justify-between gap-3 md:block">
+                  <div className="grid gap-1 text-[11px] text-muted-foreground/88">
+                    <div>{meeting.notes?.length ?? 0} notes</div>
+                    <div>{meeting.summary ? 'Summary ready' : 'No summary'}</div>
+                  </div>
+                  {meeting.summary && (
+                    <button
+                      type="button"
+                      onClick={(event) => {
+                        event.stopPropagation()
+                        toggleExpanded(meeting.id)
+                      }}
+                      className="inline-flex items-center gap-1.5 text-xs font-medium text-primary transition hover:text-primary/80"
+                    >
+                      {expandedIds.includes(meeting.id) ? 'Hide details' : 'Show details'}
+                      <ChevronDown className={`h-3.5 w-3.5 transition-transform ${expandedIds.includes(meeting.id) ? 'rotate-180' : ''}`} />
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <AnimatePresence initial={false}>
+                {meeting.summary && expandedIds.includes(meeting.id) && (
+                  <motion.div
+                    initial={{ height: 0, opacity: 0 }}
+                    animate={{ height: 'auto', opacity: 1 }}
+                    exit={{ height: 0, opacity: 0 }}
+                    transition={{ duration: 0.22, ease: 'easeOut' }}
+                    className="overflow-hidden"
+                    onClick={event => event.stopPropagation()}
+                  >
+                    <div className="mt-3 grid gap-2 pl-3 md:grid-cols-2 xl:grid-cols-4">
+                      <SummaryMini title="Key discussion" items={meeting.summary.keyDiscussion} />
+                      <SummaryMini title="Decisions" items={meeting.summary.decisions} />
+                      <SummaryMini title="Blockers" items={meeting.summary.blockers} />
+                      <SummaryMini title="Next steps" items={meeting.summary.nextSteps} />
+                    </div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
             </article>
           ))}
         </div>
@@ -241,18 +302,18 @@ function MeetingDetail({ meeting, onBack }: { meeting: MeetingRecord; onBack: ()
   const relatedMOMs = findRelatedMOMs(meeting, generatedMOMs)
 
   return (
-    <div className="flex h-full flex-col bg-background">
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border bg-card px-6 py-4">
+      <div className="page-shell flex h-full flex-col">
+      <div className="glass flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-border/50 px-6 py-5">
         <div className="flex min-w-0 items-center gap-3">
-          <Button variant="ghost" size="icon-sm" onClick={onBack} title="Back to meetings">
-            <ArrowLeft className="h-4 w-4" />
+          <Button variant="ghost" size="icon" onClick={onBack} title="Back to meetings" className="shadow-hover-lift h-9 w-9">
+            <ArrowLeft className="h-5 w-5" />
           </Button>
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-              <h1 className="truncate text-lg font-semibold">{meeting.title}</h1>
+              <h1 className="panel-title truncate text-2xl font-bold text-foreground/90">{meeting.title}</h1>
               <CloudStatus meeting={meeting} />
             </div>
-            <p className="text-sm text-muted-foreground">
+            <p className="text-sm font-medium text-muted-foreground/80 mt-1">
               {new Date(meeting.startedAt ?? meeting.createdAt).toLocaleString()} · {formatDuration(meeting.durationSeconds)}
             </p>
           </div>
@@ -265,7 +326,7 @@ function MeetingDetail({ meeting, onBack }: { meeting: MeetingRecord; onBack: ()
 
       <ScrollArea className="min-h-0 flex-1">
         <div className="mx-auto grid w-full max-w-6xl gap-4 px-6 py-5 xl:grid-cols-[0.9fr_1.1fr]">
-          <section className="space-y-3 rounded-lg border border-border bg-card p-4 shadow-sm">
+          <section className="premium-glass space-y-3 p-5">
             <h2 className="font-semibold">Chat Summary</h2>
             {meeting.summary ? (
               <div className="space-y-3">
@@ -282,7 +343,7 @@ function MeetingDetail({ meeting, onBack }: { meeting: MeetingRecord; onBack: ()
               <div className="mt-2 space-y-2">
                 {relatedMOMs.length === 0 && <p className="text-sm text-muted-foreground">No generated MOM linked by title or date yet.</p>}
                 {relatedMOMs.map(record => (
-                  <details key={record.id} className="rounded-lg border border-border bg-background p-3">
+                  <details key={record.id} className="surface-subtle rounded-2xl p-3">
                     <summary className="cursor-pointer text-sm font-medium">{record.title}</summary>
                     <pre className="mt-3 max-h-72 overflow-auto whitespace-pre-wrap text-xs leading-5">{formatMOMAsText(record.mom)}</pre>
                   </details>
@@ -291,13 +352,13 @@ function MeetingDetail({ meeting, onBack }: { meeting: MeetingRecord; onBack: ()
             </div>
           </section>
 
-          <section className="rounded-lg border border-border bg-card p-4 shadow-sm">
+          <section className="premium-glass p-5">
             <h2 className="font-semibold">Transcript</h2>
-            <div className="mt-3 max-h-[calc(100vh-220px)] overflow-auto rounded-lg border border-border bg-background p-4">
+            <div className="surface-subtle mt-3 max-h-[calc(100vh-220px)] overflow-auto rounded-[1.4rem] p-4">
               {meeting.segments.length > 0 ? (
                 <div className="space-y-3">
                   {meeting.segments.map(segment => (
-                    <div key={segment.id} className="rounded-lg border border-border bg-card px-3 py-2 text-sm leading-6">
+                    <div key={segment.id} className="surface-panel rounded-[1.2rem] px-4 py-3 text-sm leading-6">
                       <div className="mb-1 flex items-center justify-between gap-3">
                         <span className="font-semibold" style={{ color: segment.speakerColor }}>{segment.speakerName}</span>
                         <span className="font-mono text-[11px] text-muted-foreground">
@@ -364,9 +425,9 @@ function CloudStatus({ meeting }: { meeting: MeetingRecord }) {
 
 function SummaryMini({ title, items }: { title: string; items: string[] }) {
   return (
-    <div className="rounded-lg border border-border bg-background p-3">
-      <div className="text-xs font-semibold uppercase tracking-normal text-muted-foreground">{title}</div>
-      <p className="mt-1 max-h-16 overflow-hidden text-sm leading-5">{items[0] || 'None detected.'}</p>
+    <div className="surface-subtle rounded-[1.1rem] px-3 py-2.5">
+      <div className="text-[11px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">{title}</div>
+      <p className="mt-1 line-clamp-3 text-[13px] leading-5 text-foreground/84">{items[0] || 'None detected.'}</p>
     </div>
   )
 }
@@ -386,4 +447,10 @@ function formatDuration(seconds: number) {
   const mins = Math.floor(seconds / 60)
   const secs = seconds % 60
   return mins > 0 ? `${mins}m ${secs}s` : `${secs}s`
+}
+
+function getMeetingPreview(meeting: MeetingRecord) {
+  const joined = meeting.segments.slice(0, 3).map(segment => `${segment.speakerName}: ${segment.text}`).join(' ')
+  const text = joined || meeting.transcriptText || 'No transcript preview available.'
+  return text.length > 180 ? `${text.slice(0, 177)}...` : text
 }

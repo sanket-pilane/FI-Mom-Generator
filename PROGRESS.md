@@ -379,3 +379,45 @@ Last updated: 2026-05-12 (later session)
   - `buildMOMGenerationPrompt`: Hinglish note injected when `languageMode=multi` — outputs English MOM while understanding Hindi input
   - `momAi`: reads `language` from `settingsStore` and threads it into both repair and generation prompts
   - Activation: Settings → General → Language → "Hinglish / Auto-detect"
+
+### 2026-05-13 (premium desktop UI polish pass)
+- **Theme + shared primitives refreshed** (`src/index.css`, `src/components/ui/button.tsx`, `card.tsx`, `input.tsx`, `badge.tsx`, `dialog.tsx`, `sheet.tsx`, `switch.tsx`, `tabs.tsx`):
+  - Dark theme retuned to deeper slate surfaces with purple primary accent and muted teal secondary accent.
+  - Added layered background gradients, softer glass surfaces, stronger depth shadows, smoother hover lift, refined rounded radii, better badge/button/input styling.
+  - Dialogs and sheets now open with softer blur, larger radius, richer shadows, and cleaner footer/header treatment.
+- **App shell + navigation polish** (`src/App.tsx`):
+  - Sidebar received premium brand block, smoother active/hover states, icon surface treatment, page transition animation, and refined lazy-load placeholder.
+  - Main content shell now uses layered background treatment for a more premium desktop feel.
+- **Transcript experience refined** (`src/pages/TranscriptPage.tsx`, `src/components/StatusBar.tsx`, `TranscriptPanel.tsx`, `MeetingAiPanel.tsx`, `NotesPanel.tsx`, `SetupModal.tsx`, `MeetingDetectedModal.tsx`):
+  - Top toolbar, live summary block, notes/chat drawers, setup modal, meeting-detected modal, and bottom action bar visually unified with softer glass surfaces and improved action hierarchy.
+  - Floating chat/notes buttons upgraded with cleaner gradients and depth.
+- **Speaker bubble redesign** (`src/components/SpeakerBubble.tsx`):
+  - Cleaner avatar chip, tighter metadata hierarchy, softer transcript bubble, refined repaired/edited/confidence badges.
+  - Later follow-up removed badge overlap by moving AI / edited / confidence badges into normal document flow above transcript text.
+- **Page-shell polish across app** (`src/pages/AnalyticsPage.tsx`, `MOMPage.tsx`, `MOMTemplatesPage.tsx`, `PreMeetingBriefPage.tsx`, `SettingsPage.tsx`, `MeetingsPage.tsx`, `GeneratedMOMsPage.tsx`, `TasksPage.tsx`):
+  - Page headers, cards, meeting blocks, metrics, and template/theme selectors moved to consistent premium glass styling with better spacing and visual hierarchy.
+
+### 2026-05-13 (layout hardening: collapsed sidebar, bottom action bar, calendar)
+- **Collapsed sidebar alignment fix** (`src/App.tsx`):
+  - Fixed centered icon-only layout, removed extra active background strip in collapsed mode, and aligned icon/indicator/hover layers without offset gaps.
+- **Recording action bar responsiveness** (`src/pages/TranscriptPage.tsx`):
+  - Reworked bottom recording bar to use wrap-safe responsive action clusters so buttons no longer overflow or get clipped on smaller widths.
+- **Calendar full-panel layout** (`src/components/CalendarView.tsx`):
+  - Rebuilt calendar into full-size responsive panel with cleaner header, spacing, and cell sizing.
+  - Removed horizontal clipping and improved page-width/height usage inside Meetings and Generated MOM calendar views.
+
+### 2026-05-14 (task board, AI settings split, compact scan-first lists)
+- **Sprint-style task board** (`src/store/taskStore.ts`, `src/pages/TasksPage.tsx`):
+  - Task model expanded from `open/completed` to `todo/in_progress/completed` with persisted migration (`version: 2`) and stable per-column ordering.
+  - Added `setTaskStatus` + `reorderTask`.
+  - Tasks page converted from simple list into drag-and-drop board with `To Do`, `In Progress`, and `Done` columns, quick-move pills, and clipboard summary export.
+- **Settings AI tab split into 2-column provider panels** (`src/pages/SettingsPage.tsx`):
+  - Gemini and Groq now render side-by-side as dedicated provider panels with clearer active-provider switching and cleaner model/key grouping.
+- **Meetings list compact scan-first redesign** (`src/pages/MeetingsPage.tsx`):
+  - List cards reduced in height and default clutter.
+  - Default scan path now emphasizes title, date/time, status, speakers, and short preview.
+  - Detailed sections (`Key discussion`, `Decisions`, `Blockers`, `Next steps`) moved into animated inline expand/collapse region instead of always-open tall grids.
+  - Hover actions for expand/delete cleaned up for desktop productivity feel.
+- **Generated MOM list compact redesign** (`src/pages/GeneratedMOMsPage.tsx`):
+  - Brought list into same compact structure as Meetings page with shorter cards, tighter metadata, clamped preview, cleaner badge hierarchy, and animated detail expansion.
+  - Expanded detail preview now surfaces decisions, actions, and notes in compact secondary blocks.

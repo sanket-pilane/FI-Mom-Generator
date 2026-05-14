@@ -62,26 +62,26 @@ export function TranscriptPanel() {
 
   return (
     <ScrollArea
-      className="flex-1 h-full bg-background"
+      className="h-full flex-1"
       onScrollCapture={(e: any) => {
         const el = e.currentTarget
         userScrolledRef.current = el.scrollTop < el.scrollHeight - el.clientHeight - 50
       }}
     >
-      <div className="mx-auto w-full max-w-3xl space-y-3 px-4 py-5">
+      <div className="mx-auto w-full max-w-4xl space-y-4 px-5 py-6">
         {(isRecording || runningSummary) && (
-          <div className="rounded-lg border border-border bg-card shadow-sm">
+          <div className="surface-panel overflow-hidden rounded-[1.75rem]">
             <button
               type="button"
               onClick={() => setSummaryOpen(open => !open)}
-              className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left"
+              className="flex w-full items-center justify-between gap-3 px-5 py-4 text-left"
             >
               <span className="flex min-w-0 items-center gap-2">
-                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-[linear-gradient(135deg,rgba(139,92,246,0.18),rgba(45,212,191,0.16))] text-primary">
                   <Sparkles className="h-4 w-4" />
                 </span>
                 <span className="min-w-0">
-                  <span className="block text-sm font-semibold text-foreground">
+                  <span className="panel-title block text-sm font-semibold text-foreground">
                     {isRecording ? 'Meeting Summary' : 'Final Meeting Summary'}
                   </span>
                   <span className="block truncate text-xs text-muted-foreground">
@@ -95,7 +95,7 @@ export function TranscriptPanel() {
               </span>
             </button>
             {summaryOpen && (
-              <div className="border-t border-border px-4 py-3 text-sm leading-6 text-foreground">
+              <div className="border-t border-border/50 px-5 py-4 text-sm leading-6 text-foreground">
                 {runningSummary ? (
                   <MarkdownText text={runningSummary} />
                 ) : (
@@ -107,11 +107,11 @@ export function TranscriptPanel() {
         )}
 
         {segments.length === 0 && (
-          <div className="flex min-h-[320px] flex-col items-center justify-center rounded-lg border border-dashed border-border bg-card px-6 text-center shadow-sm">
-            <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-lg bg-primary/10 text-primary">
+          <div className="surface-panel flex min-h-[340px] flex-col items-center justify-center rounded-[1.9rem] border border-dashed px-6 text-center">
+            <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-[linear-gradient(135deg,rgba(139,92,246,0.16),rgba(45,212,191,0.14))] text-primary">
               {isRecording ? <Radio className="h-5 w-5" /> : <FileText className="h-5 w-5" />}
             </div>
-            <div className="text-sm font-semibold text-foreground">
+            <div className="panel-title text-base font-semibold text-foreground">
               {isRecording ? 'Listening for transcript text' : 'No transcript yet'}
             </div>
             <p className="mt-1 max-w-sm text-sm text-muted-foreground">
@@ -136,7 +136,7 @@ function InterimDisplay() {
   const interimText = useTranscriptStore(s => s.interimText)
   if (!interimText) return null
   return (
-    <div className="rounded-lg border border-primary/20 bg-primary/10 px-4 py-3 text-sm italic text-primary shadow-sm">
+    <div className="surface-panel rounded-[1.4rem] border-primary/18 bg-primary/10 px-5 py-4 text-sm italic text-primary">
       {interimText}
     </div>
   )
