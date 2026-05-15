@@ -41,8 +41,15 @@ pub fn start_capture(app: AppHandle, capture: Arc<Mutex<AudioCapture>>) -> anyho
 
     if !has_input && output_count == 0 {
         log::error!("No microphone or output audio devices are available to CPAL.");
+        let hint = if cfg!(target_os = "windows") {
+            "Check Windows sound devices and microphone privacy settings."
+        } else if cfg!(target_os = "macos") {
+            "Check System Preferences > Security & Privacy > Microphone."
+        } else {
+            "Check your system audio settings."
+        };
         return Err(anyhow::anyhow!(
-            "No microphone or speaker output devices are available. Check Windows sound devices and microphone privacy settings."
+            "No microphone or audio devices available. {hint}"
         ));
     }
 
@@ -210,23 +217,38 @@ pub fn start_capture(app: AppHandle, capture: Arc<Mutex<AudioCapture>>) -> anyho
 
         #[cfg(target_os = "macos")]
         {
-            // TODO Phase 2: implement ScreenCaptureKit for system audio
-            let host = cpal::default_host();
-            let input_device = host.default_input_device().expect("No input device found");
-            let config = input_device
-                .default_input_config()
-                .expect("No input config");
+            // TODO Phase 2: implement ScreenCaptureKit for system audio (mic only for now)
+            let input_device = match host.default_input_device() {
+                Some(dev) => dev,
+                None => {
+                    log::error!("macOS mic capture: no input device found");
+                    app.emit(
+                        "audio-capture-error",
+                        "No microphone detected. Check System Preferences > Security & Privacy > Microphone.",
+                    ).ok();
+                    return;
+                }
+            };
+            let config = match input_device.default_input_config() {
+                Ok(cfg) => cfg,
+                Err(e) => {
+                    log::error!("macOS mic capture: config error: {e}");
+                    app.emit(
+                        "audio-capture-error",
+                        format!("Microphone configuration error: {e}. Please restart the app."),
+                    ).ok();
+                    return;
+                }
+            };
             let sample_rate = config.sample_rate().0;
             let channels = config.channels();
+            build_and_run_stream(&input_device, config.into(), app, is_running, sample_rate, channels);
+        }
 
-            build_and_run_stream(
-                &input_device,
-                config.into(),
-                app,
-                is_running,
-                sample_rate,
-                channels,
-            );
+        #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+        {
+            let _ = (app, is_running, mic_muted, system_muted);
+            log::warn!("Audio capture not supported on this platform.");
         }
     });
 

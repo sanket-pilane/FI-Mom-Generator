@@ -1,71 +1,87 @@
-name: Build MOM AI
+name: Build FI MOM
 
 on:
   push:
-    branches: [main]
+    branches: 
+      - [main]
+      - feature/fix
+  workflow_dispatch:
 
 jobs:
-  build-mac:
-    runs-on: macos-latest
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: macos-latest
+            artifact-name: FI-MOM-mac
+            artifact-path: |
+              src-tauri/target/release/bundle/dmg/*.dmg
+              src-tauri/target/release/bundle/macos/*.app.tar.gz
+          - platform: windows-latest
+            artifact-name: FI-MOM-windows
+            artifact-path: |
+              src-tauri/target/release/bundle/msi/*.msi
+              src-tauri/target/release/bundle/nsis/*.exe
+
+    runs-on: ${{ matrix.platform }}
+
     steps:
       - uses: actions/checkout@v4
 
+      # Node with built-in npm cache (avoids separate cache step)
       - uses: actions/setup-node@v4
         with:
           node-version: 20
+          cache: npm
 
       - uses: dtolnay/rust-toolchain@stable
 
-      # ← THIS WAS MISSING — installs cargo tauri
-      - name: Install Tauri CLI
-        run: cargo install tauri-cli --version "^2.0" --locked
-
-      # Cache cargo to avoid reinstalling every run (saves 5min)
-      - uses: actions/cache@v4
+      # Smart Rust cache — handles registry + git + build artifacts
+      # Much faster than manual actions/cache on Cargo.lock hash alone
+      - uses: swatinem/rust-cache@v2
         with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            ~/.cargo/bin
-            src-tauri/target
-          key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
+          workspaces: src-tauri -> target
 
       - name: Install npm deps
-        run: npm install
+        run: npm ci
 
-      - name: Build
-        run: cargo tauri build
+      # tauri-action installs @tauri-apps/cli via npm (pre-compiled, ~30s)
+      # skips the 5-min cargo install tauri-cli compile step
+      #
+      # macOS signing: set these GitHub secrets to fix "app is damaged" error:
+      #   APPLE_CERTIFICATE         → base64-encoded .p12 file
+      #   APPLE_CERTIFICATE_PASSWORD → .p12 password
+      #   APPLE_SIGNING_IDENTITY    → "Developer ID Application: ..."
+      #   APPLE_ID                  → your Apple ID email
+      #   APPLE_PASSWORD            → app-specific password from appleid.apple.com
+      #   APPLE_TEAM_ID             → 10-char team ID from developer.apple.com
+      #
+      # Without those secrets: app still builds but unsigned.
+      # Users installing unsigned builds must run: xattr -cr "/Applications/FI MOM.app"
+      - name: Build app
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Apple code signing + notarization
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          # Vite env vars — set as GitHub secrets for production keys
+          VITE_GEMINI_API_KEY: ${{ secrets.VITE_GEMINI_API_KEY }}
+          VITE_DEEPGRAM_API_KEY: ${{ secrets.VITE_DEEPGRAM_API_KEY }}
+          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
+          VITE_SUPABASE_MEETINGS_TABLE: ${{ secrets.VITE_SUPABASE_MEETINGS_TABLE }}
+          VITE_SUPABASE_MOMS_TABLE: ${{ secrets.VITE_SUPABASE_MOMS_TABLE }}
+          VITE_SUPABASE_FSDS_TABLE: ${{ secrets.VITE_SUPABASE_FSDS_TABLE }}
 
       - uses: actions/upload-artifact@v4
         with:
-          name: mac-build
-          path: src-tauri/target/release/bundle/dmg/*.dmg
-
-  build-windows:
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 20
-      - uses: dtolnay/rust-toolchain@stable
-      
-      - name: Install Tauri CLI
-        run: cargo install tauri-cli --version "^2.0" --locked
-
-      - uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            ~/.cargo/bin
-            src-tauri/target
-          key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
-
-      - run: npm install
-      - run: cargo tauri build
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: windows-build
-          path: src-tauri/target/release/bundle/msi/*.msi
+          name: ${{ matrix.artifact-name }}
+          path: ${{ matrix.artifact-path }}
+          if-no-files-found: warn
+          retention-days: 30

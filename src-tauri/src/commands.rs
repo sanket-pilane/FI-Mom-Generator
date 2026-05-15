@@ -85,7 +85,13 @@ pub fn get_runtime_diagnostics() -> RuntimeDiagnostics {
         microphone_name,
         output_device_count: output_devices.len(),
         output_devices,
-        microphone_note: "On Windows, enable Settings > Privacy & security > Microphone > Let desktop apps access your microphone.".to_string(),
+        microphone_note: if cfg!(target_os = "windows") {
+            "On Windows, enable Settings > Privacy & security > Microphone > Let desktop apps access your microphone.".to_string()
+        } else if cfg!(target_os = "macos") {
+            "On macOS, enable System Preferences > Security & Privacy > Privacy > Microphone.".to_string()
+        } else {
+            "Ensure microphone access is enabled in your system settings.".to_string()
+        },
     }
 }
 
