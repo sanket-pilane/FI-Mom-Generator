@@ -220,6 +220,22 @@ export default function SettingsPage() {
                     </datalist>
                     <p className="text-xs text-muted-foreground">Live transcript repair and post-stop finalize pass. Lighter = faster + cheaper.</p>
                   </div>
+                  <div className="space-y-1.5">
+                    <Label>Live voice model</Label>
+                    <input
+                      list="gemini-live-models"
+                      value={settings.geminiLiveModel}
+                      onChange={e => settings.updateSettings({ geminiLiveModel: e.target.value })}
+                      className="w-full rounded-xl border border-input bg-background/70 px-3 py-2 text-sm"
+                      placeholder="e.g. gemini-2.5-flash-native-audio-preview-12-2025"
+                    />
+                    <datalist id="gemini-live-models">
+                      <option value="gemini-2.5-flash-native-audio-preview-12-2025" />
+                      <option value="gemini-2.5-flash-native-audio-preview-09-2025" />
+                      <option value="gemini-3.1-flash-live-preview" />
+                    </datalist>
+                    <p className="text-xs text-muted-foreground">Used by the voice-based Gemini Live assistant in opened meeting history pages.</p>
+                  </div>
                 </ProviderPanel>
 
                 <ProviderPanel

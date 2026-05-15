@@ -13,6 +13,7 @@
     "@base-ui/react": "^1.4.1",
     "@deepgram/sdk": "^5.1.0",
     "@fontsource-variable/geist": "^5.2.8",
+    "@google/genai": "^2.2.0",
     "@supabase/supabase-js": "^2.105.3",
     "@tauri-apps/api": "^2.11.0",
     "@tauri-apps/plugin-deep-link": "^2.4.9",

@@ -23,6 +23,7 @@ interface SettingsState {
   geminiApiKey: string
   geminiModel: string
   geminiRepairModel: string
+  geminiLiveModel: string
   llmProvider: LLMProvider
   groqApiKey: string
   groqModel: string
@@ -45,6 +46,7 @@ export const useSettingsStore = create<SettingsState>()(
       geminiApiKey: '',
       geminiModel: 'gemini-2.5-flash',
       geminiRepairModel: 'gemini-2.5-flash-lite',
+      geminiLiveModel: 'gemini-2.5-flash-native-audio-preview-12-2025',
       llmProvider: 'gemini',
       groqApiKey: '',
       groqModel: 'llama-3.3-70b-versatile',
@@ -63,7 +65,7 @@ export const useSettingsStore = create<SettingsState>()(
     }),
     {
       name: 'mom-ai-settings',
-      version: 3,
+      version: 4,
       migrate: (persistedState: unknown, version: number) => {
         const state = persistedState as Record<string, unknown> | null
         if (!state) return state as never
@@ -83,6 +85,10 @@ export const useSettingsStore = create<SettingsState>()(
         if (version < 3) {
           if (!state.geminiRepairModel) state.geminiRepairModel = 'gemini-2.5-flash-lite'
           if (!state.groqRepairModel) state.groqRepairModel = 'llama-3.1-8b-instant'
+        }
+        // v4: add dedicated Gemini Live model for voice sessions
+        if (version < 4 && !state.geminiLiveModel) {
+          state.geminiLiveModel = 'gemini-2.5-flash-native-audio-preview-12-2025'
         }
         return state as never
       },

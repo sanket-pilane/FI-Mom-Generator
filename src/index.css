@@ -199,6 +199,16 @@
   50%      { box-shadow: 0 0 0 6px rgba(99, 102, 241, 0); }
 }
 
+@keyframes live-wave {
+  0%, 100% { transform: scaleY(0.68); opacity: 0.7; }
+  50% { transform: scaleY(1); opacity: 1; }
+}
+
+@keyframes live-ring {
+  0% { transform: scale(0.9); opacity: 0.55; }
+  100% { transform: scale(1.18); opacity: 0; }
+}
+
 @keyframes fade-slide-up {
   from { opacity: 0; transform: translateY(10px); }
   to { opacity: 1; transform: translateY(0); }
@@ -324,4 +334,59 @@
 
 .text-balance {
   text-wrap: balance;
+}
+
+.live-voice-orb {
+  position: relative;
+  display: inline-flex;
+  min-width: 9rem;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  padding: 1rem 1rem 0.75rem;
+  background:
+    radial-gradient(circle at 50% 30%, color-mix(in oklch, var(--primary) 24%, transparent), transparent 58%),
+    color-mix(in oklch, var(--card) 74%, transparent);
+  border: 1px solid color-mix(in oklch, var(--border) 82%, transparent);
+  overflow: hidden;
+}
+
+.live-voice-orb__ring {
+  position: absolute;
+  inset: 0.35rem;
+  border-radius: 999px;
+  border: 1px solid color-mix(in oklch, var(--primary) 44%, transparent);
+  opacity: 0;
+}
+
+.live-voice-orb.is-active .live-voice-orb__ring {
+  animation: live-ring 1.55s ease-out infinite;
+}
+
+.live-voice-orb__bars {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  height: 5rem;
+  align-items: center;
+  gap: 0.38rem;
+}
+
+.live-voice-orb__bars span {
+  width: 0.46rem;
+  min-height: 1.1rem;
+  transform-origin: center;
+  border-radius: 999px;
+  background: linear-gradient(180deg, var(--primary), color-mix(in oklch, var(--secondary) 72%, white 18%));
+  opacity: 0.72;
+  transition: height 90ms ease-out;
+}
+
+.live-voice-orb.is-active .live-voice-orb__bars span {
+  animation: live-wave 760ms ease-in-out infinite;
+}
+
+.live-voice-orb.is-assistant .live-voice-orb__bars span {
+  background: linear-gradient(180deg, color-mix(in oklch, var(--secondary) 80%, white 12%), var(--primary));
 }

@@ -1,15 +1,18 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
-import { ArrowLeft, Calendar, ChevronDown, ChevronRight, Cloud, CloudOff, FileText, Folder, FolderOpen, LayoutGrid, List, RefreshCw, Search, Trash2, Users } from 'lucide-react'
+import { GoogleGenAI, Modality, type LiveServerMessage, type Session } from '@google/genai'
+import { ArrowLeft, Bot, Calendar, ChevronDown, ChevronRight, Cloud, CloudOff, ExternalLink, FileText, Folder, FolderOpen, LayoutGrid, List, Loader2, Mic, MicOff, RefreshCw, Search, Send, Trash2, Users, Volume2, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { CalendarView, type CalendarItem } from '../components/CalendarView'
 import { useMeetingStore, type MeetingRecord } from '../store/meetingStore'
-import { useMOMArchiveStore } from '../store/momArchiveStore'
+import { useMOMArchiveStore, type GeneratedMOMRecord } from '../store/momArchiveStore'
+import { useSettingsStore } from '../store/settingsStore'
 import { fetchCloudMeetings, isCloudMeetingsConfigured } from '../utils/cloudMeetings'
 import { formatMeetingRecord } from '../utils/meetingFiles'
 import { formatMOMAsText } from '../utils/momFormatter'
+import { streamLLM, isLLMConfigured } from '../utils/llmClient'
 
 export default function MeetingsPage() {
   const meetings = useMeetingStore(s => s.meetings)
@@ -327,84 +330,165 @@ function MeetingDetail({ meeting, onBack }: { meeting: MeetingRecord; onBack: ()
   const transcriptText = meeting.transcriptText || formatMeetingRecord(meeting)
   const generatedMOMs = useMOMArchiveStore(s => s.moms)
   const relatedMOMs = findRelatedMOMs(meeting, generatedMOMs)
+  const [chatOpen, setChatOpen] = useState(false)
+  const [selectedMOM, setSelectedMOM] = useState<GeneratedMOMRecord | null>(null)
+  const [summaryWidth, setSummaryWidth] = useState(300)
+  const [aiWidth, setAiWidth] = useState(380)
+
+  const startSummaryResize = (event: MouseEvent<HTMLDivElement>) => {
+    startHorizontalResize(event, summaryWidth, value => setSummaryWidth(clamp(value, 240, 520)), 1)
+  }
+
+  const startAiResize = (event: MouseEvent<HTMLDivElement>) => {
+    startHorizontalResize(event, aiWidth, value => setAiWidth(clamp(value, 320, 620)), -1)
+  }
 
   return (
-      <div className="page-shell flex h-full flex-col">
-      <div className="glass flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-border/50 px-6 py-5">
+    <div className="page-shell flex h-full min-h-0 flex-col">
+      {/* Sticky header */}
+      <header className="glass sticky top-0 z-20 flex shrink-0 items-center justify-between gap-3 border-b border-border/50 px-5 py-3">
         <div className="flex min-w-0 items-center gap-3">
-          <Button variant="ghost" size="icon" onClick={onBack} title="Back to meetings" className="shadow-hover-lift h-9 w-9">
-            <ArrowLeft className="h-5 w-5" />
+          <Button variant="ghost" size="icon" onClick={onBack} className="h-8 w-8 shrink-0">
+            <ArrowLeft className="h-4 w-4" />
           </Button>
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-              <h1 className="panel-title truncate text-2xl font-bold text-foreground/90">{meeting.title}</h1>
+              <h1 className="truncate text-base font-bold text-foreground/90">{meeting.title}</h1>
               <CloudStatus meeting={meeting} />
+              <Badge variant="outline" className="rounded-full text-[10px]">{meeting.platform || 'Unknown'}</Badge>
             </div>
-            <p className="text-sm font-medium text-muted-foreground/80 mt-1">
+            <p className="mt-0.5 font-mono text-[11px] text-muted-foreground/70">
               {new Date(meeting.startedAt ?? meeting.createdAt).toLocaleString()} · {formatDuration(meeting.durationSeconds)}
             </p>
           </div>
         </div>
-        <div className="flex flex-wrap gap-2">
-          <Badge variant="outline" className="rounded-md">{meeting.platform || 'Unknown'}</Badge>
-          <Badge variant="outline" className="rounded-md">{meeting.fileName}</Badge>
+        <Button
+          variant={chatOpen ? 'default' : 'outline'}
+          size="sm"
+          onClick={() => setChatOpen(v => !v)}
+          className="shrink-0 gap-1.5"
+        >
+          <Bot className="h-3.5 w-3.5" />
+          {chatOpen ? 'Close AI' : 'Ask AI'}
+        </Button>
+      </header>
+
+      <div
+        className="grid min-h-0 flex-1 gap-0 overflow-hidden p-4"
+        style={{
+          gridTemplateColumns: chatOpen
+            ? `${summaryWidth}px 10px minmax(360px, 1fr) 10px ${aiWidth}px`
+            : `${summaryWidth}px 10px minmax(360px, 1fr)`,
+        }}
+      >
+
+        {/* Left panel — summary + MOMs */}
+        <div className="premium-glass flex min-h-0 flex-col overflow-hidden rounded-[1.4rem]">
+          <div className="shrink-0 border-b border-border/50 px-4 py-3">
+            <h2 className="text-sm font-semibold">Meeting Summary</h2>
+          </div>
+          <ScrollArea className="min-h-0 flex-1">
+          <div className="space-y-2 p-3">
+            {meeting.summary ? (
+              <>
+                <SummarySection title="Key Discussion" items={meeting.summary.keyDiscussion} accent="border-l-blue-500" />
+                <SummarySection title="Decisions" items={meeting.summary.decisions} accent="border-l-emerald-500" />
+                <SummarySection title="Blockers" items={meeting.summary.blockers} accent="border-l-red-500" />
+                <SummarySection title="Next Steps" items={meeting.summary.nextSteps} accent="border-l-amber-500" />
+              </>
+            ) : (
+              <p className="py-6 text-center text-xs text-muted-foreground">No summary saved for this meeting.</p>
+            )}
+
+            {relatedMOMs.length > 0 && (
+              <>
+                <div className="pb-1 pt-3">
+                  <span className="text-[10px] font-semibold uppercase tracking-[0.15em] text-muted-foreground">Generated MOMs</span>
+                </div>
+                {relatedMOMs.map(record => (
+                  <button
+                    key={record.id}
+                    type="button"
+                    onClick={() => setSelectedMOM(record)}
+                    className="group w-full rounded-xl border border-border/50 bg-card/50 px-3 py-2.5 text-left transition-all hover:border-primary/30 hover:bg-card hover:shadow-sm"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="line-clamp-1 text-[13px] font-medium">{record.title}</span>
+                      <ExternalLink className="h-3.5 w-3.5 shrink-0 text-muted-foreground/40 opacity-0 transition-opacity group-hover:opacity-100" />
+                    </div>
+                    <div className="mt-0.5 text-[10px] text-muted-foreground">
+                      {new Date(record.createdAt).toLocaleDateString()} · {record.mom.action_items?.length ?? 0} actions
+                    </div>
+                  </button>
+                ))}
+              </>
+            )}
+          </div>
+          </ScrollArea>
         </div>
+
+        {/* Right panel — transcript with search */}
+        <ResizeHandle label="Resize summary" onPointerDown={startSummaryResize} />
+
+        <TranscriptDetailView meeting={meeting} transcriptText={transcriptText} />
+
+        {/* AI chat panel */}
+        {chatOpen && (
+          <>
+            <ResizeHandle label="Resize AI panel" onPointerDown={startAiResize} />
+            <AIChatPanel meeting={meeting} transcriptText={transcriptText} onClose={() => setChatOpen(false)} />
+          </>
+        )}
       </div>
 
-      <ScrollArea className="min-h-0 flex-1">
-        <div className="mx-auto grid w-full max-w-6xl gap-4 px-6 py-5 xl:grid-cols-[0.9fr_1.1fr]">
-          <section className="premium-glass space-y-3 p-5">
-            <h2 className="font-semibold">Chat Summary</h2>
-            {meeting.summary ? (
-              <div className="space-y-3">
-                <SummaryBlock title="Key discussion" items={meeting.summary.keyDiscussion} />
-                <SummaryBlock title="Decisions" items={meeting.summary.decisions} />
-                <SummaryBlock title="Blockers" items={meeting.summary.blockers} />
-                <SummaryBlock title="Next steps" items={meeting.summary.nextSteps} />
-              </div>
-            ) : (
-              <p className="text-sm text-muted-foreground">No summary was saved for this meeting.</p>
-            )}
-            <div className="border-t border-border pt-3">
-              <h2 className="font-semibold">Generated MOMs</h2>
-              <div className="mt-2 space-y-2">
-                {relatedMOMs.length === 0 && <p className="text-sm text-muted-foreground">No generated MOM linked by title or date yet.</p>}
-                {relatedMOMs.map(record => (
-                  <details key={record.id} className="surface-subtle rounded-2xl p-3">
-                    <summary className="cursor-pointer text-sm font-medium">{record.title}</summary>
-                    <pre className="mt-3 max-h-72 overflow-auto whitespace-pre-wrap text-xs leading-5">{formatMOMAsText(record.mom)}</pre>
-                  </details>
-                ))}
-              </div>
-            </div>
-          </section>
-
-          <section className="premium-glass p-5">
-            <h2 className="font-semibold">Transcript</h2>
-            <div className="surface-subtle mt-3 max-h-[calc(100vh-220px)] overflow-auto rounded-[1.4rem] p-4">
-              {meeting.segments.length > 0 ? (
-                <div className="space-y-3">
-                  {meeting.segments.map(segment => (
-                    <div key={segment.id} className="surface-panel rounded-[1.2rem] px-4 py-3 text-sm leading-6">
-                      <div className="mb-1 flex items-center justify-between gap-3">
-                        <span className="font-semibold" style={{ color: segment.speakerColor }}>{segment.speakerName}</span>
-                        <span className="font-mono text-[11px] text-muted-foreground">
-                          {new Date(segment.timestamp).toLocaleTimeString()}
-                        </span>
-                      </div>
-                      <p>{segment.text}</p>
-                    </div>
-                  ))}
-                </div>
-              ) : (
-                <pre className="whitespace-pre-wrap text-sm leading-6">{transcriptText}</pre>
-              )}
-            </div>
-          </section>
-        </div>
-      </ScrollArea>
+      {/* MOM modal */}
+      {selectedMOM && <MOMDetailModal record={selectedMOM} onClose={() => setSelectedMOM(null)} />}
     </div>
   )
+}
+
+function ResizeHandle({ label, onPointerDown }: { label: string; onPointerDown: (event: MouseEvent<HTMLDivElement>) => void }) {
+  return (
+    <div
+      role="separator"
+      aria-label={label}
+      title={label}
+      onMouseDown={onPointerDown}
+      className="group flex cursor-col-resize items-stretch justify-center px-1"
+    >
+      <div className="h-full w-px rounded-full bg-border/50 transition-colors group-hover:bg-primary/70" />
+    </div>
+  )
+}
+
+function startHorizontalResize(
+  event: MouseEvent<HTMLDivElement>,
+  startWidth: number,
+  onResize: (width: number) => void,
+  direction: 1 | -1
+) {
+  event.preventDefault()
+  const startX = event.clientX
+  document.body.style.cursor = 'col-resize'
+  document.body.style.userSelect = 'none'
+
+  const handleMove = (moveEvent: globalThis.MouseEvent) => {
+    onResize(startWidth + (moveEvent.clientX - startX) * direction)
+  }
+
+  const handleUp = () => {
+    document.body.style.cursor = ''
+    document.body.style.userSelect = ''
+    window.removeEventListener('mousemove', handleMove)
+    window.removeEventListener('mouseup', handleUp)
+  }
+
+  window.addEventListener('mousemove', handleMove)
+  window.addEventListener('mouseup', handleUp)
+}
+
+function clamp(value: number, min: number, max: number) {
+  return Math.min(max, Math.max(min, value))
 }
 
 function groupMeetingsByDate(meetings: MeetingRecord[]): { dateKey: string; dateLabel: string; items: MeetingRecord[] }[] {
@@ -484,15 +568,1183 @@ function SummaryMini({ title, items }: { title: string; items: string[] }) {
   )
 }
 
-function SummaryBlock({ title, items }: { title: string; items: string[] }) {
+function SummarySection({ title, items, accent }: { title: string; items: string[]; accent: string }) {
+  const [open, setOpen] = useState(true)
   return (
-    <div>
-      <h3 className="text-xs font-semibold uppercase tracking-normal text-muted-foreground">{title}</h3>
-      <ul className="mt-1 space-y-1 text-sm leading-6">
-        {items.map((item, index) => <li key={`${title}-${index}`}>- {item}</li>)}
-      </ul>
+    <div className={`overflow-hidden rounded-xl border border-border/60 border-l-[3px] ${accent}`}>
+      <button
+        type="button"
+        className="flex w-full items-center justify-between px-3 py-2.5 transition-colors hover:bg-muted/30"
+        onClick={() => setOpen(v => !v)}
+      >
+        <span className="text-[10px] font-semibold uppercase tracking-[0.15em] text-muted-foreground">{title}</span>
+        <ChevronDown className={`h-3.5 w-3.5 text-muted-foreground transition-transform ${open ? 'rotate-180' : ''}`} />
+      </button>
+      <AnimatePresence initial={false}>
+        {open && (
+          <motion.div
+            initial={{ height: 0 }}
+            animate={{ height: 'auto' }}
+            exit={{ height: 0 }}
+            transition={{ duration: 0.18 }}
+            className="overflow-hidden"
+          >
+            <ul className="space-y-1 px-3 pb-3 pt-1">
+              {items.length === 0
+                ? <li className="text-xs text-muted-foreground">None recorded.</li>
+                : items.map((item, i) => (
+                    <li key={i} className="flex gap-2 text-[13px] leading-5 text-foreground/80">
+                      <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-current opacity-40" />
+                      {item}
+                    </li>
+                  ))
+              }
+            </ul>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   )
+}
+
+function highlightText(text: string, query: string) {
+  if (!query.trim()) return text
+  const escaped = query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  const parts = text.split(new RegExp(`(${escaped})`, 'gi'))
+  return parts.map((part, i) =>
+    part.toLowerCase() === query.toLowerCase()
+      ? <mark key={i} className="rounded-sm bg-amber-400/30">{part}</mark>
+      : part
+  )
+}
+
+function TranscriptBubble({ segment, highlight }: { segment: MeetingRecord['segments'][number]; highlight: string }) {
+  return (
+    <div className="group flex items-end gap-2.5">
+      <div
+        className="mb-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[11px] font-bold text-white shadow-soft"
+        style={{ background: segment.speakerColor || '#6366f1' }}
+      >
+        {segment.speakerName.slice(0, 1).toUpperCase()}
+      </div>
+      <div className="flex max-w-[90%] flex-col gap-1">
+        <div className="flex items-center gap-2 px-1">
+          <span className="text-[11px] font-semibold" style={{ color: segment.speakerColor || '#6366f1' }}>
+            {segment.speakerName}
+          </span>
+          <span className="font-mono text-[10px] text-muted-foreground/55">
+            {new Date(segment.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+          </span>
+        </div>
+        <div className="rounded-2xl rounded-bl-md bg-card/70 px-3 py-2 transition-colors group-hover:bg-card/90">
+          <p className="text-[13px] leading-5 text-foreground/85">{highlightText(segment.text, highlight)}</p>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function TranscriptDetailView({ meeting, transcriptText }: { meeting: MeetingRecord; transcriptText: string }) {
+  const [search, setSearch] = useState('')
+  const segments = meeting.segments
+  const filteredSegments = useMemo(() => {
+    if (!search.trim()) return segments
+    const q = search.toLowerCase()
+    return segments.filter(s => s.speakerName.toLowerCase().includes(q) || s.text.toLowerCase().includes(q))
+  }, [segments, search])
+
+  return (
+    <div className="premium-glass flex min-h-0 flex-col overflow-hidden rounded-[1.4rem]">
+      <div className="shrink-0 border-b border-border/50 px-4 py-3">
+        <label className="surface-subtle flex h-8 items-center gap-2 rounded-lg px-3 text-xs">
+          <Search className="h-3.5 w-3.5 text-muted-foreground" />
+          <input
+            value={search}
+            onChange={e => setSearch(e.target.value)}
+            placeholder="Search transcript…"
+            className="min-w-0 flex-1 bg-transparent outline-none"
+          />
+          {search && (
+            <button type="button" onClick={() => setSearch('')}>
+              <X className="h-3.5 w-3.5 text-muted-foreground transition-colors hover:text-foreground" />
+            </button>
+          )}
+        </label>
+      </div>
+      <ScrollArea className="min-h-0 flex-1">
+        <div className="p-4">
+          {segments.length > 0 ? (
+            <div className="space-y-3">
+              {filteredSegments.length === 0
+                ? <p className="py-6 text-center text-xs text-muted-foreground">No matching segments.</p>
+                : filteredSegments.map(segment => (
+                    <TranscriptBubble key={segment.id} segment={segment} highlight={search} />
+                  ))
+              }
+            </div>
+          ) : (
+            <pre className="whitespace-pre-wrap font-mono text-[12px] leading-5 text-foreground/80">
+              {transcriptText || 'No transcript available.'}
+            </pre>
+          )}
+        </div>
+      </ScrollArea>
+    </div>
+  )
+}
+
+interface ChatMessage {
+  role: 'user' | 'assistant'
+  content: string
+}
+
+interface ChartData {
+  chart_type: 'bar' | 'donut'
+  title: string
+  labels: string[]
+  values: number[]
+}
+
+type AiMode = 'chat' | 'live'
+
+function AIChatPanel({ meeting, transcriptText, onClose }: { meeting: MeetingRecord; transcriptText: string; onClose: () => void }) {
+  const [mode, setMode] = useState<AiMode>('chat')
+
+  return (
+    <div className="premium-glass flex min-h-0 flex-col overflow-hidden rounded-[1.4rem]">
+      <div className="flex shrink-0 items-center justify-between border-b border-border/50 px-4 py-3">
+        <div className="flex items-center gap-2">
+          <Bot className="h-4 w-4 text-primary" />
+          <h2 className="text-sm font-semibold">Ask AI</h2>
+        </div>
+        <div className="flex items-center gap-2">
+          <div className="surface-subtle flex rounded-xl p-0.5">
+            <button
+              type="button"
+              onClick={() => setMode('chat')}
+              className={`rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${mode === 'chat' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'}`}
+            >
+              Chat
+            </button>
+            <button
+              type="button"
+              onClick={() => setMode('live')}
+              className={`rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${mode === 'live' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'}`}
+            >
+              Live Voice
+            </button>
+          </div>
+          <Button variant="ghost" size="icon" className="h-7 w-7" onClick={onClose}>
+            <X className="h-3.5 w-3.5" />
+          </Button>
+        </div>
+      </div>
+
+      {mode === 'chat'
+        ? <MeetingTextChatPane meeting={meeting} transcriptText={transcriptText} />
+        : <MeetingLiveVoicePane meeting={meeting} transcriptText={transcriptText} />
+      }
+    </div>
+  )
+}
+
+function MeetingTextChatPane({ meeting, transcriptText }: { meeting: MeetingRecord; transcriptText: string }) {
+  const [messages, setMessages] = useState<ChatMessage[]>([])
+  const [input, setInput] = useState('')
+  const [isStreaming, setIsStreaming] = useState(false)
+  const bottomRef = useRef<HTMLDivElement>(null)
+  const inputRef = useRef<HTMLInputElement>(null)
+
+  useEffect(() => {
+    bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
+  }, [messages])
+
+  const systemInstruction = [
+    'You are FI MOM meeting assistant.',
+    'Answer using ONLY the transcript and meeting metadata provided below.',
+    'Be concise, accurate, and specific. Cite speaker names when relevant.',
+    'If the answer is not present, say: This was not discussed in the meeting.',
+    'Do not infer decisions, owners, deadlines, or facts not explicitly present.',
+    '',
+    `Meeting: ${meeting.title}`,
+    `Date: ${new Date(meeting.startedAt ?? meeting.createdAt).toLocaleString()}`,
+    `Participants: ${meeting.speakers.join(', ') || 'Unknown'}`,
+    '',
+    'MEETING TRANSCRIPT:',
+    '---',
+    transcriptText.slice(0, 12000),
+    '---',
+  ].join('\n')
+
+  const sendMessage = async () => {
+    const text = input.trim()
+    if (!text || isStreaming) return
+    setInput('')
+    inputRef.current?.focus()
+
+    const history: ChatMessage[] = [...messages, { role: 'user', content: text }]
+    setMessages([...history, { role: 'assistant', content: '' }])
+    setIsStreaming(true)
+
+    const prompt = history.map(m => `${m.role === 'user' ? 'Human' : 'Assistant'}: ${m.content}`).join('\n\n')
+
+    try {
+      await streamLLM(prompt, { systemInstruction, temperature: 0.4, maxOutputTokens: 1024 }, delta => {
+        setMessages(prev => {
+          const updated = [...prev]
+          updated[updated.length - 1] = {
+            role: 'assistant',
+            content: (updated[updated.length - 1].content ?? '') + delta,
+          }
+          return updated
+        })
+      })
+    } catch (err) {
+      setMessages(prev => {
+        const updated = [...prev]
+        updated[updated.length - 1] = {
+          role: 'assistant',
+          content: err instanceof Error ? `Error: ${err.message}` : 'Something went wrong.',
+        }
+        return updated
+      })
+    } finally {
+      setIsStreaming(false)
+    }
+  }
+
+  return (
+    <>
+      <ScrollArea className="min-h-0 flex-1">
+        <div className="p-3">
+        {messages.length === 0 ? (
+          <div className="flex min-h-[22rem] flex-col items-center justify-center gap-2 text-center">
+            <Bot className="h-8 w-8 text-muted-foreground/40" />
+            <p className="text-xs text-muted-foreground/70">
+              Ask anything about this meeting.<br />
+              AI answers only from the saved transcript.
+            </p>
+          </div>
+        ) : (
+          <div className="space-y-3">
+            {messages.map((msg, i) => (
+              <div key={i} className={`flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}>
+                <div className={`max-w-[88%] rounded-2xl px-3 py-2 text-[13px] leading-5 ${
+                  msg.role === 'user'
+                    ? 'rounded-br-sm bg-primary text-primary-foreground'
+                    : 'rounded-bl-sm bg-card/80 text-foreground/85'
+                }`}>
+                  {msg.content || <span className="text-[12px] text-muted-foreground/50">Thinking…</span>}
+                </div>
+              </div>
+            ))}
+            <div ref={bottomRef} />
+          </div>
+        )}
+        </div>
+      </ScrollArea>
+      <div className="shrink-0 border-t border-border/50 p-3">
+        {!isLLMConfigured() ? (
+          <p className="py-1 text-center text-xs text-muted-foreground">Configure an AI provider in Settings.</p>
+        ) : (
+          <div className="flex gap-2">
+            <input
+              ref={inputRef}
+              value={input}
+              onChange={e => setInput(e.target.value)}
+              onKeyDown={e => {
+                if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendMessage() }
+              }}
+              placeholder="Ask about this meeting…"
+              className="min-w-0 flex-1 rounded-xl border border-border/50 bg-card/60 px-3 py-2 text-[13px] outline-none focus:border-primary/50 disabled:opacity-50"
+              disabled={isStreaming}
+            />
+            <Button
+              size="icon"
+              onClick={sendMessage}
+              disabled={!input.trim() || isStreaming}
+              className="h-9 w-9 shrink-0"
+            >
+              <Send className="h-3.5 w-3.5" />
+            </Button>
+          </div>
+        )}
+      </div>
+    </>
+  )
+}
+
+interface LiveTranscriptMessage {
+  id: string
+  role: 'user' | 'assistant'
+  content: string
+}
+
+function MeetingLiveVoicePane({ meeting, transcriptText }: { meeting: MeetingRecord; transcriptText: string }) {
+  const geminiApiKey = useSettingsStore(s => s.geminiApiKey)
+  const geminiLiveModel = useSettingsStore(s => s.geminiLiveModel)
+  const allMOMs = useMOMArchiveStore(s => s.moms)
+  const relatedMOMs = useMemo(() => findRelatedMOMs(meeting, allMOMs), [meeting, allMOMs])
+  const [messages, setMessages] = useState<LiveTranscriptMessage[]>([])
+  const [activeChart, setActiveChart] = useState<ChartData | null>(null)
+  const [userDraft, setUserDraft] = useState('')
+  const [assistantDraft, setAssistantDraft] = useState('')
+  const [status, setStatus] = useState('Ready to start a Gemini Live voice session.')
+  const [error, setError] = useState('')
+  const [isConnecting, setIsConnecting] = useState(false)
+  const [isConnected, setIsConnected] = useState(false)
+  const [inputLevel, setInputLevel] = useState(0)
+  const sessionRef = useRef<Session | null>(null)
+  const micStreamRef = useRef<MediaStream | null>(null)
+  const captureContextRef = useRef<AudioContext | null>(null)
+  const processorRef = useRef<ScriptProcessorNode | null>(null)
+  const captureSourceRef = useRef<MediaStreamAudioSourceNode | null>(null)
+  const captureSinkRef = useRef<GainNode | null>(null)
+  const playbackContextRef = useRef<AudioContext | null>(null)
+  const playbackCursorRef = useRef(0)
+  const playbackSourcesRef = useRef<AudioBufferSourceNode[]>([])
+  const scrollRef = useRef<HTMLDivElement>(null)
+  const userDraftRef = useRef('')
+  const assistantDraftRef = useRef('')
+  const lastLevelUpdateRef = useRef(0)
+
+  useEffect(() => {
+    scrollRef.current?.scrollIntoView({ behavior: 'smooth' })
+  }, [assistantDraft, messages, userDraft])
+
+  const stopPlayback = () => {
+    playbackSourcesRef.current.forEach(source => {
+      try {
+        source.stop()
+      } catch {
+        // Ignore stop errors for already-finished chunks.
+      }
+      source.disconnect()
+    })
+    playbackSourcesRef.current = []
+    const playbackContext = playbackContextRef.current
+    if (playbackContext) playbackCursorRef.current = playbackContext.currentTime
+  }
+
+  const finalizeDrafts = () => {
+    const nextMessages: LiveTranscriptMessage[] = []
+    if (userDraftRef.current.trim()) {
+      nextMessages.push({ id: crypto.randomUUID(), role: 'user', content: userDraftRef.current.trim() })
+    }
+    if (assistantDraftRef.current.trim()) {
+      nextMessages.push({ id: crypto.randomUUID(), role: 'assistant', content: assistantDraftRef.current.trim() })
+    }
+    if (nextMessages.length > 0) {
+      setMessages(current => [...current, ...nextMessages])
+    }
+    userDraftRef.current = ''
+    assistantDraftRef.current = ''
+    setUserDraft('')
+    setAssistantDraft('')
+  }
+
+  const cleanupLiveSession = async () => {
+    const session = sessionRef.current
+    sessionRef.current = null  // null first so onaudioprocess stops immediately
+    if (session) {
+      try { session.sendRealtimeInput({ audioStreamEnd: true }) } catch { /* ignore */ }
+      try { session.close() } catch { /* ignore — may already be closing */ }
+    }
+
+    processorRef.current?.disconnect()
+    processorRef.current = null
+    captureSourceRef.current?.disconnect()
+    captureSourceRef.current = null
+    captureSinkRef.current?.disconnect()
+    captureSinkRef.current = null
+
+    micStreamRef.current?.getTracks().forEach(track => track.stop())
+    micStreamRef.current = null
+
+    stopPlayback()
+
+    const captureContext = captureContextRef.current
+    captureContextRef.current = null
+    if (captureContext && captureContext.state !== 'closed') {
+      await captureContext.close().catch(() => undefined)
+    }
+
+    const playbackContext = playbackContextRef.current
+    playbackContextRef.current = null
+    if (playbackContext && playbackContext.state !== 'closed') {
+      await playbackContext.close().catch(() => undefined)
+    }
+
+    setIsConnected(false)
+    setIsConnecting(false)
+    setInputLevel(0)
+  }
+
+  useEffect(() => {
+    return () => {
+      void cleanupLiveSession()
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  const handleServerMessage = (message: LiveServerMessage) => {
+    const serverContent = message.serverContent
+    if (!serverContent) return
+
+    if (serverContent.interrupted) {
+      stopPlayback()
+      assistantDraftRef.current = ''
+      setAssistantDraft('')
+      setStatus('Response interrupted. Listening for your next question...')
+    }
+
+    if (serverContent.inputTranscription?.text) {
+      const chunk = serverContent.inputTranscription.text!
+      userDraftRef.current = userDraftRef.current + chunk
+      setUserDraft(userDraftRef.current)
+      setStatus('Listening...')
+    }
+
+    if (serverContent.outputTranscription?.text) {
+      const chunk = serverContent.outputTranscription.text!
+      assistantDraftRef.current = assistantDraftRef.current + chunk
+      setAssistantDraft(assistantDraftRef.current)
+      setStatus('Gemini is speaking...')
+    }
+
+    for (const part of serverContent.modelTurn?.parts ?? []) {
+      if (part.inlineData?.data && part.inlineData.mimeType?.startsWith('audio/pcm')) {
+        queuePlaybackChunk(part.inlineData.data)
+      }
+      if (part.text && !serverContent.outputTranscription?.text) {
+        setAssistantDraft(current => `${current}${part.text}`.trim())
+      }
+    }
+
+    if (serverContent.waitingForInput) {
+      setStatus('Waiting for you to speak...')
+    }
+
+    if (serverContent.turnComplete) {
+      tryAutoChart(`${userDraftRef.current} ${assistantDraftRef.current}`)
+      finalizeDrafts()
+      setStatus('Waiting for your next question...')
+    }
+  }
+
+  const tryAutoChart = (text: string) => {
+    const t = text.toLowerCase()
+    const wantsChart = t.includes('chart') || t.includes('visual') || t.includes('graph') || t.includes('show you') || t.includes('here is') || t.includes("here's")
+    if (!wantsChart) return
+
+    const speakerMap: Record<string, number> = {}
+    for (const seg of meeting.segments) {
+      speakerMap[seg.speakerName] = (speakerMap[seg.speakerName] || 0) + 1
+    }
+    const mom = relatedMOMs[0]?.mom
+    const ownerMap: Record<string, number> = {}
+    const priorityMap: Record<string, number> = {}
+    for (const item of mom?.action_items ?? []) {
+      if (item.owner) ownerMap[item.owner] = (ownerMap[item.owner] || 0) + 1
+      if (item.priority) priorityMap[item.priority] = (priorityMap[item.priority] || 0) + 1
+    }
+
+    const isSpeaker = t.includes('spoke') || t.includes('segment') || t.includes('speak') || t.includes('participant') || t.includes('most')
+    const isAction = t.includes('action') || t.includes('task') || t.includes('assign') || t.includes('owner')
+    const isPriority = t.includes('priority') || t.includes('high') || t.includes('medium') || t.includes('low') || t.includes('critical')
+
+    if (isSpeaker && Object.keys(speakerMap).length > 0) {
+      const sorted = Object.entries(speakerMap).sort(([, a], [, b]) => b - a).slice(0, 8)
+      setActiveChart({ chart_type: 'bar', title: 'Speaker Participation', labels: sorted.map(([n]) => n), values: sorted.map(([, c]) => c) })
+    } else if (isPriority && Object.keys(priorityMap).length > 0) {
+      const entries = Object.entries(priorityMap)
+      setActiveChart({ chart_type: 'donut', title: 'Action Items by Priority', labels: entries.map(([p]) => p), values: entries.map(([, c]) => c) })
+    } else if (isAction && Object.keys(ownerMap).length > 0) {
+      const sorted = Object.entries(ownerMap).sort(([, a], [, b]) => b - a)
+      setActiveChart({ chart_type: 'bar', title: 'Action Items by Owner', labels: sorted.map(([n]) => n), values: sorted.map(([, c]) => c) })
+    } else if (Object.keys(speakerMap).length > 0) {
+      const sorted = Object.entries(speakerMap).sort(([, a], [, b]) => b - a).slice(0, 8)
+      setActiveChart({ chart_type: 'bar', title: 'Speaker Participation', labels: sorted.map(([n]) => n), values: sorted.map(([, c]) => c) })
+    }
+  }
+
+  const queuePlaybackChunk = (base64Audio: string) => {
+    const playbackContext = playbackContextRef.current
+    if (!playbackContext) return
+
+    const samples = decodePcm16(base64Audio)
+    if (samples.length === 0) return
+
+    const buffer = playbackContext.createBuffer(1, samples.length, 24000)
+    const channel = buffer.getChannelData(0)
+    for (let i = 0; i < samples.length; i += 1) {
+      channel[i] = samples[i] / 32768
+    }
+
+    const source = playbackContext.createBufferSource()
+    source.buffer = buffer
+    source.connect(playbackContext.destination)
+
+    const startAt = Math.max(playbackContext.currentTime + 0.02, playbackCursorRef.current)
+    source.start(startAt)
+    playbackCursorRef.current = startAt + buffer.duration
+    playbackSourcesRef.current.push(source)
+    source.onended = () => {
+      playbackSourcesRef.current = playbackSourcesRef.current.filter(item => item !== source)
+      source.disconnect()
+    }
+  }
+
+  const handleConnect = async () => {
+    if (!geminiApiKey.trim()) {
+      setError('Add a Gemini API key in Settings to use Live Voice.')
+      return
+    }
+
+    setError('')
+    setStatus('Requesting microphone access...')
+    setIsConnecting(true)
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          channelCount: 1,
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true,
+        },
+      })
+      micStreamRef.current = stream
+
+      const playbackContext = new AudioContext()
+      playbackContextRef.current = playbackContext
+      await playbackContext.resume()
+
+      const ai = new GoogleGenAI({ apiKey: geminiApiKey })
+      const session = await ai.live.connect({
+        model: geminiLiveModel,
+        config: {
+          responseModalities: [Modality.AUDIO],
+          inputAudioTranscription: {},
+          outputAudioTranscription: {},
+          temperature: 0.3,
+          maxOutputTokens: 1024,
+          systemInstruction: buildMeetingLiveSystemInstruction(meeting, transcriptText, relatedMOMs),
+        },
+        callbacks: {
+          onopen: () => {
+            setStatus('Connected. Ask about this meeting with your voice.')
+          },
+          onmessage: handleServerMessage,
+          onerror: event => {
+            sessionRef.current = null  // stop processor sends before cleanup
+            setError(event.message || 'Gemini Live failed.')
+            void cleanupLiveSession()
+          },
+          onclose: event => {
+            sessionRef.current = null  // stop processor sends before cleanup
+            setStatus(event.reason || 'Gemini Live disconnected.')
+            setIsConnected(false)
+            void cleanupLiveSession()
+          },
+        },
+      })
+      sessionRef.current = session
+
+      const captureContext = new AudioContext()
+      captureContextRef.current = captureContext
+      await captureContext.resume()
+
+      const source = captureContext.createMediaStreamSource(stream)
+      const processor = captureContext.createScriptProcessor(2048, 1, 1)
+      const sink = captureContext.createGain()
+      sink.gain.value = 0
+
+      processor.onaudioprocess = event => {
+        const liveSession = sessionRef.current
+        if (!liveSession) return
+
+        const samples = event.inputBuffer.getChannelData(0)
+        const now = performance.now()
+        if (now - lastLevelUpdateRef.current > 80) {
+          lastLevelUpdateRef.current = now
+          setInputLevel(calculateRms(samples))
+        }
+
+        const pcmBase64 = encodeAudioChunk(samples, captureContext.sampleRate)
+        if (!pcmBase64) return
+
+        liveSession.sendRealtimeInput({
+          audio: {
+            data: pcmBase64,
+            mimeType: 'audio/pcm;rate=16000',
+          },
+        })
+      }
+
+      source.connect(processor)
+      processor.connect(sink)
+      sink.connect(captureContext.destination)
+
+      captureSourceRef.current = source
+      processorRef.current = processor
+      captureSinkRef.current = sink
+
+      setIsConnected(true)
+      setStatus('Listening...')
+    } catch (err) {
+      await cleanupLiveSession()
+      setError(err instanceof Error ? err.message : 'Could not start Gemini Live voice.')
+      setStatus('Voice session could not start.')
+    } finally {
+      setIsConnecting(false)
+    }
+  }
+
+  const handleDisconnect = async () => {
+    setStatus('Disconnecting...')
+    finalizeDrafts()
+    await cleanupLiveSession()
+    setStatus('Voice session ended.')
+  }
+
+  return (
+    <>
+      <div className="border-b border-border/50 px-4 py-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <Badge variant="outline" className="rounded-full">{geminiLiveModel || 'Gemini Live'}</Badge>
+          <Badge variant="secondary" className="gap-1 rounded-full">
+            <Volume2 className="h-3 w-3" />
+            24 kHz audio out
+          </Badge>
+          <Badge variant="outline" className="rounded-full">16 kHz low-latency input</Badge>
+          <Badge variant={isConnected ? 'default' : 'outline'} className="rounded-full">
+            {isConnected ? 'Connected' : 'Disconnected'}
+          </Badge>
+          {isConnected && (
+            <span className={`flex items-center gap-1 text-[10px] font-medium ${userDraft ? 'text-emerald-400' : 'text-muted-foreground/50'}`}>
+              <span className={`h-1.5 w-1.5 rounded-full bg-current ${userDraft ? 'animate-pulse' : ''}`} />
+              {userDraft ? 'Speaking' : 'Idle'}
+            </span>
+          )}
+        </div>
+        <p className="mt-2 text-xs text-muted-foreground">{status}</p>
+        {error && <p className="mt-1 text-xs text-destructive">{error}</p>}
+      </div>
+
+      <ScrollArea className="min-h-0 flex-1">
+      <div className="p-3">
+        {messages.length === 0 && !userDraft && !assistantDraft ? (
+          <div className="flex h-full flex-col items-center justify-center gap-3 text-center">
+            <LiveVoiceWave
+              active={isConnected}
+              speaking={Boolean(userDraft || assistantDraft)}
+              level={inputLevel}
+              mode={assistantDraft ? 'assistant' : userDraft ? 'user' : 'idle'}
+            />
+            <p className="text-xs font-medium text-muted-foreground/70">
+              {isConnected ? 'Ask your question aloud…' : 'Start a voice session to ask questions about this meeting'}
+            </p>
+          </div>
+        ) : (
+          <div className="space-y-3">
+            <div className="flex justify-center py-2">
+              <LiveVoiceWave
+                active={isConnected}
+                speaking={Boolean(userDraft || assistantDraft)}
+                level={inputLevel}
+                mode={assistantDraft ? 'assistant' : userDraft ? 'user' : 'idle'}
+              />
+            </div>
+            {messages.map(message => (
+              <LiveVoiceBubble key={message.id} role={message.role} content={message.content} />
+            ))}
+            {userDraft && <LiveVoiceBubble role="user" content={userDraft} draft />}
+            {assistantDraft && <LiveVoiceBubble role="assistant" content={assistantDraft} draft />}
+            <AnimatePresence>
+              {activeChart && (
+                <motion.div
+                  key={`${activeChart.chart_type}-${activeChart.title}`}
+                  initial={{ opacity: 0, y: 8 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -8 }}
+                  transition={{ duration: 0.18 }}
+                >
+                  <MeetingChart data={activeChart} onClose={() => setActiveChart(null)} />
+                </motion.div>
+              )}
+            </AnimatePresence>
+            <div ref={scrollRef} />
+          </div>
+        )}
+      </div>
+      </ScrollArea>
+
+      <div className="shrink-0 border-t border-border/50 p-3">
+        <div className="flex items-center gap-2">
+          <Button
+            onClick={isConnected ? () => void handleDisconnect() : () => void handleConnect()}
+            disabled={isConnecting}
+            className="flex-1"
+          >
+            {isConnecting
+              ? <Loader2 className="h-4 w-4 animate-spin" />
+              : isConnected
+                ? <MicOff className="h-4 w-4" />
+                : <Mic className="h-4 w-4" />
+            }
+            {isConnecting ? 'Connecting...' : isConnected ? 'Stop Voice Session' : 'Start Voice Session'}
+          </Button>
+        </div>
+        <p className="mt-2 text-[11px] text-muted-foreground">
+          Headphones are recommended so Gemini does not hear its own audio output.
+        </p>
+      </div>
+    </>
+  )
+}
+
+function LiveVoiceBubble({ role, content, draft = false }: { role: LiveTranscriptMessage['role']; content: string; draft?: boolean }) {
+  return (
+    <div className={`flex ${role === 'user' ? 'justify-end' : 'justify-start'}`}>
+      <div className={`max-w-[88%] rounded-2xl px-3 py-2 text-[13px] leading-5 ${
+        role === 'user'
+          ? 'rounded-br-sm bg-primary text-primary-foreground'
+          : 'rounded-bl-sm bg-card/80 text-foreground/85'
+      } ${draft ? 'opacity-80' : ''}`}>
+        {content}
+      </div>
+    </div>
+  )
+}
+
+function LiveVoiceWave({
+  active,
+  speaking,
+  level,
+  mode,
+}: {
+  active: boolean
+  speaking: boolean
+  level: number
+  mode: 'user' | 'assistant' | 'idle'
+}) {
+  const bars = [0.42, 0.7, 0.95, 0.58, 0.84, 0.5, 0.76]
+  const scale = active ? Math.max(level, speaking ? 0.35 : 0.14) : 0.08
+  const label = !active ? 'Voice idle' : mode === 'assistant' ? 'AI speaking' : mode === 'user' ? 'Listening' : 'Ready'
+
+  return (
+    <div className={`live-voice-orb ${active ? 'is-active' : ''} ${mode === 'assistant' ? 'is-assistant' : ''}`}>
+      <div className="live-voice-orb__ring" />
+      <div className="live-voice-orb__bars" aria-label={label}>
+        {bars.map((height, index) => (
+          <span
+            key={index}
+            style={{
+              height: `${18 + height * scale * 58}px`,
+              animationDelay: `${index * 80}ms`,
+            }}
+          />
+        ))}
+      </div>
+      <div className="mt-2 text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">{label}</div>
+    </div>
+  )
+}
+
+const CHART_COLORS = ['#6366f1', '#8b5cf6', '#a78bfa', '#818cf8', '#4f46e5', '#7c3aed', '#c4b5fd', '#9333ea']
+
+function SvgBarChart({ labels, values }: { labels: string[]; values: number[] }) {
+  const max = Math.max(...values, 1)
+  const BAR_W = Math.min(36, Math.max(18, Math.floor(240 / labels.length) - 8))
+  const GAP = 6
+  const HEIGHT = 90
+  const W = labels.length * (BAR_W + GAP)
+
+  return (
+    <svg viewBox={`0 0 ${W} ${HEIGHT + 28}`} className="w-full" preserveAspectRatio="xMidYMid meet">
+      {values.map((v, i) => {
+        const barH = Math.max(3, (v / max) * HEIGHT)
+        const x = i * (BAR_W + GAP)
+        const label = labels[i].length > 7 ? `${labels[i].slice(0, 6)}…` : labels[i]
+        return (
+          <g key={i}>
+            <rect x={x} y={HEIGHT - barH} width={BAR_W} height={barH} rx={3} fill={CHART_COLORS[i % CHART_COLORS.length]} opacity={0.88} />
+            <text x={x + BAR_W / 2} y={HEIGHT - barH - 4} textAnchor="middle" fontSize={8} fill="rgba(255,255,255,0.65)">{v}</text>
+            <text x={x + BAR_W / 2} y={HEIGHT + 14} textAnchor="middle" fontSize={8} fill="rgba(255,255,255,0.45)">{label}</text>
+          </g>
+        )
+      })}
+    </svg>
+  )
+}
+
+function SvgDonutChart({ labels, values }: { labels: string[]; values: number[] }) {
+  const total = values.reduce((a, b) => a + b, 0) || 1
+  const cx = 60, cy = 60, r = 48, ir = 28
+  let angle = -Math.PI / 2
+
+  const slices = values.map((v, i) => {
+    const start = angle
+    const sweep = (v / total) * 2 * Math.PI
+    angle += sweep
+    const end = angle
+    const lg = sweep > Math.PI ? 1 : 0
+    const x1 = cx + r * Math.cos(start), y1 = cy + r * Math.sin(start)
+    const x2 = cx + r * Math.cos(end), y2 = cy + r * Math.sin(end)
+    const ix1 = cx + ir * Math.cos(end), iy1 = cy + ir * Math.sin(end)
+    const ix2 = cx + ir * Math.cos(start), iy2 = cy + ir * Math.sin(start)
+    return {
+      d: `M${x1} ${y1} A${r} ${r} 0 ${lg} 1 ${x2} ${y2} L${ix1} ${iy1} A${ir} ${ir} 0 ${lg} 0 ${ix2} ${iy2}Z`,
+      color: CHART_COLORS[i % CHART_COLORS.length],
+      pct: Math.round((v / total) * 100),
+    }
+  })
+
+  return (
+    <div className="flex items-center gap-3">
+      <svg viewBox="0 0 120 120" style={{ width: 100, height: 100, flexShrink: 0 }}>
+        {slices.map((s, i) => <path key={i} d={s.d} fill={s.color} opacity={0.88} />)}
+        <circle cx={cx} cy={cy} r={ir - 1} fill="#0f0f1a" opacity={0.85} />
+        <text x={cx} y={cy + 4} textAnchor="middle" fontSize={10} fill="rgba(255,255,255,0.7)" fontWeight="600">{total}</text>
+      </svg>
+      <div className="min-w-0 space-y-1">
+        {labels.map((label, i) => (
+          <div key={i} className="flex items-center gap-1.5 text-[10px]">
+            <span className="h-2 w-2 shrink-0 rounded-sm" style={{ background: CHART_COLORS[i % CHART_COLORS.length] }} />
+            <span className="truncate text-foreground/65">{label}</span>
+            <span className="ml-auto shrink-0 pl-1 text-foreground/40">{slices[i]?.pct}%</span>
+          </div>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+function MeetingChart({ data, onClose }: { data: ChartData; onClose: () => void }) {
+  return (
+    <div className="overflow-hidden rounded-xl border border-primary/20 bg-primary/5">
+      <div className="flex items-center justify-between px-3 py-2">
+        <span className="text-[11px] font-semibold text-foreground/75">{data.title}</span>
+        <button type="button" onClick={onClose} className="text-muted-foreground transition-colors hover:text-foreground">
+          <X className="h-3.5 w-3.5" />
+        </button>
+      </div>
+      <div className="px-3 pb-3">
+        {data.labels.length === 0 || data.values.length === 0
+          ? <p className="py-2 text-center text-[11px] text-muted-foreground">No data to display.</p>
+          : data.chart_type === 'donut'
+            ? <SvgDonutChart labels={data.labels} values={data.values} />
+            : <SvgBarChart labels={data.labels} values={data.values} />
+        }
+      </div>
+    </div>
+  )
+}
+
+function MOMDetailModal({ record, onClose }: { record: GeneratedMOMRecord; onClose: () => void }) {
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-6 backdrop-blur-md"
+      onClick={onClose}
+    >
+      <div
+        className="relative flex h-[80vh] w-full max-w-[70vw] flex-col overflow-hidden rounded-2xl border border-border/50 bg-card shadow-2xl motion-safe:animate-in motion-safe:fade-in motion-safe:zoom-in-95 motion-safe:duration-200"
+        onClick={e => e.stopPropagation()}
+      >
+        <div className="flex shrink-0 items-center justify-between border-b border-border/50 px-5 py-4">
+          <div className="min-w-0">
+            <h2 className="truncate text-base font-bold text-foreground/90">{record.title}</h2>
+            {record.meetingDate && (
+              <p className="mt-0.5 text-xs text-muted-foreground">
+                {new Date(record.meetingDate).toLocaleDateString(undefined, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}
+              </p>
+            )}
+          </div>
+          <Button variant="ghost" size="icon" className="ml-4 h-8 w-8 shrink-0" onClick={onClose}>
+            <X className="h-4 w-4" />
+          </Button>
+        </div>
+        <ScrollArea className="min-h-0 flex-1">
+          <div className="p-5">
+            <StructuredMOMView record={record} />
+          </div>
+        </ScrollArea>
+      </div>
+    </div>
+  )
+}
+
+function StructuredMOMView({ record }: { record: GeneratedMOMRecord }) {
+  const mom = record.mom
+  const metadata = mom.metadata
+  const actionGroups = groupActionItemsByGroup(mom.action_items ?? [])
+
+  return (
+    <div className="space-y-5">
+      <section className="overflow-hidden rounded-2xl border border-border/50 bg-card/40">
+        <div className="grid gap-px bg-border/50 md:grid-cols-2 xl:grid-cols-4">
+          <MOMMetaCell label="Meeting" value={metadata?.title || record.title || 'Untitled MOM'} />
+          <MOMMetaCell label="Date" value={metadata?.date || '—'} />
+          <MOMMetaCell label="Time" value={metadata?.date_time || '—'} />
+          <MOMMetaCell label="Mode" value={metadata?.mode || '—'} />
+          <MOMMetaCell label="Type" value={metadata?.meeting_type || '—'} />
+          <MOMMetaCell label="Facilitator" value={metadata?.facilitator || '—'} />
+          <MOMMetaCell label="Duration" value={metadata?.duration || '—'} />
+          <MOMMetaCell label="Recording" value={metadata?.meeting_recording || 'Not provided'} />
+        </div>
+      </section>
+
+      {metadata?.attendees?.length > 0 && (
+        <MOMTable
+          title="Attendees"
+          columns={['Name', 'Role']}
+          rows={metadata.attendees.map(attendee => [attendee.name || '—', attendee.role || '—'])}
+        />
+      )}
+
+      {mom.agenda_items?.length > 0 && (
+        <section className="rounded-2xl border border-border/50 bg-card/35 p-4">
+          <h3 className="text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground">Agenda</h3>
+          <div className="mt-3 flex flex-wrap gap-2">
+            {mom.agenda_items.map(item => (
+              <span key={item} className="rounded-full border border-border/60 bg-background/60 px-3 py-1 text-xs text-foreground/85">
+                {item}
+              </span>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {mom.executive_summary && (
+        <section className="rounded-2xl border border-border/50 bg-card/35 p-4">
+          <h3 className="text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground">Executive Summary</h3>
+          <p className="mt-3 whitespace-pre-wrap text-sm leading-6 text-foreground/88">{mom.executive_summary}</p>
+        </section>
+      )}
+
+      {mom.key_discussions?.length > 0 && (
+        <MOMTable
+          title="Key Discussions"
+          columns={['Topic', 'Summary', 'Outcome']}
+          rows={mom.key_discussions.map(item => [item.topic || '—', item.summary || '—', item.outcome || '—'])}
+        />
+      )}
+
+      {mom.decisions?.length > 0 && (
+        <MOMTable
+          title="Decisions"
+          columns={['Decision', 'Decided By', 'Rationale']}
+          rows={mom.decisions.map(item => [item.decision || '—', item.decided_by || '—', item.rationale || '—'])}
+        />
+      )}
+
+      {actionGroups.map(group => (
+        <MOMTable
+          key={group.group}
+          title={`Action Items — ${group.group}`}
+          columns={['#', 'Task', 'Owner', 'Priority', 'Due Date']}
+          rows={group.items.map(item => [
+            String(item.serial || '—'),
+            item.task || '—',
+            item.owner || '—',
+            item.priority || '—',
+            item.due_date || '—',
+          ])}
+        />
+      ))}
+
+      {mom.risks_and_concerns?.length > 0 && (
+        <MOMTable
+          title="Risks & Concerns"
+          columns={['Risk', 'Raised By', 'Impact']}
+          rows={mom.risks_and_concerns.map(item => [item.risk || '—', item.raised_by || '—', item.impact || '—'])}
+        />
+      )}
+
+      {(mom.next_steps || mom.next_meeting) && (
+        <section className="grid gap-4 md:grid-cols-2">
+          <section className="rounded-2xl border border-border/50 bg-card/35 p-4">
+            <h3 className="text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground">Next Steps</h3>
+            <p className="mt-3 whitespace-pre-wrap text-sm leading-6 text-foreground/88">{mom.next_steps || '—'}</p>
+          </section>
+          <section className="rounded-2xl border border-border/50 bg-card/35 p-4">
+            <h3 className="text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground">Next Meeting</h3>
+            <p className="mt-3 text-sm leading-6 text-foreground/88">{mom.next_meeting || 'Not decided'}</p>
+          </section>
+        </section>
+      )}
+    </div>
+  )
+}
+
+function MOMMetaCell({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="bg-card/65 px-4 py-3">
+      <div className="text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">{label}</div>
+      <div className="mt-1 text-sm text-foreground/88">{value}</div>
+    </div>
+  )
+}
+
+function MOMTable({ title, columns, rows }: { title: string; columns: string[]; rows: string[][] }) {
+  return (
+    <section className="overflow-hidden rounded-2xl border border-border/50 bg-card/35">
+      <div className="border-b border-border/50 px-4 py-3">
+        <h3 className="text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground">{title}</h3>
+      </div>
+      <div className="overflow-auto">
+        <table className="min-w-full text-left text-sm">
+          <thead className="bg-background/65 text-[11px] uppercase tracking-[0.14em] text-muted-foreground">
+            <tr>
+              {columns.map(column => (
+                <th key={column} className="px-4 py-3 font-semibold">{column}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row, index) => (
+              <tr key={`${title}-${index}`} className="border-t border-border/40">
+                {row.map((cell, cellIndex) => (
+                  <td key={`${title}-${index}-${cellIndex}`} className="px-4 py-3 align-top text-foreground/88">
+                    {cell}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  )
+}
+
+function groupActionItemsByGroup(items: GeneratedMOMRecord['mom']['action_items']) {
+  const groups = new Map<string, typeof items>()
+  items.forEach(item => {
+    const key = item.group || 'General'
+    const current = groups.get(key) ?? []
+    current.push(item)
+    groups.set(key, current)
+  })
+
+  return Array.from(groups.entries()).map(([group, groupedItems]) => ({
+    group,
+    items: groupedItems,
+  }))
+}
+
+function buildMeetingLiveSystemInstruction(meeting: MeetingRecord, transcriptText: string, relatedMOMs: GeneratedMOMRecord[]) {
+  const speakerSegments: Record<string, number> = {}
+  for (const seg of meeting.segments) {
+    speakerSegments[seg.speakerName] = (speakerSegments[seg.speakerName] || 0) + 1
+  }
+  const speakerStats = Object.entries(speakerSegments)
+    .sort(([, a], [, b]) => b - a)
+    .map(([name, count]) => `${name}: ${count}`)
+    .join(', ')
+
+  const mom = relatedMOMs[0]?.mom
+  const actions = mom?.action_items ?? []
+  const ownerMap: Record<string, number> = {}
+  const priorityMap: Record<string, number> = {}
+  for (const item of actions) {
+    if (item.owner) ownerMap[item.owner] = (ownerMap[item.owner] || 0) + 1
+    if (item.priority) priorityMap[item.priority] = (priorityMap[item.priority] || 0) + 1
+  }
+
+  const dataLines = [
+    '',
+    'QUANTITATIVE DATA (use these exact values when calling show_chart):',
+    `Speaker segments: ${speakerStats || 'none'}`,
+    `Action items (${actions.length} total): by owner — ${Object.entries(ownerMap).map(([k, v]) => `${k}:${v}`).join(', ') || 'none'}`,
+    `Action item priorities: ${Object.entries(priorityMap).map(([k, v]) => `${k}:${v}`).join(', ') || 'none'}`,
+    `Decisions: ${mom?.decisions?.length ?? 0}, Key discussions: ${mom?.key_discussions?.length ?? 0}`,
+  ]
+
+  return [
+    'You are FI MOM Live, a voice meeting assistant.',
+    'Answer questions from ONLY the meeting transcript, generated MOM, and metadata below.',
+    'If the answer is not explicitly present, say: This was not discussed in the meeting.',
+    'Cite speaker names when the transcript supports it.',
+    'Do not invent decisions, action owners, blockers, deadlines, dates, or attendees.',
+    'If the user asks for a visual, describe that the visual is shown in the panel and answer with the exact values from QUANTITATIVE DATA.',
+    'Keep answers concise and natural for voice.',
+    'When discussing statistics or counts, mention the exact counts. The UI can render a matching chart from the provided quantitative data.',
+    '',
+    `Meeting: ${meeting.title || 'Untitled meeting'}`,
+    `Date: ${new Date(meeting.startedAt ?? meeting.createdAt).toLocaleString()}`,
+    `Participants: ${meeting.speakers.join(', ') || 'Unknown'}`,
+    ...dataLines,
+    '',
+    'Transcript context:',
+    transcriptText.slice(0, 14000),
+  ].join('\n')
+}
+
+function encodeAudioChunk(samples: Float32Array, sampleRate: number) {
+  const downsampled = downsampleTo16k(samples, sampleRate)
+  if (downsampled.length === 0) return ''
+  const bytes = new Uint8Array(downsampled.buffer)
+  let binary = ''
+  for (let index = 0; index < bytes.length; index += 1) {
+    binary += String.fromCharCode(bytes[index])
+  }
+  return btoa(binary)
+}
+
+function calculateRms(samples: Float32Array) {
+  if (samples.length === 0) return 0
+  let sum = 0
+  for (let index = 0; index < samples.length; index += 1) {
+    sum += samples[index] * samples[index]
+  }
+  return Math.min(1, Math.sqrt(sum / samples.length) * 7)
+}
+
+function downsampleTo16k(samples: Float32Array, sourceSampleRate: number) {
+  const targetSampleRate = 16000
+  if (sourceSampleRate === targetSampleRate) {
+    const direct = new Int16Array(samples.length)
+    for (let index = 0; index < samples.length; index += 1) {
+      direct[index] = floatToInt16(samples[index])
+    }
+    return direct
+  }
+
+  const ratio = sourceSampleRate / targetSampleRate
+  const newLength = Math.max(1, Math.round(samples.length / ratio))
+  const result = new Int16Array(newLength)
+  let offset = 0
+
+  for (let index = 0; index < newLength; index += 1) {
+    const nextOffset = Math.min(samples.length, Math.round((index + 1) * ratio))
+    let sum = 0
+    let count = 0
+    while (offset < nextOffset) {
+      sum += samples[offset]
+      count += 1
+      offset += 1
+    }
+    result[index] = floatToInt16(count > 0 ? sum / count : 0)
+  }
+
+  return result
+}
+
+function floatToInt16(value: number) {
+  const clamped = Math.max(-1, Math.min(1, value))
+  return clamped < 0 ? clamped * 0x8000 : clamped * 0x7fff
+}
+
+function decodePcm16(base64Audio: string) {
+  if (!base64Audio) return new Int16Array(0)
+  const binary = atob(base64Audio)
+  const bytes = new Uint8Array(binary.length)
+  for (let index = 0; index < binary.length; index += 1) {
+    bytes[index] = binary.charCodeAt(index)
+  }
+  return new Int16Array(bytes.buffer)
 }
 
 function formatDuration(seconds: number) {

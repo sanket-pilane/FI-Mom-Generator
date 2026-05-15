@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { Bot, Send, Sparkles } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -27,18 +27,7 @@ export function MeetingAiPanel({ open, onOpenChange }: Props) {
   const [messages, setMessages] = useState<ChatMessage[]>([])
   const [loadingChat, setLoadingChat] = useState(false)
   const [waitingForFirstToken, setWaitingForFirstToken] = useState(false)
-  const [followUps, setFollowUps] = useState<string[]>([])
   const scrollRef = useRef<HTMLDivElement>(null)
-
-  const suggestions = useMemo(() => {
-    const speaker = getPrimarySpeaker(segments.map(segment => segment.speakerName))
-    return followUps.length > 0 ? followUps : [
-      'What decisions were made?',
-      'Who mentioned Zoho?',
-      `Summarize ${speaker}'s points`,
-      'What deadlines were discussed?',
-    ]
-  }, [followUps, segments])
 
   const handleAsk = async (override?: string) => {
     const prompt = (override ?? question).trim()
@@ -46,7 +35,6 @@ export function MeetingAiPanel({ open, onOpenChange }: Props) {
 
     const assistantId = createMessageId()
     setQuestion('')
-    setFollowUps([])
     setLoadingChat(true)
     setWaitingForFirstToken(true)
     setMessages(current => [
@@ -72,7 +60,6 @@ export function MeetingAiPanel({ open, onOpenChange }: Props) {
         ))
       }
 
-      setFollowUps(buildFollowUps(prompt, answer))
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Gemini could not answer this question.'
       setWaitingForFirstToken(false)
@@ -104,19 +91,6 @@ export function MeetingAiPanel({ open, onOpenChange }: Props) {
             </div>
           </div>
 
-          <div className="mt-4 flex flex-wrap gap-2">
-            {suggestions.map(suggestion => (
-              <button
-                key={suggestion}
-                type="button"
-                onClick={() => handleAsk(suggestion)}
-                disabled={loadingChat}
-                className="rounded-full border border-border/60 bg-card/55 px-3 py-1.5 text-left text-xs font-medium text-muted-foreground transition hover:border-secondary/45 hover:bg-secondary/18 hover:text-secondary-foreground disabled:opacity-50"
-              >
-                {suggestion}
-              </button>
-            ))}
-          </div>
         </SheetHeader>
 
         <ScrollArea className="min-h-0 flex-1">
@@ -197,27 +171,6 @@ function TypingDots() {
       <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-slate-400" />
     </span>
   )
-}
-
-function getPrimarySpeaker(names: string[]) {
-  const name = names.find(candidate => {
-    const clean = candidate.trim()
-    return clean && !/^unknown/i.test(clean) && !/^speaker\s*\d+$/i.test(clean)
-  })
-
-  return name?.trim() || 'Speaker 1'
-}
-
-function buildFollowUps(question: string, answer: string) {
-  const lower = `${question} ${answer}`.toLowerCase()
-  const followUps = ['What action items came from that?']
-
-  if (lower.includes('decision')) followUps.push('Who owns the next step?')
-  if (lower.includes('deadline') || lower.includes('date')) followUps.push('Which dates need follow-up?')
-  if (lower.includes('blocker') || lower.includes('issue') || lower.includes('risk')) followUps.push('What blockers need escalation?')
-  if (!followUps.includes('What was discussed next?')) followUps.push('What was discussed next?')
-
-  return followUps.slice(0, 3)
 }
 
 function createMessageId() {
