@@ -8,7 +8,9 @@ import { useSettingsStore } from './store/settingsStore'
 import { useMeetingStore } from './store/meetingStore'
 import { speakerMapper } from './utils/speakerMapper'
 import TranscriptPage from './pages/TranscriptPage'
+import { useAuthStore } from './store/authStore'
 // Lazy-loaded routes — reduce initial bundle. Each chunk loads on first nav.
+const AuthPage = lazy(() => import('./pages/AuthPage'))
 const SettingsPage = lazy(() => import('./pages/SettingsPage'))
 const MeetingsPage = lazy(() => import('./pages/MeetingsPage'))
 const AnalyticsPage = lazy(() => import('./pages/AnalyticsPage'))
@@ -17,19 +19,21 @@ const GeneratedMOMsPage = lazy(() => import('./pages/GeneratedMOMsPage'))
 const PreMeetingBriefPage = lazy(() => import('./pages/PreMeetingBriefPage'))
 const MOMTemplatesPage = lazy(() => import('./pages/MOMTemplatesPage'))
 const TasksPage = lazy(() => import('./pages/TasksPage'))
+const GeneratedFSDsPage = lazy(() => import('./pages/GeneratedFSDsPage'))
 import { SetupModal } from './components/SetupModal'
 import { MeetingDetectedBanner } from './components/MeetingDetectedBanner'
 import { MeetingDetectedModal, type MeetingDetectedPayload } from './components/MeetingDetectedModal'
-import { BarChart3, Bot, ClipboardList, FileText, Folder, LayoutTemplate, ListChecks, ListTodo, Settings, Sparkles } from 'lucide-react'
+import { BarChart3, BookOpen, Bot, ClipboardList, FileText, Folder, LayoutTemplate, ListChecks, ListTodo, LogOut, Settings, Sparkles } from 'lucide-react'
 import { buildLocalSummary } from './utils/meetingAi'
 import { createMeetingFileName, createMeetingTitle, formatMeetingRecord, saveMeetingFile } from './utils/meetingFiles'
 import { saveMeetingToCloud } from './utils/cloudMeetings'
 import { useMOMStore } from './store/momStore'
+import { useBAStore } from './store/baStore'
 import { useTaskStore } from './store/taskStore'
 import { formatTranscriptAsTxt } from './utils/transcriptFormatter'
 import { useTaskNotifications } from './hooks/useTaskNotifications'
 
-type View = 'transcript' | 'mom' | 'generatedMoms' | 'brief' | 'templates' | 'tasks' | 'settings' | 'analytics' | 'meetings' | 'insights'
+type View = 'transcript' | 'mom' | 'generatedMoms' | 'generatedFSDs' | 'brief' | 'templates' | 'tasks' | 'settings' | 'analytics' | 'meetings' | 'insights'
 
 interface ActiveSpeakerPayload {
   platform: string
@@ -58,6 +62,7 @@ const navItems = [
   { id: 'transcript' as const, label: 'Transcript', icon: FileText },
   { id: 'mom' as const, label: 'MOM', icon: ClipboardList },
   { id: 'generatedMoms' as const, label: 'Generated MOMs', icon: ListChecks },
+  { id: 'generatedFSDs' as const, label: 'Generated FSDs', icon: BookOpen },
   { id: 'brief' as const, label: 'Brief', icon: Sparkles },
   { id: 'templates' as const, label: 'Templates', icon: LayoutTemplate },
   { id: 'tasks' as const, label: 'Tasks', icon: ListTodo },
@@ -78,6 +83,8 @@ export default function App() {
   const [systemMuted, setSystemMuted] = useState(false)
   const dismissedMeetingIds = useRef<Set<string>>(new Set())
   const activeSpeakerRef = useRef<{ name: string; receivedAt: number } | null>(null)
+  const [userMenuOpen, setUserMenuOpen] = useState(false)
+  const userMenuRef = useRef<HTMLDivElement>(null)
 
   const settings = useSettingsStore()
   const { addSegment, setInterim, setRecording, clearAll, setMeetingContext } = useTranscriptStore()
@@ -89,6 +96,30 @@ export default function App() {
   const { startRepairLoop, stopRepairLoop, finalizeRepair } = useGeminiRepair()
 
   useTaskNotifications()
+
+  // Auth gate — initialize once, show auth page when Supabase is configured and no session
+  const { session, initialized, initialize, user, signOut: authSignOut } = useAuthStore()
+  useEffect(() => initialize(), [])
+
+  // Click-outside for user menu popover
+  useEffect(() => {
+    if (!userMenuOpen) return
+    const handler = (e: MouseEvent) => {
+      if (userMenuRef.current && !userMenuRef.current.contains(e.target as Node)) {
+        setUserMenuOpen(false)
+      }
+    }
+    document.addEventListener('mousedown', handler)
+    return () => document.removeEventListener('mousedown', handler)
+  }, [userMenuOpen])
+
+  const handleSignOut = async () => {
+    setUserMenuOpen(false)
+    useTranscriptStore.getState().clearAll()
+    useMOMStore.getState().resetMOM()
+    useBAStore.getState().clearBA()
+    await authSignOut()
+  }
 
   useEffect(() => {
     // Run background cleanups
@@ -229,6 +260,8 @@ export default function App() {
     keyterms: string[]
     domainTerms: string[]
     domainContext: string
+    meetingType?: import('./store/transcriptStore').MeetingType
+    baContext?: import('./store/baStore').BAContext
   }) => {
     clearAll()
     activeSpeakerRef.current = null
@@ -237,7 +270,13 @@ export default function App() {
       attendees: setupData.attendees,
       domainTerms: setupData.domainTerms,
       domainContext: setupData.domainContext,
+      meetingType: setupData.meetingType,
     })
+    if (setupData.baContext) {
+      useBAStore.getState().setContext(setupData.baContext)
+    } else if (setupData.meetingType !== 'requirement_gathering') {
+      useBAStore.getState().clearBA()
+    }
     speakerMapper.init(setupData.attendees.map((a, i) => ({ id: i, name: a.name, role: a.role })))
 
     try {
@@ -329,6 +368,7 @@ export default function App() {
       interimText: snapshot.interimText,
       speakers: Array.from(new Set(snapshot.segments.map(segment => segment.speakerName))),
       notes: snapshot.notes.map(n => ({ ...n })),
+      meetingType: snapshot.meetingType,
     }
     const transcriptText = formatMeetingRecord({ ...meetingRecord, id: 'preview' })
     const savedMeetingId = addMeeting({ ...meetingRecord, transcriptText })
@@ -397,6 +437,30 @@ export default function App() {
     setView('mom')
   }, [settings.defaultAttendees])
 
+  // Auth gate: show spinner while initializing, then auth page if Supabase is configured + no session
+  const supabaseConfigured = !!(import.meta.env.VITE_SUPABASE_URL && import.meta.env.VITE_SUPABASE_ANON_KEY)
+  if (!initialized) {
+    return (
+      <div className="flex h-screen items-center justify-center bg-background">
+        <div className="flex items-center gap-3 rounded-2xl border border-border/30 bg-card/60 px-5 py-3.5 backdrop-blur-xl">
+          <div className="h-4 w-4 animate-spin rounded-full border-2 border-primary/40 border-t-primary" />
+          <span className="text-sm text-muted-foreground">Initializing workspace…</span>
+        </div>
+      </div>
+    )
+  }
+  if (supabaseConfigured && !session) {
+    return (
+      <Suspense fallback={
+        <div className="flex h-screen items-center justify-center" style={{ background: '#07111f' }}>
+          <div className="h-5 w-5 animate-spin rounded-full border-2 border-purple-500/40 border-t-purple-500" />
+        </div>
+      }>
+        <AuthPage />
+      </Suspense>
+    )
+  }
+
   return (
     <div className={`relative flex h-screen overflow-hidden bg-background text-foreground transition-shadow duration-300 ${isRecording ? 'shadow-[inset_0_0_0_2px_rgba(239,68,68,0.45)]' : ''}`}>
       <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_top_left,rgba(139,92,246,0.12),transparent_28%),radial-gradient(circle_at_top_right,rgba(45,212,191,0.08),transparent_24%)]" />
@@ -451,6 +515,51 @@ export default function App() {
             )
           })}
         </div>
+
+        {/* User avatar / account button at sidebar bottom */}
+        <div className={`mt-auto px-2.5 pb-2 pt-1 transition-all duration-300 ${sidebarExpanded ? '' : ''}`}>
+          <div className="relative" ref={userMenuRef}>
+            <button
+              type="button"
+              onClick={() => setUserMenuOpen(o => !o)}
+              title={sidebarExpanded ? undefined : (user?.email ?? 'Account')}
+              className={`group flex h-11 w-full items-center rounded-2xl border border-transparent text-sm transition-all duration-300 hover:border-white/6 hover:bg-white/[0.03] ${sidebarExpanded ? 'gap-3 px-2 justify-start' : 'justify-center px-0'}`}
+            >
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-white/10 bg-[linear-gradient(135deg,rgba(139,92,246,0.35),rgba(45,212,191,0.3))] text-[13px] font-semibold text-foreground">
+                {(user?.user_metadata?.full_name?.[0] ?? user?.email?.[0] ?? '?').toUpperCase()}
+              </span>
+              <div className={`min-w-0 overflow-hidden transition-all duration-300 ${sidebarExpanded ? 'max-w-[9rem] opacity-100' : 'w-0 opacity-0'}`}>
+                <div className="truncate text-[12px] font-medium leading-none text-foreground">
+                  {user?.user_metadata?.full_name ?? 'Account'}
+                </div>
+                <div className="mt-0.5 truncate text-[10px] text-muted-foreground">
+                  {user?.email ?? ''}
+                </div>
+              </div>
+            </button>
+
+            {userMenuOpen && (
+              <div className="absolute bottom-full left-0 z-50 mb-2 w-56 rounded-2xl border border-border/50 glass-strong p-2 shadow-soft">
+                <div className="mb-2 border-b border-border/30 px-3 py-2">
+                  <div className="truncate text-[13px] font-medium text-foreground">
+                    {user?.user_metadata?.full_name ?? 'User'}
+                  </div>
+                  <div className="mt-0.5 truncate text-[11px] text-muted-foreground">
+                    {user?.email ?? ''}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleSignOut}
+                  className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-sm text-destructive transition-colors hover:bg-destructive/10"
+                >
+                  <LogOut className="h-4 w-4" />
+                  Sign Out
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
       </nav>
 
       {/* Main content */}
@@ -472,6 +581,7 @@ export default function App() {
             <div key={view} className="animate-fade-slide-up flex h-full min-h-0 flex-col">
               {view === 'mom' && <MOMPage onStartNewMOM={() => setView('transcript')} />}
               {view === 'generatedMoms' && <GeneratedMOMsPage />}
+              {view === 'generatedFSDs' && <GeneratedFSDsPage />}
               {view === 'brief' && <PreMeetingBriefPage />}
               {view === 'templates' && <MOMTemplatesPage />}
               {view === 'tasks' && <TasksPage />}

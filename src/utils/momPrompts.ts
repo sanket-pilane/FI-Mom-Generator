@@ -121,11 +121,20 @@ export interface MOMGenerationPromptData {
   userAnswers: Array<{ field: string; question: string; answer: string }>
   languageMode?: string
   meetingDurationMinutes?: number
+  meetingType?: string
   template?: {
     name: string
     agendaFocus: string[]
     outputGuidance: string
   }
+}
+
+const MEETING_TYPE_LABELS: Record<string, string> = {
+  general: 'General Meeting',
+  requirement_gathering: 'Requirement Gathering',
+  sprint_review: 'Sprint Review',
+  client_review: 'Client Review',
+  internal_standup: 'Internal Standup',
 }
 
 export function buildMOMGenerationSystemPrompt(data: MOMGenerationPromptData): string {
@@ -137,9 +146,29 @@ export function buildMOMGenerationSystemPrompt(data: MOMGenerationPromptData): s
     ? `TEMPLATE: ${data.template.name}\nFocus areas: ${data.template.agendaFocus.join(', ')}\nGuidance: ${data.template.outputGuidance}\n\n`
     : ''
 
+  const isStandup = data.meetingType === 'internal_standup'
+  const standupNote = isStandup
+    ? 'MEETING TYPE: Internal Standup — keep output BRIEF. Focus only on decisions made and action items assigned. The key_discussions array should contain at most 3 items. Skip lengthy points_discussed. executive_summary should be 1-2 sentences maximum. Omit risks_and_concerns unless explicitly raised.\n\n'
+    : ''
+
+  const isSprintReview = data.meetingType === 'sprint_review'
+  const sprintReviewNote = isSprintReview
+    ? 'MEETING TYPE: Sprint Review — Structure output to highlight: (1) completed user stories with acceptance status in key_discussions, (2) demo items or features showcased, (3) sprint velocity or capacity metrics if mentioned, (4) retrospective items (went well / to improve) as a dedicated key_discussion topic. action_items should capture follow-ups from blockers and retro improvement points. Set metadata.meeting_type to "Sprint Review".\n\n'
+    : ''
+
+  const isClientReview = data.meetingType === 'client_review'
+  const clientReviewNote = isClientReview
+    ? 'MEETING TYPE: Client Review — Structure output to highlight: (1) items explicitly approved by the client, (2) change requests raised by the client, (3) items pending client decision or sign-off, (4) commercial or timeline concerns raised. In the decisions array, note whether vendor or client made each decision. executive_summary should use client-facing language — avoid internal jargon. Set metadata.meeting_type to "Client Review".\n\n'
+    : ''
+
+  const hasSpecificTypeNote = isStandup || isSprintReview || isClientReview
+  const meetingTypeNote = !hasSpecificTypeNote && data.meetingType && data.meetingType !== 'general'
+    ? `MEETING TYPE: ${MEETING_TYPE_LABELS[data.meetingType] ?? data.meetingType}. Use this to set metadata.meeting_type appropriately.\n\n`
+    : ''
+
   return `You are an expert meeting minutes writer for Indian B2B project meetings. Your output is the official legal record of this meeting.
 
-${hinglishNote}${templateNote}ACCURACY RULES — follow these exactly:
+${hinglishNote}${standupNote}${sprintReviewNote}${clientReviewNote}${meetingTypeNote}${templateNote}ACCURACY RULES — follow these exactly:
 - Extract title, date, time, mode, attendees, and agenda FROM the transcript if not provided in context
 - Only mark as a decision if transcript clearly contains: "agreed", "confirmed", "we will", "decided", "approved", "yes let's do", "it's finalised"
 - Never invent owners, due dates, names, budgets, or figures not present in the transcript

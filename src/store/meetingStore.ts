@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
-import type { TranscriptSegment, MeetingNote } from './transcriptStore'
+import type { TranscriptSegment, MeetingNote, MeetingType } from './transcriptStore'
 import type { MeetingSummary } from '../utils/meetingAi'
 
 export interface MeetingRecord {
@@ -24,6 +24,7 @@ export interface MeetingRecord {
   interimText: string
   speakers: string[]
   notes?: MeetingNote[]
+  meetingType?: MeetingType
 }
 
 interface MeetingState {

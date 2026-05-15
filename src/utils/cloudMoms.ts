@@ -9,6 +9,7 @@ interface CloudMOMRow {
   mom_json: GeneratedMOM
   created_at: string
   updated_at: string
+  user_id?: string | null
 }
 
 const tableName = import.meta.env.VITE_SUPABASE_MOMS_TABLE || 'fi_generated_moms'
@@ -22,6 +23,8 @@ export async function saveGeneratedMOMToCloud(record: GeneratedMOMRecord) {
     return { status: 'skipped' as const, reason: 'Supabase env vars are not configured.' }
   }
 
+  const { data: { user } } = await supabase.auth.getUser()
+
   const { data, error } = await supabase
     .from(tableName)
     .upsert({
@@ -31,6 +34,7 @@ export async function saveGeneratedMOMToCloud(record: GeneratedMOMRecord) {
       mom_json: record.mom,
       created_at: new Date(record.createdAt).toISOString(),
       updated_at: new Date(record.updatedAt).toISOString(),
+      user_id: user?.id ?? null,
     }, { onConflict: 'id' })
     .select()
 
@@ -42,12 +46,18 @@ export async function saveGeneratedMOMToCloud(record: GeneratedMOMRecord) {
 export async function fetchCloudMOMs() {
   if (!isCloudMOMsConfigured()) return []
 
-  const { data, error } = await supabase
+  const { data: { user } } = await supabase.auth.getUser()
+  let query = supabase
     .from(tableName)
     .select('*')
     .order('created_at', { ascending: false })
     .limit(100)
 
+  if (user?.id) {
+    query = query.eq('user_id', user.id)
+  }
+
+  const { data, error } = await query
   if (error) throw new Error(`Cloud MOM fetch failed: ${error.message}`)
   return (data as CloudMOMRow[]).map(mapRowToRecord)
 }

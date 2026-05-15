@@ -390,3 +390,114 @@
 .live-voice-orb.is-assistant .live-voice-orb__bars span {
   background: linear-gradient(180deg, color-mix(in oklch, var(--secondary) 80%, white 12%), var(--primary));
 }
+
+/* ── Auth Page Animations ── */
+
+@keyframes auth-page-in {
+  from { opacity: 0; }
+  to   { opacity: 1; }
+}
+
+@keyframes auth-card-up {
+  from { opacity: 0; transform: translateY(22px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+/* Three staggered floats so cards are never at same Y simultaneously */
+@keyframes auth-float-1 {
+  0%, 100% { transform: translateY(0px); }
+  50%       { transform: translateY(-8px); }
+}
+@keyframes auth-float-2 {
+  0%, 100% { transform: translateY(-4px); }
+  50%       { transform: translateY(-12px); }
+}
+@keyframes auth-float-3 {
+  0%, 100% { transform: translateY(-2px); }
+  50%       { transform: translateY(6px); }
+}
+
+@keyframes auth-gradient-bg {
+  0%, 100% { background-position: 0% 50%; }
+  50%       { background-position: 100% 50%; }
+}
+
+@keyframes auth-form-shake {
+  0%, 100% { transform: translateX(0); }
+  16%       { transform: translateX(-7px); }
+  33%       { transform: translateX(7px); }
+  50%       { transform: translateX(-6px); }
+  66%       { transform: translateX(6px); }
+  83%       { transform: translateX(-3px); }
+}
+
+@keyframes auth-btn-shimmer {
+  0%   { transform: translateX(-100%) skewX(-15deg); }
+  100% { transform: translateX(350%) skewX(-15deg); }
+}
+
+@keyframes auth-check-circle {
+  from { stroke-dashoffset: 157; }
+  to   { stroke-dashoffset: 0; }
+}
+@keyframes auth-check-mark {
+  from { stroke-dashoffset: 40; }
+  to   { stroke-dashoffset: 0; }
+}
+
+@keyframes auth-success-scale {
+  from { opacity: 0; transform: scale(0.92); }
+  to   { opacity: 1; transform: scale(1); }
+}
+
+@keyframes auth-error-fade {
+  from { opacity: 0; transform: translateY(-4px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .animate-auth-page-in   { animation: auth-page-in 400ms ease-out forwards; }
+  .animate-auth-form-shake { animation: auth-form-shake 420ms ease-in-out; }
+  .animate-auth-success   { animation: auth-success-scale 350ms cubic-bezier(0.2, 0.8, 0.2, 1) forwards; }
+  .animate-auth-error-in  { animation: auth-error-fade 200ms ease-out forwards; }
+
+  /* Feature cards: staggered fade-up on load, then float continuously */
+  .auth-feature-card {
+    opacity: 0;
+    animation: auth-card-up 500ms cubic-bezier(0.2, 0.8, 0.2, 1) var(--card-delay, 300ms) both;
+  }
+  .animate-auth-float-1 { animation: auth-card-up 500ms cubic-bezier(0.2, 0.8, 0.2, 1) 300ms both, auth-float-1 4s ease-in-out 1.2s infinite; }
+  .animate-auth-float-2 { animation: auth-card-up 500ms cubic-bezier(0.2, 0.8, 0.2, 1) 500ms both, auth-float-2 4.2s ease-in-out 1.4s infinite; }
+  .animate-auth-float-3 { animation: auth-card-up 500ms cubic-bezier(0.2, 0.8, 0.2, 1) 700ms both, auth-float-3 3.8s ease-in-out 1.6s infinite; }
+}
+
+/* Brand panel animated gradient background */
+.auth-brand-bg {
+  background: linear-gradient(135deg, #07111f 0%, #0a0e2a 40%, #0c1220 70%, #09152e 100%);
+  background-size: 300% 300%;
+  animation: auth-gradient-bg 8s ease-in-out infinite;
+}
+
+/* Submit button shimmer sweep — triggered on hover via pseudo-element */
+.auth-shimmer-overlay {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: inherit;
+  pointer-events: none;
+}
+.auth-shimmer-overlay::after {
+  content: '';
+  position: absolute;
+  top: 0; bottom: 0;
+  width: 35%;
+  background: linear-gradient(90deg, transparent, rgba(255,255,255,0.22), transparent);
+  transform: translateX(-100%) skewX(-15deg);
+}
+.auth-submit-btn:not(:disabled):hover .auth-shimmer-overlay::after {
+  animation: auth-btn-shimmer 600ms ease-out forwards;
+}
+/* Glow on hover */
+.auth-submit-btn:not(:disabled):hover {
+  box-shadow: 0 8px 28px -8px rgba(139, 92, 246, 0.55);
+}

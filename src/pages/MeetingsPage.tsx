@@ -7,6 +7,7 @@ import { Badge } from '@/components/ui/badge'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { CalendarView, type CalendarItem } from '../components/CalendarView'
 import { useMeetingStore, type MeetingRecord } from '../store/meetingStore'
+import type { MeetingType } from '../store/transcriptStore'
 import { useMOMArchiveStore, type GeneratedMOMRecord } from '../store/momArchiveStore'
 import { useSettingsStore } from '../store/settingsStore'
 import { fetchCloudMeetings, isCloudMeetingsConfigured } from '../utils/cloudMeetings'
@@ -232,6 +233,9 @@ export default function MeetingsPage() {
                               <h2 className="line-clamp-1 text-[15px] font-semibold tracking-tight text-foreground/92">{meeting.title}</h2>
                               <CloudStatus meeting={meeting} />
                               <Badge variant="outline" className="rounded-full">{meeting.platform || 'Unknown'}</Badge>
+                              {meeting.meetingType && meeting.meetingType !== 'general' && (
+                                <MeetingTypeBadge type={meeting.meetingType} />
+                              )}
                             </div>
                             <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted-foreground/88">
                               <span>{new Date(meeting.startedAt ?? meeting.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
@@ -531,6 +535,30 @@ function findRelatedMOMs(meeting: MeetingRecord, records: ReturnType<typeof useM
       || (recordTitle && meetingTitle && recordTitle.includes(meetingTitle))
       || (recordTitle && meetingTitle && meetingTitle.includes(recordTitle))
   })
+}
+
+const MEETING_TYPE_LABELS: Record<string, string> = {
+  requirement_gathering: 'BA Mode',
+  sprint_review: 'Sprint',
+  client_review: 'Client',
+  internal_standup: 'Standup',
+}
+
+const MEETING_TYPE_COLORS: Record<string, string> = {
+  requirement_gathering: 'bg-violet-500/15 text-violet-400 border-violet-500/25',
+  sprint_review: 'bg-emerald-500/15 text-emerald-400 border-emerald-500/25',
+  client_review: 'bg-blue-500/15 text-blue-400 border-blue-500/25',
+  internal_standup: 'bg-amber-500/15 text-amber-400 border-amber-500/25',
+}
+
+function MeetingTypeBadge({ type }: { type: MeetingType }) {
+  const label = MEETING_TYPE_LABELS[type] ?? type
+  const colorClass = MEETING_TYPE_COLORS[type] ?? 'bg-muted/50 text-muted-foreground border-border/50'
+  return (
+    <span className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-semibold ${colorClass}`}>
+      {label}
+    </span>
+  )
 }
 
 function CloudStatus({ meeting }: { meeting: MeetingRecord }) {

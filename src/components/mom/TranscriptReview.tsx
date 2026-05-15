@@ -31,6 +31,7 @@ export function TranscriptReview() {
   const isFullyRepaired = useTranscriptStore(s => s.isFullyRepaired)
   const segments = useTranscriptStore(s => s.segments)
   const meetingStartTime = useTranscriptStore(s => s.meetingStartTime)
+  const meetingType = useTranscriptStore(s => s.meetingType)
   const addGeneratedMOM = useMOMArchiveStore(s => s.addGeneratedMOM)
   const updateGeneratedMOMRecord = useMOMArchiveStore(s => s.updateGeneratedMOMRecord)
   const selectedTemplateId = useMOMTemplateStore(s => s.selectedTemplateId)
@@ -109,6 +110,7 @@ export function TranscriptReview() {
           transcript: repairedTranscript,
           userAnswers: [],
           meetingDurationMinutes,
+          meetingType,
           template: getMOMTemplate(selectedTemplateId),
         },
         geminiApiKey,

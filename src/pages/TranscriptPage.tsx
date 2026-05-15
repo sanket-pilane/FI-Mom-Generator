@@ -4,6 +4,8 @@ import { SpeakerPills } from '../components/SpeakerPills'
 import { TranscriptPanel } from '../components/TranscriptPanel'
 import { MeetingAiPanel } from '../components/MeetingAiPanel'
 import { NotesPanel } from '../components/NotesPanel'
+import { BAAssistantPanel } from '../components/BAAssistantPanel'
+import { MeetingAssistantPanel } from '../components/MeetingAssistantPanel'
 import { Button } from '@/components/ui/button'
 import { CheckCircle2, FileText, MessageCircle, Mic, Pencil, Square, Loader2 } from 'lucide-react'
 import { useTranscriptStore } from '../store/transcriptStore'
@@ -37,6 +39,8 @@ export default function TranscriptPage({
   const isRecording = useTranscriptStore(s => s.isRecording)
   const hasTranscriptContent = useTranscriptStore(s => s.segments.length > 0 || s.interimText.trim().length > 0)
   const noteCount = useTranscriptStore(s => s.notes.length)
+  const meetingType = useTranscriptStore(s => s.meetingType)
+  const showBAPanel = meetingType === 'requirement_gathering'
 
   const { triggerInsight, isAnalyzing } = useLiveInsights(isRecording)
 
@@ -66,8 +70,12 @@ export default function TranscriptPage({
         onToggleSystemMuted={onToggleSystemMuted}
       />
       <SpeakerPills />
-      <div className="min-h-0 flex flex-1">
+      <div className="min-h-0 flex flex-1 gap-0 overflow-hidden">
         <TranscriptPanel />
+        {showBAPanel && <BAAssistantPanel />}
+        {(meetingType === 'sprint_review' || meetingType === 'client_review') && (
+          <MeetingAssistantPanel meetingType={meetingType} />
+        )}
       </div>
       <MeetingAiPanel open={chatOpen} onOpenChange={setChatOpen} />
       <NotesPanel open={notesOpen} onOpenChange={setNotesOpen} />
@@ -96,7 +104,7 @@ export default function TranscriptPage({
         )}
       </Button>
 
-      <div className="glass z-10 shrink-0 rounded-none border-t border-border/50 px-4 py-4 sm:px-6 sm:py-5">
+      <div className="glass z-10 shrink-0 rounded-none border-t border-border/50 px-4 py-4 sm:px-6 sm:py-5 overflow-hidden">
         {saveMessage && (
           <div className="mb-4 flex items-center justify-end gap-2 text-xs font-medium text-emerald-500 motion-safe:animate-in motion-safe:fade-in">
             <CheckCircle2 className="h-4 w-4" />

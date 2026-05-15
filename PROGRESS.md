@@ -1,7 +1,7 @@
 # FI MOM — Progress Tracker
 
 Owner: Pritam@fristinetech.com | Dev: sanket-pilane  
-Last updated: 2026-05-14
+Last updated: 2026-05-15 (Sprint/Client live panels, FSD Law Partners format, BA panel tuning)
 
 ---
 
@@ -26,6 +26,14 @@ Last updated: 2026-05-14
 | Meeting detection (process poll) | Zoom / Teams / Webex process polling every 5s via Rust |
 | Chrome extension meeting detection | HTTP server port 7734. `/meeting-detected` with 30s dedup per meeting ID. `/launch` focuses app window. Frontend dismissal dedup via `useRef<Set<string>>`. |
 | Active-speaker name hints | Chrome extension polls meeting UI active speaker and POSTs `/active-speaker`; Tauri emits `extension-active-speaker`; frontend maps recent hint to Deepgram speaker ID without blocking transcription. |
+| Auth gate + login/signup page | `useAuthStore` (Zustand + Supabase auth). `AuthPage.tsx`: premium split-layout with animated brand panel, floating feature cards, tab-sliding forms, shimmer submit button, Google OAuth with graceful fallback, SVG success checkmark. App shows auth page when Supabase is configured and no session exists; skipped entirely when Supabase not configured. |
+| Meeting type selector | 5 types (General / Requirement Gathering / Sprint Review / Client Review / Internal Standup) as radio card grid in SetupModal. Stored in `transcriptStore.meetingType` + `MeetingRecord.meetingType`. Passed to MOM generation prompt — standup uses brief-only mode. BA stub panel shown on TranscriptPage for requirement_gathering. Colored type badge on meeting history cards. |
+| BA Mode — Layer 1: Pre-session context | SetupModal shows BA context form when meeting type = Requirement Gathering: project name, client name, module, comma-separated agenda topics, known requirements textarea. Context saved to `baStore.context` on recording start. Passed into all live analysis + FSD generation calls. Modal expands to `max-w-lg` in BA mode. |
+| BA Mode — Layer 2: Live BA assistant panel | `BAAssistantPanel` shown alongside transcript during BA session. 60s LLM analysis cycle via `analyzeLiveTranscriptForBA` (last 30 segments, `baAi.ts`). 4 collapsible sections: Suggested Questions (click → clipboard copy), Requirement Gaps, Captured Requirements (accept / reject / inline edit), Agenda Coverage tracker. `mergePendingRequirements` deduplicates across cycles. Accepted requirements accumulate in `baStore.acceptedRequirements`. Persists `context` + `acceptedRequirements` to `fi-mom-ba-session` in localStorage. |
+| BA Mode — Layer 3: FSD generation + export | `FSDView` tab on MOMPage (only shown in BA mode). Generates Functional Specification Document via `streamGenerateFSD`. Law Partners format: Document Control (history + review/approvals), Background + Objectives + Definition of Done, Scope, Assumptions + Design Principles, Stakeholders (role/primary goals/key permissions/notes), Solution Architecture capability table, Functional Requirements, Business Rules, NFRs, Integration Requirements, Open Items, Sign-off. Export PDF + DOCX. |
+| Sprint Review live assistant panel | `MeetingAssistantPanel` shown alongside transcript during `sprint_review` sessions. 90s LLM analysis cycle. 5 collapsible sections: Suggested Questions (copy to clipboard), Blockers, Completed Stories, Demo Highlights, Retrospective (Went Well / To Improve). Orange accent theme. `analyzeLiveTranscriptForSprintReview` in `meetingAssistantAi.ts`. |
+| Client Review live assistant panel | `MeetingAssistantPanel` (same component, client variant) shown during `client_review` sessions. 5 collapsible sections: Suggested Questions, Client Concerns, Approved Items, Change Requests, Pending Decisions. Teal accent theme. `analyzeLiveTranscriptForClientReview` in `meetingAssistantAi.ts`. |
+| Sprint/Client type-specific MOM prompts | `buildMOMGenerationSystemPrompt` in `momPrompts.ts` adds sprint-specific note (completed stories, demo highlights, velocity, retro in key_discussions) and client-specific note (approved items, change requests, pending decisions, vendor vs client decision attribution) when meeting type matches. |
 | Settings UI | Tabbed: General, AI, Audio, Meeting, Integrations, Appearance |
 | Theme support | Light / Dark / Purple Pro |
 | Runtime diagnostics | WebView2, microphone, output device check from Settings → Audio |
@@ -441,6 +449,78 @@ Last updated: 2026-05-14
 - `pdfLabelValueTable` uses `willDrawCell` for per-row alternating shading (label col always `PDF_LABEL_BG`, value col alternates white/#F2F2F2).
 - `pdfActionTable`: serial cell (9mm, priority-colored background) + wide task+meta cell.
 - DOCX: `DOCX_BLUE = '1F4E79'`, `DOCX_ALT_BG = 'F2F2F2'`, `PAGE_MARGIN_TWIPS = 851` (~1.5cm). `docxDataRow(label, value, alt)` and `docxActionRow(item, alt)` take `alt` boolean for row shading. `alt` resets to `false` at each `docxSectionHeader`, toggled per data row. Section headers size 22 (11pt), body size 18 (9pt).
+
+### 2026-05-15 (Sprint/Client live panels, FSD Law Partners format, BA panel tuning)
+
+**Sprint Review + Client Review live assistant panels:**
+- **New**: `src/utils/meetingAssistantAi.ts` — `analyzeLiveTranscriptForSprintReview` + `analyzeLiveTranscriptForClientReview`. Each fires once per 90s cycle on last 30 segments. Sprint extracts completedStories, blockedStories, demoHighlights, retroItems (wentWell/toImprove), suggestedQuestions. Client extracts approvedItems, changeRequests, pendingDecisions, clientConcerns, suggestedQuestions. Both return typed interfaces with JSON normalizers + `tryParseJson` fallback.
+- **New**: `src/components/MeetingAssistantPanel.tsx` — shared live panel for both sprint_review and client_review types (prop: `meetingType`). 90s interval + 8-segment gate + 1s countdown display. Type-specific collapsible sections: sprint (orange theme, 5 sections) / client (teal theme, 5 sections). Questions support click-to-copy. Uses `useRef` for segment count to avoid stale closure in `useCallback`.
+- **Updated**: `src/pages/TranscriptPage.tsx` — renders `<MeetingAssistantPanel meetingType={meetingType} />` alongside transcript when `meetingType === 'sprint_review' || 'client_review'`. TypeScript OR-condition narrows type to `Extract<MeetingType, 'sprint_review' | 'client_review'>`.
+- **Updated**: `src/utils/momPrompts.ts` — `buildMOMGenerationSystemPrompt` adds `sprintReviewNote` (completed stories, demo highlights, velocity/capacity, retro as dedicated key_discussion, action items from blockers) and `clientReviewNote` (approved items, change requests, pending decisions, vendor vs client attribution in decisions, client-facing executive_summary language). `hasSpecificTypeNote` flag prevents double-applying with generic `meetingTypeNote`.
+
+**FSD format — Law Partners structure:**
+- **Updated**: `src/utils/baAi.ts` — `FSDDocument` interface extended with `documentHistory`, `reviewApprovals`, `background` (replaces `projectOverview`), `objectives`, `definitionOfDone`, `assumptions`, `designPrinciples`, `solutionArchitecture`. Stakeholders extended: `primaryGoals`, `keyPermissions`, `notes` (replaces flat `responsibility`). `docInfo` gains `client` + `preparedFor`. JSON schema in `buildFSDUserPrompt` updated to match. System prompt references Law Partners format. `normalizeFSD` handles all new fields with `project_overview → background` backward compat fallback. New normalizers: `normalizeDocumentHistory`, `normalizeReviewApprovals`, `normalizeSolutionArchitecture`.
+- **Updated**: `src/components/FSDView.tsx` — 12 collapsible sections matching Law Partners layout: Document Control (doc info + history table + review/approvals table), Introduction (background + objectives + DOD), Scope, Assumptions & Design Principles (side-by-side), Stakeholders & Roles (4-column: name/role, primary goals, key permissions, notes), Solution Architecture (capability/description/demo notes table, rendered only when non-empty), then Functional Requirements through Sign-off. Root div gains `min-h-0` — fixes `ScrollArea` not scrolling (flex item had `min-height: auto` overriding container bounds). Toolbar shows `client · preparedFor` subtitle when set.
+- **Updated**: `src/utils/fsdExport.ts` — PDF and DOCX export both cover all new sections in order: Document Control, Document History, Review & Approvals, Background, Objectives, Definition of Done, Scope, Key Assumptions, Design Principles, Stakeholders & Roles, Solution Architecture, then requirements through Sign-off.
+
+**BA assistant panel tuning:**
+- `src/components/BAAssistantPanel.tsx`: `ANALYSIS_INTERVAL_MS` 60s → 90s, `MIN_NEW_SEGMENTS` 5 → 8, countdown display 60 → 90.
+- `src/utils/baAi.ts` live prompt limits: `suggestedQuestions` max 4 → 3, `requirementGaps` max 5 → 3, `capturedRequirements` max 8 → 5 per cycle. Reduces panel overwhelm during fast meetings.
+
+**Type check:** `npx tsc --noEmit` clean.
+
+### 2026-05-15 (BA Mode — full 3-layer implementation)
+
+**New files:**
+- **`src/store/baStore.ts`**: `RequirementType` union, `BAContext`, `CapturedRequirement` interfaces. Actions: `setContext`, `clearBA`, `acceptRequirement(id, editedText?)`, `rejectRequirement`, `editPendingRequirement`, `mergePendingRequirements`, `setAnalyzing`, `setLastAnalyzedSegmentCount`. Persists only `context` + `acceptedRequirements` to `fi-mom-ba-session` (pending requirements are volatile — refreshed each cycle). `fi-mom-ba-session` added to `authStore.DATA_STORE_KEYS` so BA data clears on user switch/sign-out.
+- **`src/utils/baAi.ts`**: `analyzeLiveTranscriptForBA` — 60s interval LLM call, last 30 segments, returns `BALiveAnalysis` (suggestedQuestions, requirementGaps, capturedRequirements, agendaCoverage). `streamGenerateFSD` — streams full FSD JSON from transcript + accepted requirements. Both normalize/validate LLM output to typed interfaces. All private helpers (`normalizeBAAnalysis`, `normalizeFSDReqs`, `tryParseJson`, `repairJson`, etc.) included.
+- **`src/utils/fsdExport.ts`**: `exportFSDToPDF` (jsPDF + autotable, matches MOM export styling constants) + `exportFSDToDOCX` (`docx` library, alternating row shading). Both use Tauri `save_export_file` invoke with browser download fallback.
+- **`src/components/BAAssistantPanel.tsx`**: Live analysis panel — 60s `setInterval` fires `runAnalysis()` when recording. Separate 1s countdown display. Fires immediately on mount if ≥5 new segments. 4 collapsible sections: questions (click to copy), gaps, requirements (accept/reject/edit inline textarea), agenda coverage. Type badge color map: Functional=blue, Business Rule=amber, Non-Functional=emerald, Integration=violet, Out of Scope=gray. Guard renders empty state when `baContext` is null.
+- **`src/components/FSDView.tsx`**: Empty state + "Generate FSD" button (shows accepted req count, amber warning if 0). Generates FSD on click, opens all sections. `ReqTable` renders ID | Description | Acceptance Criteria | Priority with priority color badges. Export PDF + DOCX buttons. Sign-off cells show `_____________________` italic placeholders.
+
+**Updated files:**
+- **`src/components/SetupModal.tsx`**: BA context form shown when `meetingType === 'requirement_gathering'` — project name, client name (2-col), module, agenda topics, known requirements textarea. Modal max-w-lg in BA mode. `handleStart` passes `baContext` in `onStart` payload.
+- **`src/App.tsx`**: `handleStartRecording` calls `baStore.setContext(baContext)` when BA context present; calls `baStore.clearBA()` when switching away from BA mode. `handleSignOut` includes `baStore.clearBA()`.
+- **`src/pages/TranscriptPage.tsx`**: Replaced BA stub with real `<BAAssistantPanel />` import. Shows panel alongside transcript when `meetingType === 'requirement_gathering'`.
+- **`src/pages/MOMPage.tsx`**: Added `'fsd'` tab option. MOM|FSD tab switcher shown when `isBAMode`. `<FSDView />` rendered when `activeTab === 'fsd'`. MOM 3-step nav hidden when FSD tab active.
+- **`src/store/authStore.ts`**: `'fi-mom-ba-session'` added to `DATA_STORE_KEYS` — cleared on user switch/sign-out.
+
+**Gaps and limitations:**
+- FSD generation requires a configured LLM (throws if `!isLLMConfigured()`). No offline fallback.
+- Live analysis runs every 60s regardless of transcript activity — no quiet-meeting detection.
+- Pending requirements (not yet accepted/rejected) are not persisted — lost on page refresh. Only accepted requirements survive.
+- FSD export DOCX sign-off table renders as a flat "Signature" column (blank) — no editable form in-app.
+- `analyzeLiveTranscriptForBA` uses `callLLM` (non-streaming) — each analysis blocks ~2–4s; spinner shown in panel header.
+- Extension fallback Gemini key UI not wired (separate existing gap — unrelated to BA Mode).
+
+### 2026-05-15 (premium auth page — login/signup with animations)
+
+**New: `src/store/authStore.ts`** (Zustand, no persist):
+- `SUPABASE_CONFIGURED` gate — if `VITE_SUPABASE_URL`/`VITE_SUPABASE_ANON_KEY` absent, `initialized = true` immediately and auth gate is skipped entirely. Existing setups without Supabase are unaffected.
+- `initialize()` — calls `supabase.auth.getSession()` then sets up `onAuthStateChange` listener. Returns unsubscribe fn for `useEffect` cleanup.
+- `signIn`, `signUp` (with `full_name`/`organization` user metadata), `signOut`, `signInWithGoogle` (OAuth, graceful error on unconfigured provider).
+
+**New: `src/pages/AuthPage.tsx`**:
+- Full-screen split: left brand panel (40%) + right form panel (60%).
+- Below 700px: brand collapses to compact header bar; form takes full height.
+- Left panel: animated gradient background (`auth-gradient-bg` 8s keyframe), waveform logo SVG, tagline, 3 glass morphism feature cards (Mic / FileText / Brain icons) with staggered fade-up then continuous floating oscillation (`animate-auth-float-1/2/3`), decorative 3-avatar trust row.
+- Right panel: `FloatingInput` with `peer-placeholder-shown:` floating label + focus purple glow. `PasswordInput` wraps `FloatingInput` with show/hide eye toggle. Tab switcher (Sign In / Sign Up) pill UI with `200%`-wide slider div — smooth horizontal slide transition via `translateX`.
+- Error: inline red message + `animate-auth-form-shake` (300ms oscillation) on both forms.
+- Success (Sign Up): `SuccessView` with draw-on SVG circle + checkmark (`auth-check-circle` / `auth-check-mark` keyframes), fade-in via `animate-auth-success`. "Back to Sign In" link.
+- Submit button (`AuthSubmitButton`): purple gradient + `auth-shimmer-overlay::after` shimmer sweep on hover, `active:scale-[0.98]` press feel, spinner + label change while loading, disabled during in-flight.
+- Google OAuth button: outline style, Google logo SVG. On error → `toast.error()` with "not configured" detection.
+- Forgot password: toast with guidance (no dedicated flow yet).
+- Client-side validation: required fields, email regex, password min-6, confirm match.
+
+**Updated: `src/App.tsx`**:
+- Imports `useAuthStore`, lazy `AuthPage`.
+- `initialize()` called in `useEffect([], [])`.
+- Two early returns before main layout: spinner while `!initialized`; `<AuthPage />` in Suspense when `supabaseConfigured && !session`.
+
+**Updated: `src/index.css`**:
+- Added keyframes: `auth-page-in`, `auth-card-up`, `auth-float-1/2/3`, `auth-gradient-bg`, `auth-form-shake`, `auth-btn-shimmer`, `auth-check-circle`, `auth-check-mark`, `auth-success-scale`, `auth-error-fade`.
+- `.auth-brand-bg`, `.auth-shimmer-overlay`, `.auth-submit-btn` CSS classes for brand panel gradient + button shimmer.
+- All wrapped in `@media (prefers-reduced-motion: no-preference)` where appropriate.
 
 ### 2026-05-14 (task board, AI settings split, compact scan-first lists)
 - **Sprint-style task board** (`src/store/taskStore.ts`, `src/pages/TasksPage.tsx`):

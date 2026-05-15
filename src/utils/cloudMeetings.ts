@@ -17,6 +17,7 @@ interface CloudMeetingRow {
   summary: MeetingRecord['summary'] | null
   segments: TranscriptSegment[]
   interim_text: string | null
+  user_id?: string | null
 }
 
 const tableName = import.meta.env.VITE_SUPABASE_MEETINGS_TABLE || 'mom_ai_meetings'
@@ -31,7 +32,8 @@ export async function saveMeetingToCloud(record: MeetingRecord) {
   }
 
   const transcriptText = record.transcriptText || formatMeetingRecord(record)
-  
+  const { data: { user } } = await supabase.auth.getUser()
+
   const { data, error } = await supabase
     .from(tableName)
     .upsert({
@@ -47,6 +49,7 @@ export async function saveMeetingToCloud(record: MeetingRecord) {
       summary: record.summary ?? buildLocalSummary(record.segments),
       segments: record.segments,
       interim_text: record.interimText,
+      user_id: user?.id ?? null,
     }, { onConflict: 'id' })
     .select()
 
@@ -59,15 +62,21 @@ export async function saveMeetingToCloud(record: MeetingRecord) {
 export async function fetchCloudMeetings() {
   if (!isCloudMeetingsConfigured()) return []
 
-  const { data, error } = await supabase
+  const { data: { user } } = await supabase.auth.getUser()
+  let query = supabase
     .from(tableName)
     .select('*')
     .order('started_at', { ascending: false, nullsFirst: false })
     .order('created_at', { ascending: false })
     .limit(100)
 
+  if (user?.id) {
+    query = query.eq('user_id', user.id)
+  }
+
+  const { data, error } = await query
   if (error) throw new Error(`Cloud meetings fetch failed: ${error.message}`)
-  
+
   const rows = data as CloudMeetingRow[]
   return rows.map(mapRowToMeeting)
 }

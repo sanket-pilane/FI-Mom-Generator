@@ -89,6 +89,8 @@ export interface SpeakerEntry {
 
 export type RepairStatus = 'idle' | 'repairing' | 'allClear'
 
+export type MeetingType = 'general' | 'requirement_gathering' | 'sprint_review' | 'client_review' | 'internal_standup'
+
 interface TranscriptState {
   segments: TranscriptSegment[]
   interimText: string
@@ -97,6 +99,7 @@ interface TranscriptState {
   meetingAttendees: MeetingAttendee[]
   meetingDomainTerms: string[]
   meetingDomainContext: string
+  meetingType: MeetingType
   speakerMap: SpeakerEntry[]
   runningSummary: string
   lastSummaryAt: number | null
@@ -107,7 +110,7 @@ interface TranscriptState {
   insights: LiveInsight[]
   addSegment: (data: Omit<TranscriptSegment, 'id' | 'originalText' | 'isRepaired' | 'isManuallyEdited'>) => void
   updateSegment: (id: string, patch: Partial<TranscriptSegment>) => void
-  setMeetingContext: (context: { attendees: MeetingAttendee[]; domainTerms: string[]; domainContext: string }) => void
+  setMeetingContext: (context: { attendees: MeetingAttendee[]; domainTerms: string[]; domainContext: string; meetingType?: MeetingType }) => void
   setInterim: (text: string) => void
   setRecording: (val: boolean) => void
   setRunningSummary: (summary: string, updatedAt?: number) => void
@@ -134,6 +137,7 @@ export const useTranscriptStore = create<TranscriptState>()(
       meetingAttendees: [],
       meetingDomainTerms: [],
       meetingDomainContext: '',
+      meetingType: 'general' as MeetingType,
       speakerMap: [],
       runningSummary: '',
       lastSummaryAt: null,
@@ -161,6 +165,7 @@ export const useTranscriptStore = create<TranscriptState>()(
         meetingAttendees: context.attendees,
         meetingDomainTerms: context.domainTerms,
         meetingDomainContext: context.domainContext,
+        meetingType: context.meetingType ?? 'general',
       }),
 
       setInterim: (text) => set({ interimText: text }),
@@ -224,6 +229,7 @@ export const useTranscriptStore = create<TranscriptState>()(
         isFullyRepaired: false,
         notes: [],
         insights: [],
+        meetingType: 'general',
       }),
 
       getLastNSeconds: (n) => {
@@ -248,6 +254,7 @@ export const useTranscriptStore = create<TranscriptState>()(
         meetingAttendees: s.meetingAttendees,
         meetingDomainTerms: s.meetingDomainTerms,
         meetingDomainContext: s.meetingDomainContext,
+        meetingType: s.meetingType,
         speakerMap: s.speakerMap,
         runningSummary: s.runningSummary,
         lastSummaryAt: s.lastSummaryAt,
