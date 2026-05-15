@@ -3,7 +3,7 @@ name: Build FI MOM
 on:
   push:
     branches: 
-      - [main]
+      - main
       - feature/fix
   workflow_dispatch:
 
