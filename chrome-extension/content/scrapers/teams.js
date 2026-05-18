@@ -36,22 +36,34 @@ window.FiMom.scrapers.teams = {
       '[data-testid*="participant" i]',
       '[class*="participantItem" i]',
     ].join(', '))) return false;
+    // Use button prefix — avoids clicking People panel container that shares aria-label with button
     return clickFirstVisible([
       '[data-tid*="roster-button" i]',
-      '[aria-label*="People" i]',
-      '[aria-label*="Participants" i]',
+      'button[aria-label*="People" i]',
+      'button[aria-label*="Participants" i]',
       'button[title*="People" i]',
       'button[title*="Participants" i]',
-      // New Teams 2024+ toolbar
-      '[data-testid*="people" i]',
-      '[data-testid*="roster" i]',
+      'button[data-testid*="people" i]',
+      'button[data-testid*="roster" i]',
       'button[id*="roster" i]',
+      // Fallback: non-button interactive
+      '[data-testid*="people" i][role="button"]',
+      '[data-testid*="roster" i][role="button"]',
     ]);
   },
 
   getMembers() {
     const members = [];
     const seen = new Set();
+
+    const addMember = (rawName, email) => {
+      const name = cleanTeamsParticipantName(rawName);
+      if (!isValidPersonName(name)) return;
+      const key = window.FiMom.nameUtils.normalizeNameKey(name);
+      if (!key || seen.has(key)) return;
+      seen.add(key);
+      members.push({ name, email: email || null });
+    };
 
     try {
       // Strategy 1: Old Teams — data-tid attributes
@@ -66,7 +78,7 @@ window.FiMom.scrapers.teams = {
         );
       }
 
-      // Strategy 3: Fallback — aria-roledescription or role=listitem inside a people panel
+      // Strategy 3: Fallback — role=listitem inside a people panel
       if (!participantEls.length) {
         const panel = document.querySelector(
           '[aria-label*="People" i], [aria-label*="Participants" i], [data-testid*="roster" i]'
@@ -81,25 +93,42 @@ window.FiMom.scrapers.teams = {
           el.querySelector('[data-tid="roster-participant-name"]') ||
           el.querySelector('[data-tid*="participant-name"]') ||
           el.querySelector('[data-tid*="name"]') ||
-          // New Teams selectors
-          el.querySelector('[data-testid*="name"]') ||
+          el.querySelector('[data-testid*="name" i]') ||
           el.querySelector('[class*="participantName" i]') ||
           el.querySelector('[class*="participant-name" i]');
 
         const rawName = nameEl
           ? (nameEl.innerText || nameEl.textContent || '')
           : (el.getAttribute('aria-label') || el.getAttribute('title') || el.innerText || el.textContent || '');
-        const name = cleanTeamsParticipantName(rawName);
-        if (!isValidPersonName(name)) return;
 
         const text = el.innerText || el.textContent || el.getAttribute('aria-label') || '';
         const email = extractEmail(el.getAttribute('data-object-id') || el.getAttribute('data-user-id') || text);
-
-        const key = window.FiMom.nameUtils.normalizeNameKey(name);
-        if (!key || seen.has(key)) return;
-        seen.add(key);
-        members.push({ name, email });
+        addMember(rawName, email);
       });
+
+      // Strategy 4: Aria-label scan in People panel — always runs, dedup handles overlaps
+      const rosterPanel = document.querySelector(
+        '[aria-label*="People" i]:not(button):not([role="button"]), ' +
+        '[aria-label*="Participants" i]:not(button):not([role="button"]), ' +
+        '[data-testid*="roster" i], [data-tid*="roster" i]'
+      );
+      if (rosterPanel) {
+        rosterPanel.querySelectorAll('[aria-label]:not([aria-label=""])').forEach(el => {
+          if (el === rosterPanel) return;
+          // Skip interactive and form controls
+          if (['BUTTON', 'INPUT', 'SELECT', 'TEXTAREA', 'A'].includes(el.tagName)) return;
+          if (el.getAttribute('role') === 'button') return;
+          const label = el.getAttribute('aria-label') || '';
+          // Skip: "People (5)", "Participants", "Search", pure numbers, section headers
+          if (/\(\d+\)/.test(label) || /^(People|Participants|Search)$/i.test(label.trim())) return;
+          if (/^\d+$/.test(label.trim())) return;
+          if (/^(search|filter|in meeting|waiting|lobby|admitted)/i.test(label.trim())) return;
+          // Teams aria-label: "John Doe, Organizer" or "Jane Smith (Waiting in lobby)"
+          const namePart = label.split(/[,(/]/)[0].trim();
+          const email = extractEmail(el.getAttribute('data-object-id') || el.getAttribute('data-user-id') || label);
+          addMember(namePart, email);
+        });
+      }
     } catch (err) {
       console.error('[FI-MOM] teams.getMembers error:', err);
     }
@@ -166,13 +195,18 @@ window.FiMom.scrapers.teams = {
   },
 
   getParticipantPanelSelector() {
+    // aria-label selectors detect panel container quickly on New Teams even when data-tid/testid changed;
+    // MutationObserver in index.js handles participant rendering after panel appears
     return [
       '[data-tid="roster-participant"]',
       '[data-tid*="participant-item"]',
       '[data-tid*="roster"] [role="listitem"]',
-      // New Teams 2024+
       '[data-testid*="participant" i]',
       '[data-testid*="roster-item" i]',
+      '[data-testid*="roster" i]',
+      '[data-tid*="roster" i]',
+      '[aria-label*="People" i]:not(button):not([role="button"])',
+      '[aria-label*="Participants" i]:not(button):not([role="button"])',
     ].join(', ');
   },
 };

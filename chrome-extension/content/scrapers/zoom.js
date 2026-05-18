@@ -12,22 +12,25 @@ window.FiMom.scrapers.zoom = {
   },
 
   openParticipantPanel() {
-    // Already open if any participant item is visible
+    // [data-participant-id] intentionally omitted — it matches video tiles, not the panel
     if (document.querySelector([
       '.participants-item',
       '[class*="participants-item"]',
-      '[data-participant-id]',
       '[class*="participant-item"]',
+      '[class*="participants-panel"]',
     ].join(', '))) return false;
 
+    // Use button prefix first — avoids accidentally clicking panel containers that share the same aria-label
     return clickFirstVisible([
-      '[aria-label*="participants" i]',
-      '[aria-label*="participant" i]',
+      'button[aria-label*="participants" i]',
+      'button[aria-label*="participant" i]',
       'button[title*="Participants" i]',
-      '[class*="participants" i][role="button"]',
-      // Zoom Web Client 2024+ toolbar icons
-      '[id*="participant" i][role="button"]',
       'button[data-testid*="participant" i]',
+      'button[data-testid*="people" i]',
+      // Fallback: interactive non-button elements
+      '[aria-label*="participants" i][role="button"]',
+      '[id*="participant" i][role="button"]',
+      '[class*="participants" i][role="button"]',
     ]);
   },
 
@@ -35,20 +38,37 @@ window.FiMom.scrapers.zoom = {
     const members = [];
     const seen = new Set();
 
+    const addMember = (rawName, rawForEmail) => {
+      const name = cleanZoomParticipantName(rawName);
+      if (!isValidPersonName(name)) return;
+      const key = window.FiMom.nameUtils.normalizeNameKey(name);
+      if (!key || seen.has(key)) return;
+      seen.add(key);
+      members.push({ name, email: extractEmail(rawForEmail || rawName) });
+    };
+
     try {
       // Strategy 1: Classic Zoom Web Client selector
       let items = document.querySelectorAll('.participants-item');
-      
-      // Strategy 2: Obfuscated class containing 'participant-item'
+
+      // Strategy 2: Obfuscated class containing 'participants-item__item'
       if (!items.length) items = document.querySelectorAll('[class*="participants-item__item"]');
-      
-      // Strategy 3: Zoom Web Client 2024+ — uses data-participant-id on video tiles
-      if (!items.length) items = document.querySelectorAll('[data-participant-id]');
-      
-      // Strategy 4: Generic fallback — any listitem with an aria-label in a participants region
+
+      // Strategy 3: Scoped data-participant-id inside participants panel (not video tiles)
       if (!items.length) {
         const panel = document.querySelector(
-          '[aria-label*="participants" i], [class*="participants-panel" i], [class*="participant-panel" i], [id*="participants" i]'
+          '[class*="participants-panel"], [class*="participant-panel"]'
+        );
+        if (panel) {
+          items = panel.querySelectorAll('[data-participant-id]');
+          if (!items.length) items = panel.querySelectorAll('[role="listitem"], [role="option"], li');
+        }
+      }
+
+      // Strategy 4: Generic listitem fallback inside any participants region
+      if (!items.length) {
+        const panel = document.querySelector(
+          '[aria-label*="participants" i]:not(button):not([role="button"]), [id*="participants" i]'
         );
         if (panel) items = panel.querySelectorAll('[role="listitem"], [role="option"], li');
       }
@@ -69,14 +89,29 @@ window.FiMom.scrapers.zoom = {
         const raw = nameEl
           ? (nameEl.innerText || nameEl.textContent || '')
           : (el.getAttribute('aria-label') || el.getAttribute('title') || el.innerText || el.textContent || '');
-        const name = cleanZoomParticipantName(raw);
-        if (!isValidPersonName(name)) return;
-
-        const key = window.FiMom.nameUtils.normalizeNameKey(name);
-        if (!key || seen.has(key)) return;
-        seen.add(key);
-        members.push({ name, email: extractEmail(raw) });
+        addMember(raw, raw);
       });
+
+      // Strategy 6: Aria-label scan inside participants panel — always runs, dedup handles overlaps
+      const ariaPanel = document.querySelector(
+        '[aria-label*="participants" i]:not(button):not([role="button"]), ' +
+        '[class*="participants-panel" i], [class*="participant-panel" i], [id*="participants" i]'
+      );
+      if (ariaPanel) {
+        ariaPanel.querySelectorAll('[aria-label]:not([aria-label=""])').forEach(el => {
+          if (el === ariaPanel) return;
+          // Skip interactive and form controls — these are UI chrome, not participants
+          if (['BUTTON', 'INPUT', 'SELECT', 'TEXTAREA', 'A'].includes(el.tagName)) return;
+          if (el.getAttribute('role') === 'button') return;
+          const label = el.getAttribute('aria-label') || '';
+          // Skip section headers: "Participants (3)", "participants", search/filter labels
+          if (/\(\d+\)/.test(label) || /^participants?$/i.test(label.trim())) return;
+          if (/^(search|filter|all|muted|unmuted|waiting|lobby|admitted|in meeting)/i.test(label.trim())) return;
+          // Zoom aria-label format: "John Doe, host, muted" — first comma segment is name
+          const namePart = label.split(/[,;]/)[0].trim();
+          addMember(namePart, label);
+        });
+      }
     } catch (err) {
       console.error('[FI-MOM] zoom.getMembers error:', err);
     }
@@ -149,11 +184,17 @@ window.FiMom.scrapers.zoom = {
   },
 
   getParticipantPanelSelector() {
+    // [data-participant-id] removed — matches video tiles, causes waitFor to resolve prematurely
+    // aria-label selector added — detects panel container quickly even with obfuscated class names;
+    // MutationObserver in index.js handles participant rendering after panel appears
     return [
       '.participants-item',
       '[class*="participants-item"]',
-      '[data-participant-id]',
-      '[role="listitem"][aria-label*="participant" i]',
+      '[class*="participants-panel"]',
+      '[class*="participant-panel"]',
+      '[data-testid*="participants-panel" i]',
+      '[data-testid*="participant-item" i]',
+      '[aria-label*="participants" i]:not(button):not([role="button"])',
     ].join(', ');
   },
 };

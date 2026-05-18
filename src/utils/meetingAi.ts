@@ -29,6 +29,21 @@ export function formatSegmentsForAi(segments: TranscriptSegment[]) {
     .join('\n')
 }
 
+function truncateSegmentsForAi(segments: TranscriptSegment[], maxChars = 12000): { segments: TranscriptSegment[]; truncated: boolean } {
+  const candidates = segments.slice(-80)
+  const lines = candidates.map(s =>
+    `[${new Date(s.timestamp).toLocaleTimeString()}] ${normalizeSpeakerName(s.speakerName)}: ${s.text}`
+  )
+  let total = 0
+  let cutIdx = lines.length
+  for (let i = lines.length - 1; i >= 0; i--) {
+    total += lines[i].length + 1
+    if (total > maxChars) { cutIdx = i + 1; break }
+  }
+  const kept = candidates.slice(cutIdx)
+  return { segments: kept.length > 0 ? kept : candidates.slice(-10), truncated: kept.length < segments.length }
+}
+
 export async function generateMeetingSummary(segments: TranscriptSegment[], _geminiApiKey: string, context: MeetingAiContext = {}) {
   if (segments.length === 0) return emptySummary
 
@@ -114,18 +129,20 @@ export async function streamMeetingAiAnswer(
   if (segments.length === 0) return 'No transcript is available yet.'
   if (!isLLMConfigured()) throw new Error('No AI provider configured. Add an API key in Settings → AI to use AI Meeting Chat.')
 
-  const prompt = `You are an AI assistant analyzing a live meeting transcript.
-Answer the user's question based ONLY on what was discussed in the transcript below.
-Be concise, accurate, and specific. Cite speaker names when relevant.
-If the answer is not in the transcript, say 'This was not discussed in the meeting.'
-Do not hallucinate or add information not present.
+  const { segments: truncated, truncated: wasTruncated } = truncateSegmentsForAi(segments)
+  const trimNote = wasTruncated
+    ? `[Showing last ${truncated.length} of ${segments.length} transcript segments]\n`
+    : ''
 
-Current transcript:
-${formatSegmentsForAi(segments)}
+  const systemInstruction = `You are an AI assistant analyzing a live meeting transcript.
+Answer the user's question based ONLY on what was discussed in the transcript.
+Be concise, accurate, and specific. Cite speaker names and timestamps when relevant.
+If the answer is not in the transcript, say "This was not discussed in the meeting."
+Do not hallucinate or add information not present in the transcript.`
 
-User question: ${cleanQuestion}`
+  const prompt = `${trimNote}Current transcript:\n${formatSegmentsForAi(truncated)}\n\nUser question: ${cleanQuestion}`
 
-  return streamLLM(prompt, { temperature: 0.1, maxOutputTokens: 3072 }, onDelta)
+  return streamLLM(prompt, { temperature: 0.1, maxOutputTokens: 3072, systemInstruction }, onDelta)
 }
 
 export async function generateRunningMeetingSummary(

@@ -21,6 +21,8 @@ import {
   Save,
   Wand2,
   X,
+  FileSearch,
+  ListChecks,
 } from 'lucide-react'
 
 type SectionId =
@@ -54,7 +56,7 @@ const ALL_SECTIONS: SectionId[] = [
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
-function PriorityBadge({ priority }: { priority: 'High' | 'Medium' | 'Low' }) {
+function PriorityBadge({ priority }: { priority: string }) {
   const cls =
     priority === 'High'
       ? 'text-red-400 bg-red-500/15 border border-red-500/20'
@@ -314,6 +316,12 @@ function cloneFsd(fsd: FSDDocument): FSDDocument {
   return JSON.parse(JSON.stringify(fsd))
 }
 
+interface GenOptions {
+  useTranscript: boolean
+  useReqs: boolean
+  extraContext: string
+}
+
 // ── Main component ────────────────────────────────────────────────────────────
 
 export function FSDView() {
@@ -328,6 +336,11 @@ export function FSDView() {
   const [error, setError] = useState('')
   const [openSections, setOpenSections] = useState<Set<SectionId>>(new Set(ALL_SECTIONS))
   const [savedToArchive, setSavedToArchive] = useState(false)
+
+  // Pre-generation dialog
+  const hasTranscript = transcriptText.trim().length > 0
+  const [showGenDialog, setShowGenDialog] = useState(false)
+  const [genOpts, setGenOpts] = useState<GenOptions>({ useTranscript: true, useReqs: true, extraContext: '' })
 
   const logEndRef = useRef<HTMLDivElement>(null)
 
@@ -382,9 +395,10 @@ export function FSDView() {
     })
   }
 
-  const handleGenerate = async () => {
+  const handleGenerate = async (opts: GenOptions) => {
     if (generatingRef.current) return
     generatingRef.current = true
+    setShowGenDialog(false)
     setIsGenerating(true)
     setError('')
     setLogLines([])
@@ -393,15 +407,21 @@ export function FSDView() {
       setLogLines(prev => [...prev, { type, text }])
 
     try {
-      const transcript = useMOMStore.getState().transcriptText
-      const { context, acceptedRequirements: reqs } = useBAStore.getState()
+      const rawTranscript = useMOMStore.getState().transcriptText
+      const { context, acceptedRequirements: allReqs } = useBAStore.getState()
       if (!context) throw new Error('No BA context. Set up a Requirement Gathering session first.')
 
-      const wc = transcript.trim() ? transcript.trim().split(/\s+/).length : 0
+      const reqs = opts.useReqs ? allReqs : []
+      const transcript = opts.useTranscript
+        ? (opts.extraContext.trim() ? `Additional focus areas:\n${opts.extraContext.trim()}\n\n---\n\n${rawTranscript}` : rawTranscript)
+        : (opts.extraContext.trim() ? `Additional focus areas:\n${opts.extraContext.trim()}` : '')
+
+      const wc = rawTranscript.trim() ? rawTranscript.trim().split(/\s+/).length : 0
 
       pushLog('cmd', 'Initializing FSD generator...')
       pushLog('info', `${reqs.length} accepted requirement${reqs.length !== 1 ? 's' : ''} loaded`)
-      pushLog('info', `${wc.toLocaleString()} transcript words`)
+      if (opts.useTranscript) pushLog('info', `${wc.toLocaleString()} transcript words`)
+      if (opts.extraContext.trim()) pushLog('info', 'Extra focus context included')
       if (context.projectName) pushLog('info', `Project: ${context.projectName}${context.clientName ? ` / ${context.clientName}` : ''}`)
 
       if (reqs.length > 0) {
@@ -485,11 +505,119 @@ export function FSDView() {
     setTimeout(() => setSavedToArchive(false), 2500)
   }
 
+  // ── Pre-generation dialog ─────────────────────────────────────────────────────
+
+  const GenDialog = showGenDialog ? (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm">
+      <div className="w-full max-w-md rounded-2xl border border-border/60 bg-card shadow-2xl">
+        {/* Header */}
+        <div className="flex items-center justify-between border-b border-border/40 px-5 py-4">
+          <div>
+            <h2 className="text-sm font-semibold text-foreground">Generate FSD</h2>
+            <p className="mt-0.5 text-[11px] text-muted-foreground">Choose what to include in generation</p>
+          </div>
+          <button type="button" onClick={() => setShowGenDialog(false)} className="rounded-lg p-1 text-muted-foreground hover:bg-muted/40 hover:text-foreground transition-colors">
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        {/* Options */}
+        <div className="space-y-3 px-5 py-4">
+          {/* Transcript toggle */}
+          <button
+            type="button"
+            onClick={() => setGenOpts(o => ({ ...o, useTranscript: !o.useTranscript }))}
+            className={`flex w-full items-start gap-3 rounded-xl border p-3.5 text-left transition-colors ${
+              genOpts.useTranscript
+                ? 'border-primary/40 bg-primary/8'
+                : 'border-border/40 bg-muted/10 opacity-60'
+            }`}
+          >
+            <div className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded border ${genOpts.useTranscript ? 'border-primary bg-primary' : 'border-border/60'}`}>
+              {genOpts.useTranscript && <Check className="h-2.5 w-2.5 text-primary-foreground" />}
+            </div>
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <FileSearch className="h-3.5 w-3.5 shrink-0 text-primary/70" />
+                <span className="text-xs font-medium text-foreground">Include transcript</span>
+                {!hasTranscript && (
+                  <span className="rounded-full bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium text-amber-400">none loaded</span>
+                )}
+              </div>
+              <p className="mt-0.5 text-[11px] text-muted-foreground">
+                {hasTranscript ? `${wordCount.toLocaleString()} words from current session` : 'No transcript in current session'}
+              </p>
+            </div>
+          </button>
+
+          {/* Accepted reqs toggle */}
+          <button
+            type="button"
+            onClick={() => setGenOpts(o => ({ ...o, useReqs: !o.useReqs }))}
+            className={`flex w-full items-start gap-3 rounded-xl border p-3.5 text-left transition-colors ${
+              genOpts.useReqs
+                ? 'border-primary/40 bg-primary/8'
+                : 'border-border/40 bg-muted/10 opacity-60'
+            }`}
+          >
+            <div className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded border ${genOpts.useReqs ? 'border-primary bg-primary' : 'border-border/60'}`}>
+              {genOpts.useReqs && <Check className="h-2.5 w-2.5 text-primary-foreground" />}
+            </div>
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <ListChecks className="h-3.5 w-3.5 shrink-0 text-primary/70" />
+                <span className="text-xs font-medium text-foreground">Include accepted requirements</span>
+                {acceptedRequirements.length === 0 && (
+                  <span className="rounded-full bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium text-amber-400">none</span>
+                )}
+              </div>
+              <p className="mt-0.5 text-[11px] text-muted-foreground">
+                {acceptedRequirements.length > 0 ? `${acceptedRequirements.length} requirement${acceptedRequirements.length !== 1 ? 's' : ''} from BA session` : 'No requirements accepted yet'}
+              </p>
+            </div>
+          </button>
+
+          {/* Extra context */}
+          <div className="space-y-1.5">
+            <label className="block text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+              Additional focus / context <span className="normal-case font-normal text-muted-foreground/60">(optional)</span>
+            </label>
+            <textarea
+              value={genOpts.extraContext}
+              onChange={e => setGenOpts(o => ({ ...o, extraContext: e.target.value }))}
+              rows={3}
+              placeholder="e.g. Focus on payment failure handling and lead scoring logic..."
+              className="w-full resize-none rounded-xl border border-border/60 bg-background/50 px-3 py-2 text-xs text-foreground placeholder:text-muted-foreground/50 outline-none focus:border-primary/50 focus:ring-1 focus:ring-primary/20"
+            />
+          </div>
+        </div>
+
+        {/* Footer */}
+        <div className="flex items-center justify-end gap-2 border-t border-border/40 px-5 py-3.5">
+          <button type="button" onClick={() => setShowGenDialog(false)} className="rounded-lg px-3.5 py-1.5 text-xs text-muted-foreground hover:bg-muted/40 hover:text-foreground transition-colors">
+            Cancel
+          </button>
+          <Button
+            size="sm"
+            className="gap-2"
+            onClick={() => handleGenerate(genOpts)}
+            disabled={!genOpts.useTranscript && !genOpts.useReqs && !genOpts.extraContext.trim()}
+          >
+            <Wand2 className="h-3.5 w-3.5" />
+            Generate
+          </Button>
+        </div>
+      </div>
+    </div>
+  ) : null
+
   // ── Generating state — terminal animation ────────────────────────────────────
 
   if (isGenerating) {
     const hasSuccess = logLines.some(l => l.text === 'Export ready ✓')
     return (
+      <>
+      {GenDialog}
       <div className="flex flex-1 items-center justify-center p-6">
         <div className="w-full max-w-2xl">
           {/* Terminal window */}
@@ -542,6 +670,7 @@ export function FSDView() {
           </p>
         </div>
       </div>
+      </>
     )
   }
 
@@ -549,6 +678,8 @@ export function FSDView() {
 
   if (!fsd) {
     return (
+      <>
+      {GenDialog}
       <div className="flex flex-1 flex-col items-center justify-center py-16">
         <div className="flex w-full max-w-md flex-col items-center gap-6 rounded-2xl border border-border/50 bg-card/40 px-8 py-10">
           <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-primary/10">
@@ -578,7 +709,7 @@ export function FSDView() {
               </p>
             </div>
           )}
-          <Button className="w-full gap-2" onClick={handleGenerate}>
+          <Button className="w-full gap-2" onClick={() => { setGenOpts(o => ({ ...o, useTranscript: hasTranscript })); setShowGenDialog(true) }}>
             <Wand2 className="h-4 w-4" />
             Generate FSD
           </Button>
@@ -590,6 +721,7 @@ export function FSDView() {
           )}
         </div>
       </div>
+      </>
     )
   }
 
@@ -605,6 +737,8 @@ export function FSDView() {
         : 'outline'
 
   return (
+    <>
+    {GenDialog}
     <div className="flex min-h-0 flex-1 flex-col gap-4">
       {/* Toolbar */}
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 rounded-2xl border border-border/50 bg-card/40 px-4 py-3">
@@ -650,7 +784,7 @@ export function FSDView() {
                 <Edit2 className="h-3.5 w-3.5" />
                 Edit
               </Button>
-              <Button variant="ghost" size="sm" className="gap-1.5 text-xs" onClick={handleGenerate}>
+              <Button variant="ghost" size="sm" className="gap-1.5 text-xs" onClick={() => { setGenOpts(o => ({ ...o, useTranscript: hasTranscript })); setShowGenDialog(true) }}>
                 <Wand2 className="h-3.5 w-3.5" />
                 Regenerate
               </Button>
@@ -1119,5 +1253,6 @@ export function FSDView() {
         </div>
       </ScrollArea>
     </div>
+    </>
   )
 }

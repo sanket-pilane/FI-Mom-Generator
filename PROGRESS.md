@@ -1,7 +1,7 @@
 # FI MOM — Progress Tracker
 
 Owner: Pritam@fristinetech.com | Dev: sanket-pilane  
-Last updated: 2026-05-15 (Sprint/Client live panels, FSD Law Partners format, BA panel tuning)
+Last updated: 2026-05-15 (Analytics page built out, macOS compatibility fixes, build workflow)
 
 ---
 
@@ -96,7 +96,7 @@ Last updated: 2026-05-15 (Sprint/Client live panels, FSD Law Partners format, BA
 | Streaming AI chat responses | Low | Current `/ai-chat` returns full answer at once. Consider SSE for faster perceived latency on long answers. Frontend `streamLLM` already supports streaming. |
 | MOM uses captured notes as context | Medium | Pass `transcriptStore.notes[]` into MOM generation prompt + reference in clarification answers. Notes already saved in `MeetingRecord`. |
 | Meeting 100-record cap warning | Low | Warn before truncating if unsynced meetings are about to be dropped |
-| Analytics page | Low | `AnalyticsPage.tsx` stub exists — meeting frequency, avg duration, top speakers, action item completion |
+| ~~Analytics page~~ | ✅ Done | Four panels: meeting frequency bar chart (8 weeks), speaker talk-time horizontal bars (per meeting or all), action item donut + per-meeting stacked breakdown, top-20 domain term tag cloud (last 30 days). Uses recharts. |
 | AI Insights page | Low | Nav item exists, routes to `PlaceholderPage` — cross-meeting insights, speaker trend analysis |
 | macOS system audio | Backlog | `processor.rs` has `// TODO Phase 2: implement ScreenCaptureKit`; blocked on Swift bridge |
 | Offline WebView2 installer | Backlog | Switch `tauri.conf.json` to `offlineInstaller` for distribution to machines without internet access |
@@ -449,6 +449,34 @@ Last updated: 2026-05-15 (Sprint/Client live panels, FSD Law Partners format, BA
 - `pdfLabelValueTable` uses `willDrawCell` for per-row alternating shading (label col always `PDF_LABEL_BG`, value col alternates white/#F2F2F2).
 - `pdfActionTable`: serial cell (9mm, priority-colored background) + wide task+meta cell.
 - DOCX: `DOCX_BLUE = '1F4E79'`, `DOCX_ALT_BG = 'F2F2F2'`, `PAGE_MARGIN_TWIPS = 851` (~1.5cm). `docxDataRow(label, value, alt)` and `docxActionRow(item, alt)` take `alt` boolean for row shading. `alt` resets to `false` at each `docxSectionHeader`, toggled per data row. Section headers size 22 (11pt), body size 18 (9pt).
+
+### 2026-05-15 (Analytics page, macOS compatibility, CI workflow)
+
+**Analytics page — 4 panels (`src/pages/AnalyticsPage.tsx` full rewrite):**
+- **Panel 1 — Meeting Frequency**: Vertical bar chart (recharts BarChart), 8 Monday-aligned calendar weeks, purple gradient bars, meeting count per week. Empty state when no meetings.
+- **Panel 2 — Speaker Talk-time**: Horizontal bar chart (layout="vertical"), per-speaker % of total seconds, Cell-per-bar coloring using speaker's own `speakerColor` from transcript segments. Meeting selector dropdown filters to single recording or all. Dynamic height based on speaker count.
+- **Panel 3 — Action Item Completion**: Donut PieChart (recharts), sectors for todo/in-progress/done in amber/blue/green. CSS-overlay center shows total task count. Legend row below. Stacked mini progress bars per meeting (top 5 by task count). Data from `useTaskStore`.
+- **Panel 4 — Top Domain Terms**: Word frequency across transcripts from last 30 days. 200+ stop words filtered. Top 20 terms rendered as flex-wrap tag cloud — font size + opacity + background scale with relative frequency. Color cycle from TERM_PALETTE.
+- `recharts` added as npm dependency (was missing from package.json).
+- Metric strip updated: FileText/Clock/Users/CheckCircle2 cards — added task completion rate as 4th metric.
+- Full TypeScript clean (`npx tsc --noEmit`).
+
+**macOS compatibility fixes (`src-tauri/`):**
+- `audio/capture.rs`: macOS block replaced `.expect()` panics with `match` + `app.emit("audio-capture-error", ...)` + early `return`. Platform-conditional error message (Windows/macOS/other hint). Linux no-op stub suppresses unused-var warnings.
+- `audio/processor.rs`: `build_and_run_stream` replaced `.expect("Failed to build input stream")` + `.expect("Failed to play stream")` with proper error handling + `app.emit("audio-capture-error", ...)`.
+- `commands.rs`: `microphone_note` in `RuntimeDiagnostics` now platform-conditional via `cfg!(target_os)` — Windows/macOS/other text.
+- `tauri.conf.json`: Added `bundle.macOS` with `minimumSystemVersion: "10.15"` and `infoPlist: "./Info.plist"`.
+- New `src-tauri/Info.plist`: `NSMicrophoneUsageDescription` + `NSUserNotificationsUsageDescription` — required for mic access + notifications on macOS.
+- `cargo check` clean on Windows target.
+
+**CI workflow (`.github/workflows/build.yml` rewrite):**
+- Matrix strategy: macOS + Windows in parallel, both artifacts uploaded.
+- `tauri-apps/tauri-action@v0` replaces manual `cargo install tauri-cli` (~5 min → ~30s).
+- `swatinem/rust-cache@v2` replaces manual `actions/cache` — smarter incremental build cache.
+- `setup-node cache: npm` + `npm ci` instead of `npm install`.
+- Apple signing secrets wired: APPLE_CERTIFICATE, APPLE_CERTIFICATE_PASSWORD, APPLE_SIGNING_IDENTITY, APPLE_ID, APPLE_PASSWORD, APPLE_TEAM_ID — empty secrets = unsigned build (add secrets to fix "app is damaged" on macOS).
+- All VITE_* env vars wired to GitHub secrets for production key injection.
+- `workflow_dispatch` added for manual trigger.
 
 ### 2026-05-15 (Sprint/Client live panels, FSD Law Partners format, BA panel tuning)
 

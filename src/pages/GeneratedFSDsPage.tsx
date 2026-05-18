@@ -31,7 +31,7 @@ import type { FSDDocument, FSDRequirement } from '../utils/baAi'
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
-function PriorityBadge({ priority }: { priority: 'High' | 'Medium' | 'Low' }) {
+function PriorityBadge({ priority }: { priority: string }) {
   const cls =
     priority === 'High'
       ? 'text-red-400 bg-red-500/15 border border-red-500/20'
