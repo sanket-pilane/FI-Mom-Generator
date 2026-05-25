@@ -2,6 +2,7 @@ import { useCallback, useRef } from 'react'
 import { useTranscriptStore, type TranscriptSegment } from '../store/transcriptStore'
 import { callLLM, isLLMConfigured } from '../utils/llmClient'
 import { useSettingsStore } from '../store/settingsStore'
+import { speakerMapper } from '../utils/speakerMapper'
 
 const MIN_NEW_SEGMENTS_FOR_REPAIR = 5
 const MIN_NEW_SEGMENTS_FOR_REPAIR_HINGLISH = 3
@@ -71,12 +72,27 @@ async function processRepairBatch(
   const linesToApply = Math.min(lines.length, segments.length)
   let changeCount = 0
   for (let idx = 0; idx < linesToApply; idx++) {
-    const match = lines[idx].match(/^\[.+?\]:\s*(.+)$/)
+    const match = lines[idx].match(/^\[(.+?)\]:\s*(.+)$/)
     if (!match) continue
-    const repairedText = match[1].trim()
-    if (repairedText !== segments[idx].text) {
+    const speakerName = match[1].trim()
+    const repairedText = match[2].trim()
+
+    const nameChanged = speakerName !== segments[idx].speakerName
+    const textChanged = repairedText !== segments[idx].text
+
+    if (nameChanged || textChanged) {
       changeCount += 1
-      updateSegment(segments[idx].id, { text: repairedText, isRepaired: true, lowConfidence: false })
+      const patch: Partial<TranscriptSegment> = { isRepaired: true, lowConfidence: false }
+      if (textChanged) {
+        patch.text = repairedText
+      }
+      if (nameChanged) {
+        const { speakerId } = segments[idx]
+        speakerMapper.assignName(speakerId, speakerName)
+        patch.speakerName = speakerName
+        patch.speakerColor = speakerMapper.getSpeakerColor(speakerId)
+      }
+      updateSegment(segments[idx].id, patch)
     } else if (segments[idx].lowConfidence) {
       updateSegment(segments[idx].id, { lowConfidence: false })
     }

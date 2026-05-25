@@ -322,7 +322,12 @@ pub fn run_mixer_emitter(
                 }
                 mic_energy += m * m;
                 loopback_energy += l * l;
-                ((m + l).clamp(-1.0, 1.0) * 32767.0) as i16
+                (m, l)
+            })
+            .flat_map(|(m, l)| {
+                let left = (m.clamp(-1.0, 1.0) * 32767.0) as i16;
+                let right = (l.clamp(-1.0, 1.0) * 32767.0) as i16;
+                vec![left, right]
             })
             .collect();
         let mic_level = (mic_energy / chunk_size as f32).sqrt();

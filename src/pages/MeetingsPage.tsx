@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { GoogleGenAI, Modality, type LiveServerMessage, type Session } from '@google/genai'
-import { ArrowLeft, Bot, Calendar, ChevronDown, ChevronRight, Cloud, CloudOff, ExternalLink, FileText, Folder, FolderOpen, LayoutGrid, List, Loader2, Mic, MicOff, RefreshCw, Search, Send, Trash2, Users, Volume2, X } from 'lucide-react'
+import { ArrowLeft, Bot, Calendar, Check, ChevronDown, ChevronRight, Cloud, CloudOff, ExternalLink, FileText, Folder, FolderOpen, GitBranch, LayoutGrid, List, Loader2, Mic, MicOff, Pencil, Plus, RefreshCw, Search, Send, Sparkles, Trash2, Users, Volume2, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { ScrollArea } from '@/components/ui/scroll-area'
@@ -14,26 +14,47 @@ import { fetchCloudMeetings, isCloudMeetingsConfigured } from '../utils/cloudMee
 import { formatMeetingRecord } from '../utils/meetingFiles'
 import { formatMOMAsText } from '../utils/momFormatter'
 import { streamLLM, isLLMConfigured } from '../utils/llmClient'
+import { retrieveRelevantSegments, formatSegmentsForAi, streamThreadAiAnswer } from '../utils/meetingAi'
+import { useThreadStore } from '../store/threadStore'
+import { MindmapCanvas } from '../components/MindmapCanvas'
 
 export default function MeetingsPage() {
   const meetings = useMeetingStore(s => s.meetings)
   const deleteMeeting = useMeetingStore(s => s.deleteMeeting)
   const upsertMeetings = useMeetingStore(s => s.upsertMeetings)
+  const updateMeeting = useMeetingStore(s => s.updateMeeting)
   const generatedMOMs = useMOMArchiveStore(s => s.moms)
   const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [editingTitleId, setEditingTitleId] = useState<string | null>(null)
+  const [editTitleValue, setEditTitleValue] = useState('')
   const [syncMessage, setSyncMessage] = useState('')
   const [search, setSearch] = useState('')
   const [platform, setPlatform] = useState('all')
   const [attendee, setAttendee] = useState('all')
   const [fromDate, setFromDate] = useState('')
   const [toDate, setToDate] = useState('')
-  const [view, setView] = useState<'list' | 'calendar'>('list')
+  const [view, setView] = useState<'list' | 'calendar' | 'threads'>('list')
   const [expandedIds, setExpandedIds] = useState<string[]>([])
   const [expandedDates, setExpandedDates] = useState<string[]>([])
   const [calendarCursor, setCalendarCursor] = useState(() => {
     const now = new Date()
     return new Date(now.getFullYear(), now.getMonth(), 1)
   })
+
+  const startEditingTitle = (event: React.MouseEvent, id: string, currentTitle: string) => {
+    event.stopPropagation()
+    setEditingTitleId(id)
+    setEditTitleValue(currentTitle)
+  }
+
+  const saveMeetingTitle = (event: React.MouseEvent | React.KeyboardEvent, id: string) => {
+    event.stopPropagation()
+    if (editTitleValue.trim()) {
+      updateMeeting(id, { title: editTitleValue.trim() })
+    }
+    setEditingTitleId(null)
+  }
+
   const selectedMeeting = useMemo(
     () => meetings.find(meeting => meeting.id === selectedId) ?? null,
     [meetings, selectedId]
@@ -124,6 +145,15 @@ export default function MeetingsPage() {
               <LayoutGrid className="h-3.5 w-3.5" />
               Calendar
             </Button>
+            <Button
+              variant={view === 'threads' ? 'default' : 'ghost'}
+              size="sm"
+              onClick={() => setView('threads')}
+              className="h-7 gap-1.5 px-3 text-xs"
+            >
+              <GitBranch className="h-3.5 w-3.5" />
+              Threads
+            </Button>
           </div>
           <Button variant="outline" onClick={refreshCloudMeetings}>
             <RefreshCw className="h-4 w-4" />
@@ -138,25 +168,27 @@ export default function MeetingsPage() {
         </div>
       )}
 
-      <div className="grid shrink-0 gap-3 border-b border-border/50 bg-background/30 px-6 py-4 md:grid-cols-[1.5fr_1fr_1fr_1fr_1fr]">
-        <label className="surface-subtle flex h-10 items-center gap-2 rounded-xl px-3 text-sm">
-          <Search className="h-4 w-4 text-muted-foreground" />
-          <input value={search} onChange={event => setSearch(event.target.value)} placeholder="Search transcripts or MOMs..." className="min-w-0 flex-1 bg-transparent outline-none" />
-        </label>
-        <select value={platform} onChange={event => setPlatform(event.target.value)} className="surface-subtle h-10 rounded-xl px-3 text-sm">
-          <option value="all">All platforms</option>
-          {platforms.map(item => <option key={item} value={item}>{item}</option>)}
-        </select>
-        <select value={attendee} onChange={event => setAttendee(event.target.value)} className="surface-subtle h-10 rounded-xl px-3 text-sm">
-          <option value="all">All attendees</option>
-          {attendees.map(item => <option key={item} value={item}>{item}</option>)}
-        </select>
-        <label className="surface-subtle flex h-10 items-center gap-2 rounded-xl px-3 text-sm">
-          <Calendar className="h-4 w-4 text-muted-foreground" />
-          <input type="date" value={fromDate} onChange={event => setFromDate(event.target.value)} className="min-w-0 bg-transparent outline-none" />
-        </label>
-        <input type="date" value={toDate} onChange={event => setToDate(event.target.value)} className="surface-subtle h-10 rounded-xl px-3 text-sm outline-none" />
-      </div>
+      {view !== 'threads' && (
+        <div className="grid shrink-0 gap-3 border-b border-border/50 bg-background/30 px-6 py-4 md:grid-cols-[1.5fr_1fr_1fr_1fr_1fr]">
+          <label className="surface-subtle flex h-10 items-center gap-2 rounded-xl px-3 text-sm">
+            <Search className="h-4 w-4 text-muted-foreground" />
+            <input value={search} onChange={event => setSearch(event.target.value)} placeholder="Search transcripts or MOMs..." className="min-w-0 flex-1 bg-transparent outline-none" />
+          </label>
+          <select value={platform} onChange={event => setPlatform(event.target.value)} className="surface-subtle h-10 rounded-xl px-3 text-sm">
+            <option value="all">All platforms</option>
+            {platforms.map(item => <option key={item} value={item}>{item}</option>)}
+          </select>
+          <select value={attendee} onChange={event => setAttendee(event.target.value)} className="surface-subtle h-10 rounded-xl px-3 text-sm">
+            <option value="all">All attendees</option>
+            {attendees.map(item => <option key={item} value={item}>{item}</option>)}
+          </select>
+          <label className="surface-subtle flex h-10 items-center gap-2 rounded-xl px-3 text-sm">
+            <Calendar className="h-4 w-4 text-muted-foreground" />
+            <input type="date" value={fromDate} onChange={event => setFromDate(event.target.value)} className="min-w-0 bg-transparent outline-none" />
+          </label>
+          <input type="date" value={toDate} onChange={event => setToDate(event.target.value)} className="surface-subtle h-10 rounded-xl px-3 text-sm outline-none" />
+        </div>
+      )}
 
       {view === 'calendar' && (
         <CalendarView
@@ -230,7 +262,51 @@ export default function MeetingsPage() {
                         <div className="flex items-start justify-between gap-3 pl-3">
                           <div className="min-w-0 flex-1">
                             <div className="flex flex-wrap items-center gap-2.5">
-                              <h2 className="line-clamp-1 text-[15px] font-semibold tracking-tight text-foreground/92">{meeting.title}</h2>
+                              {editingTitleId === meeting.id ? (
+                                <div className="flex items-center gap-1 flex-1 min-w-0" onClick={e => e.stopPropagation()} onKeyDown={e => e.stopPropagation()}>
+                                  <input
+                                    value={editTitleValue}
+                                    onChange={e => setEditTitleValue(e.target.value)}
+                                    onKeyDown={e => {
+                                      e.stopPropagation()
+                                      if (e.key === 'Enter') saveMeetingTitle(e, meeting.id)
+                                      if (e.key === 'Escape') setEditingTitleId(null)
+                                    }}
+                                    className="bg-background/80 text-foreground border border-primary/30 rounded-lg px-2 py-0.5 text-[14px] focus:outline-none focus:border-primary w-full max-w-xs h-7"
+                                    autoFocus
+                                  />
+                                  <Button
+                                    variant="ghost"
+                                    size="icon"
+                                    onClick={(e) => saveMeetingTitle(e, meeting.id)}
+                                    className="h-6 w-6 shrink-0 text-emerald-400 hover:text-emerald-300 hover:bg-emerald-500/10"
+                                    title="Save title"
+                                  >
+                                    <Check className="h-3.5 w-3.5" />
+                                  </Button>
+                                  <Button
+                                    variant="ghost"
+                                    size="icon"
+                                    onClick={(e) => { e.stopPropagation(); setEditingTitleId(null) }}
+                                    className="h-6 w-6 shrink-0 text-red-400 hover:text-red-300 hover:bg-red-500/10"
+                                    title="Cancel"
+                                  >
+                                    <X className="h-3.5 w-3.5" />
+                                  </Button>
+                                </div>
+                              ) : (
+                                <div className="flex items-center gap-1.5 min-w-0">
+                                  <h2 className="line-clamp-1 text-[15px] font-semibold tracking-tight text-foreground/92">{meeting.title}</h2>
+                                  <button
+                                    type="button"
+                                    onClick={(e) => startEditingTitle(e, meeting.id, meeting.title)}
+                                    className="opacity-0 group-hover:opacity-60 hover:!opacity-100 transition-opacity p-0.5 text-muted-foreground hover:text-primary shrink-0"
+                                    title="Rename meeting"
+                                  >
+                                    <Pencil className="h-3.5 w-3.5" />
+                                  </button>
+                                </div>
+                              )}
                               <CloudStatus meeting={meeting} />
                               <Badge variant="outline" className="rounded-full">{meeting.platform || 'Unknown'}</Badge>
                               {meeting.meetingType && meeting.meetingType !== 'general' && (
@@ -325,6 +401,10 @@ export default function MeetingsPage() {
           })}
         </div>
       </ScrollArea>
+      )}
+
+      {view === 'threads' && (
+        <ThreadsWorkspace onOpenMeeting={setSelectedId} />
       )}
     </div>
   )
@@ -769,14 +849,14 @@ function AIChatPanel({ meeting, transcriptText, onClose }: { meeting: MeetingRec
       </div>
 
       {mode === 'chat'
-        ? <MeetingTextChatPane meeting={meeting} transcriptText={transcriptText} />
+        ? <MeetingTextChatPane meeting={meeting} />
         : <MeetingLiveVoicePane meeting={meeting} transcriptText={transcriptText} />
       }
     </div>
   )
 }
 
-function MeetingTextChatPane({ meeting, transcriptText }: { meeting: MeetingRecord; transcriptText: string }) {
+function MeetingTextChatPane({ meeting }: { meeting: MeetingRecord }) {
   const [messages, setMessages] = useState<ChatMessage[]>([])
   const [input, setInput] = useState('')
   const [isStreaming, setIsStreaming] = useState(false)
@@ -786,23 +866,6 @@ function MeetingTextChatPane({ meeting, transcriptText }: { meeting: MeetingReco
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
   }, [messages])
-
-  const systemInstruction = [
-    'You are FI MOM meeting assistant.',
-    'Answer using ONLY the transcript and meeting metadata provided below.',
-    'Be concise, accurate, and specific. Cite speaker names when relevant.',
-    'If the answer is not present, say: This was not discussed in the meeting.',
-    'Do not infer decisions, owners, deadlines, or facts not explicitly present.',
-    '',
-    `Meeting: ${meeting.title}`,
-    `Date: ${new Date(meeting.startedAt ?? meeting.createdAt).toLocaleString()}`,
-    `Participants: ${meeting.speakers.join(', ') || 'Unknown'}`,
-    '',
-    'MEETING TRANSCRIPT:',
-    '---',
-    transcriptText.slice(0, 12000),
-    '---',
-  ].join('\n')
 
   const sendMessage = async () => {
     const text = input.trim()
@@ -816,8 +879,44 @@ function MeetingTextChatPane({ meeting, transcriptText }: { meeting: MeetingReco
 
     const prompt = history.map(m => `${m.role === 'user' ? 'Human' : 'Assistant'}: ${m.content}`).join('\n\n')
 
+    // Context Retrieval: Run local RAG over meeting.segments
+    const relevantSegments = retrieveRelevantSegments(meeting.segments || [], text, 25)
+    const formattedSegments = formatSegmentsForAi(relevantSegments)
+    const wasTruncated = (meeting.segments || []).length > relevantSegments.length
+
+    // Construct meeting summary if present
+    const summaryParts: string[] = []
+    if (meeting.summary) {
+      if (meeting.summary.keyDiscussion?.length) summaryParts.push(`Key Discussions:\n- ${meeting.summary.keyDiscussion.join('\n- ')}`)
+      if (meeting.summary.decisions?.length) summaryParts.push(`Decisions:\n- ${meeting.summary.decisions.join('\n- ')}`)
+      if (meeting.summary.blockers?.length) summaryParts.push(`Blockers:\n- ${meeting.summary.blockers.join('\n- ')}`)
+      if (meeting.summary.nextSteps?.length) summaryParts.push(`Next Steps:\n- ${meeting.summary.nextSteps.join('\n- ')}`)
+    }
+    const summaryContext = summaryParts.length > 0
+      ? `MEETING SUMMARY:\n${summaryParts.join('\n\n')}\n\n`
+      : ''
+
+    const systemInstruction = [
+      'You are FI MOM meeting assistant.',
+      'Answer using ONLY the transcript segments and meeting metadata provided below.',
+      'Be concise, accurate, and specific. Cite speaker names and timestamps when relevant.',
+      'If the answer is not present in the segments, say: This was not discussed in the meeting.',
+      'Do not infer decisions, owners, deadlines, or facts not explicitly present.',
+      '',
+      `Meeting: ${meeting.title}`,
+      `Date: ${new Date(meeting.startedAt ?? meeting.createdAt).toLocaleString()}`,
+      `Participants: ${meeting.speakers.join(', ') || 'Unknown'}`,
+      '',
+      summaryContext,
+      'MEETING TRANSCRIPT EXCERPTS:',
+      '---',
+      wasTruncated ? '[Showing relevant excerpts of transcript only]' : '',
+      formattedSegments,
+      '---',
+    ].filter(Boolean).join('\n')
+
     try {
-      await streamLLM(prompt, { systemInstruction, temperature: 0.4, maxOutputTokens: 1024 }, delta => {
+      await streamLLM(prompt, { systemInstruction, temperature: 0.4, maxOutputTokens: 1024, providerOverride: 'gemini' }, delta => {
         setMessages(prev => {
           const updated = [...prev]
           updated[updated.length - 1] = {
@@ -1785,4 +1884,354 @@ function getMeetingPreview(meeting: MeetingRecord) {
   const joined = meeting.segments.slice(0, 3).map(segment => `${segment.speakerName}: ${segment.text}`).join(' ')
   const text = joined || meeting.transcriptText || 'No transcript preview available.'
   return text.length > 180 ? `${text.slice(0, 177)}...` : text
+}
+
+interface ThreadsWorkspaceProps {
+  onOpenMeeting: (meetingId: string) => void
+}
+
+export function ThreadsWorkspace({ onOpenMeeting }: ThreadsWorkspaceProps) {
+  const { threads, activeThreadId, setActiveThreadId, createThread, deleteThread } = useThreadStore()
+  const [showCreateModal, setShowCreateModal] = useState(false)
+  const [newTitle, setNewTitle] = useState('')
+  const [newDesc, setNewDesc] = useState('')
+  const [chatOpen, setChatOpen] = useState(false)
+
+  const activeThread = useMemo(() => {
+    return threads.find(t => t.id === activeThreadId) || null
+  }, [threads, activeThreadId])
+
+  const handleCreate = (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!newTitle.trim()) return
+    const id = createThread(newTitle.trim(), newDesc.trim())
+    setActiveThreadId(id)
+    setNewTitle('')
+    setNewDesc('')
+    setShowCreateModal(false)
+  }
+
+  return (
+    <div className="flex flex-1 min-h-0 overflow-hidden bg-[#020617] text-white">
+      {/* Sidebar: Threads list */}
+      <div className="w-80 border-r border-white/10 flex flex-col shrink-0 bg-[#090d16]/80 backdrop-blur-md">
+        <div className="p-4 border-b border-white/10 flex items-center justify-between">
+          <h2 className="text-sm font-semibold tracking-wide uppercase text-white/70">Meeting Threads</h2>
+          <Button 
+            onClick={() => setShowCreateModal(true)} 
+            size="sm" 
+            className="h-8 gap-1 text-xs px-2.5 bg-primary/20 border border-primary/30 text-white hover:bg-primary/30"
+          >
+            <Plus className="h-3.5 w-3.5" />
+            New Thread
+          </Button>
+        </div>
+
+        <ScrollArea className="flex-1 min-h-0">
+          <div className="p-3 space-y-2">
+            {threads.length === 0 ? (
+              <div className="text-center py-8 text-xs text-white/40">
+                No threads created yet. Create one to group related meetings.
+              </div>
+            ) : (
+              threads.map(t => {
+                const isActive = t.id === activeThreadId
+                return (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => {
+                      setActiveThreadId(t.id)
+                      setChatOpen(false)
+                    }}
+                    className={`w-full text-left p-3.5 rounded-xl border transition-all duration-200 flex flex-col gap-1.5 ${
+                      isActive 
+                        ? 'border-primary bg-primary/10 shadow-[0_0_12px_rgba(139,92,246,0.15)] text-white' 
+                        : 'border-white/5 bg-white/2 hover:border-white/10 hover:bg-white/5 text-white/80'
+                    }`}
+                  >
+                    <div className="font-semibold text-xs truncate w-full">{t.title}</div>
+                    {t.description && (
+                      <div className="text-[11px] text-white/50 line-clamp-1">{t.description}</div>
+                    )}
+                    <div className="flex items-center gap-3 mt-1 text-[9px] text-white/40 font-medium">
+                      <span>{t.nodes?.length || 0} nodes</span>
+                      <span className="w-1.5 h-1.5 rounded-full bg-white/20" />
+                      <span>{t.links?.length || 0} links</span>
+                    </div>
+                  </button>
+                )
+              })
+            )}
+          </div>
+        </ScrollArea>
+      </div>
+
+      {/* Main Board View */}
+      <div className="flex-1 flex flex-col min-h-0 relative">
+        {activeThread ? (
+          <div className="flex-1 flex flex-col min-h-0">
+            {/* Thread Header */}
+            <div className="glass border-b border-white/10 px-6 py-4 flex items-center justify-between shrink-0 z-10">
+              <div className="min-w-0">
+                <div className="flex items-center gap-2">
+                  <h2 className="text-base font-bold text-white truncate">{activeThread.title}</h2>
+                  <Badge variant="outline" className="px-1.5 py-0 h-4.5 text-[9px] border-white/15 bg-white/5 text-white/80">
+                    Thread Board
+                  </Badge>
+                </div>
+                {activeThread.description && (
+                  <p className="text-xs text-white/60 truncate mt-0.5">{activeThread.description}</p>
+                )}
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <Button 
+                  variant={chatOpen ? 'default' : 'outline'} 
+                  size="sm"
+                  onClick={() => setChatOpen(!chatOpen)}
+                  className="h-8 gap-1.5 text-xs"
+                >
+                  <Bot className="h-3.5 w-3.5" />
+                  Ask Thread AI
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  onClick={() => {
+                    if (confirm('Are you sure you want to delete this thread? All nodes and visual links will be lost.')) {
+                      deleteThread(activeThread.id)
+                    }
+                  }}
+                  className="h-8 w-8 text-red-400 hover:text-white hover:bg-red-500/20"
+                  title="Delete Thread"
+                >
+                  <Trash2 className="h-4 w-4" />
+                </Button>
+              </div>
+            </div>
+
+            {/* Content Split: Canvas + AI Chat panel */}
+            <div className="flex-1 flex min-h-0 overflow-hidden relative">
+              <MindmapCanvas threadId={activeThread.id} onOpenMeeting={onOpenMeeting} />
+
+              {chatOpen && (
+                <div className="w-[380px] border-l border-white/10 shrink-0 flex flex-col h-full bg-[#0b1329] z-20">
+                  <ThreadChatPanel threadId={activeThread.id} onClose={() => setChatOpen(false)} />
+                </div>
+              )}
+            </div>
+          </div>
+        ) : (
+          <div className="flex-1 flex flex-col items-center justify-center text-center p-8 bg-[#030712]">
+            <div className="h-16 w-16 rounded-3xl bg-primary/10 flex items-center justify-center text-primary mb-4 border border-primary/20">
+              <GitBranch className="h-7 w-7" />
+            </div>
+            <h3 className="text-sm font-semibold text-white">No Thread Selected</h3>
+            <p className="text-xs text-white/50 max-w-sm mt-1 mb-6 leading-relaxed">
+              Create a new thread or select one from the sidebar to group, link, and converse with a sequence of meetings.
+            </p>
+            <Button onClick={() => setShowCreateModal(true)} size="sm" className="bg-primary hover:bg-primary/90 text-white font-medium text-xs rounded-xl h-9">
+              <Plus className="h-4 w-4 mr-1.5" /> Create New Thread
+            </Button>
+          </div>
+        )}
+      </div>
+
+      {/* Create Thread Modal */}
+      {showCreateModal && (
+        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-md flex items-center justify-center p-4">
+          <div className="w-full max-w-md rounded-2xl border border-white/10 bg-[#0f172a] p-6 shadow-soft-lg animate-in fade-in zoom-in-95 duration-150 text-white">
+            <div className="flex items-center justify-between mb-4">
+              <h3 className="text-base font-semibold text-white">Create New Thread</h3>
+              <Button variant="ghost" size="icon" className="h-8 w-8 text-white/60 hover:text-white" onClick={() => setShowCreateModal(false)}>
+                <X className="h-4 w-4" />
+              </Button>
+            </div>
+
+            <form onSubmit={handleCreate} className="space-y-4">
+              <div>
+                <label className="block text-xs font-semibold text-white/70 mb-1">Thread Title</label>
+                <input 
+                  type="text"
+                  required
+                  placeholder="e.g. Requirement Gathering Phase"
+                  value={newTitle}
+                  onChange={e => setNewTitle(e.target.value)}
+                  className="w-full h-10 px-3 rounded-xl border border-white/10 bg-white/5 text-sm text-white placeholder-white/30 focus:outline-none focus:border-primary/80 focus:ring-1 focus:ring-primary/80"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-white/70 mb-1">Description (Optional)</label>
+                <textarea 
+                  placeholder="Summarize the goal of these connected sessions..."
+                  value={newDesc}
+                  onChange={e => setNewDesc(e.target.value)}
+                  rows={3}
+                  className="w-full p-3 rounded-xl border border-white/10 bg-white/5 text-sm text-white placeholder-white/30 focus:outline-none focus:border-primary/80 focus:ring-1 focus:ring-primary/80 resize-none"
+                />
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <Button type="button" variant="ghost" className="text-xs text-white/70 hover:text-white" onClick={() => setShowCreateModal(false)}>
+                  Cancel
+                </Button>
+                <Button type="submit" size="sm" className="bg-primary hover:bg-primary/90 text-white text-xs px-4">
+                  Create Thread
+                </Button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
+
+interface ThreadChatPanelProps {
+  threadId: string
+  onClose: () => void
+}
+
+export function ThreadChatPanel({ threadId, onClose }: ThreadChatPanelProps) {
+  const { threads } = useThreadStore()
+  const { meetings } = useMeetingStore()
+  const [messages, setMessages] = useState<ChatMessage[]>([])
+  const [input, setInput] = useState('')
+  const [isStreaming, setIsStreaming] = useState(false)
+  const chatScrollRef = useRef<HTMLDivElement>(null)
+
+  const thread = threads.find(t => t.id === threadId)
+
+  const threadMeetings = useMemo(() => {
+    if (!thread) return []
+    const meetingIds = thread.nodes.map(n => n.meetingId).filter(Boolean) as string[]
+    return meetings.filter(m => meetingIds.includes(m.id))
+  }, [thread, meetings])
+
+  const threadMeetingCount = threadMeetings.length
+
+  // Auto scroll
+  useEffect(() => {
+    if (chatScrollRef.current) {
+      chatScrollRef.current.scrollIntoView({ behavior: 'smooth' })
+    }
+  }, [messages])
+
+  const handleSend = async (e: React.FormEvent) => {
+    e.preventDefault()
+    const text = input.trim()
+    if (!text || isStreaming) return
+
+    setInput('')
+    setMessages(prev => [...prev, { role: 'user', content: text }])
+    setIsStreaming(true)
+
+    // Add temporary AI message turn
+    setMessages(prev => [...prev, { role: 'assistant', content: '' }])
+
+    try {
+      await streamThreadAiAnswer(threadMeetings, text, (delta) => {
+        setMessages(prev => {
+          const next = [...prev]
+          const last = next[next.length - 1]
+          if (last && last.role === 'assistant') {
+            last.content += delta
+          }
+          return next
+        })
+      })
+    } catch (err) {
+      setMessages(prev => {
+        const next = [...prev]
+        const last = next[next.length - 1]
+        if (last && last.role === 'assistant') {
+          last.content = err instanceof Error ? err.message : String(err)
+        }
+        return next
+      })
+    } finally {
+      setIsStreaming(false)
+    }
+  }
+
+  return (
+    <div className="flex flex-col h-full bg-[#0a1122]/90 backdrop-blur-md text-white">
+      {/* Panel Header */}
+      <div className="shrink-0 border-b border-white/10 px-4 py-3 flex items-center justify-between bg-[#0e172a]">
+        <div className="flex items-center gap-2">
+          <Bot className="h-4 w-4 text-primary" />
+          <div>
+            <h3 className="text-xs font-semibold text-white">Thread AI Context</h3>
+            <p className="text-[10px] text-white/50">{threadMeetingCount} meetings linked</p>
+          </div>
+        </div>
+        <Button variant="ghost" size="icon" className="h-7 w-7 text-white/60 hover:text-white" onClick={onClose}>
+          <X className="h-3.5 w-3.5" />
+        </Button>
+      </div>
+
+      {/* Chat Messages */}
+      <ScrollArea className="flex-1 min-h-0">
+        <div className="p-4 space-y-4">
+          {messages.length === 0 ? (
+            <div className="text-center py-8 px-4">
+              <div className="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-primary/10 text-primary mb-3 border border-primary/20">
+                <Sparkles className="h-4 w-4" />
+              </div>
+              <p className="text-xs font-semibold text-white/90">Ask anything about this thread</p>
+              <p className="text-[10px] text-white/50 mt-1 max-w-xs mx-auto leading-relaxed">
+                Gemini will search across all transcripts from the {threadMeetingCount} connected meetings to find answers, track requirements, or identify decisions.
+              </p>
+            </div>
+          ) : (
+            messages.map((m, idx) => {
+              const isUser = m.role === 'user'
+              return (
+                <div key={idx} className={`flex gap-2.5 ${isUser ? 'justify-end' : 'justify-start'}`}>
+                  {!isUser && (
+                    <div className="h-6 w-6 rounded-full bg-primary/10 border border-primary/20 flex items-center justify-center text-primary shrink-0 text-[10px] font-bold">
+                      AI
+                    </div>
+                  )}
+                  <div className={`flex flex-col max-w-[85%] ${isUser ? 'items-end' : 'items-start'}`}>
+                    <div className={`rounded-xl px-3 py-2 text-xs leading-relaxed ${
+                      isUser 
+                        ? 'bg-primary text-primary-foreground rounded-tr-none' 
+                        : 'bg-white/5 border border-white/10 text-white/90 rounded-tl-none'
+                    }`}>
+                      {m.content ? m.content : (
+                        <span className="flex items-center gap-1 text-[10px] text-white/40">
+                          <Loader2 className="h-3 w-3 animate-spin" /> Thinking...
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              )
+            })
+          )}
+          <div ref={chatScrollRef} />
+        </div>
+      </ScrollArea>
+
+      {/* Message Input Form */}
+      <form onSubmit={handleSend} className="shrink-0 p-3 border-t border-white/10 bg-[#0c1324] flex gap-2">
+        <input
+          type="text"
+          value={input}
+          onChange={e => setInput(e.target.value)}
+          placeholder={threadMeetingCount === 0 ? "Link meetings first..." : "Ask Gemini about thread..."}
+          disabled={threadMeetingCount === 0 || isStreaming}
+          className="flex-1 h-9 px-3 rounded-xl border border-white/10 bg-white/5 text-xs text-white placeholder-white/30 focus:outline-none focus:border-primary/80 focus:ring-1 focus:ring-primary/80 disabled:opacity-50"
+        />
+        <Button 
+          type="submit" 
+          size="icon" 
+          disabled={!input.trim() || isStreaming || threadMeetingCount === 0}
+          className="h-9 w-9 bg-primary hover:bg-primary/90 text-primary-foreground disabled:opacity-50"
+        >
+          <Send className="h-3.5 w-3.5" />
+        </Button>
+      </form>
+    </div>
+  )
 }

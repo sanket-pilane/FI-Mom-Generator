@@ -43,7 +43,7 @@ pub fn run() {
             });
 
             let quit_i = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
-            let show_i = MenuItem::with_id(app, "show", "Show FI MOM", true, None::<&str>)?;
+            let show_i = MenuItem::with_id(app, "show", "Show Meeting 360", true, None::<&str>)?;
             let menu = Menu::with_items(app, &[&show_i, &quit_i])?;
 
             let _tray = TrayIconBuilder::new()

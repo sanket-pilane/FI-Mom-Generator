@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { AlarmClock, Briefcase, GitBranch, Users, BookOpen } from 'lucide-react'
 import { useSettingsStore } from '../store/settingsStore'
+import { useThreadStore } from '../store/threadStore'
 import type { MeetingType } from '../store/transcriptStore'
 import type { BAContext } from '../store/baStore'
 
@@ -42,6 +43,7 @@ const EMPTY_BA_CONTEXT: BAContext = {
 
 export function SetupModal({ open, onOpenChange, onStart, initialAttendees = [] }: Props) {
   const settings = useSettingsStore()
+  const { threads, activeThreadId, setActiveThreadId } = useThreadStore()
   const [meetingType, setMeetingType] = useState<MeetingType>('general')
   const [baContext, setBAContext] = useState<BAContext>(EMPTY_BA_CONTEXT)
   const [attendees, setAttendees] = useState(settings.defaultAttendees)
@@ -49,6 +51,13 @@ export function SetupModal({ open, onOpenChange, onStart, initialAttendees = [] 
   const [extraTerms, setExtraTerms] = useState(settings.domainTerms.join(', '))
   const [newName, setNewName] = useState('')
   const [newRole, setNewRole] = useState('')
+  const [selectedThreadId, setSelectedThreadId] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (open) {
+      setSelectedThreadId(activeThreadId)
+    }
+  }, [open, activeThreadId])
 
   useEffect(() => {
     if (!open || initialAttendees.length === 0) return
@@ -77,6 +86,7 @@ export function SetupModal({ open, onOpenChange, onStart, initialAttendees = [] 
   }
 
   const handleStart = () => {
+    setActiveThreadId(selectedThreadId)
     const domainTerms = extraTerms.split(',').map(t => t.trim()).filter(Boolean)
     const keyterms = [
       ...attendees.map(a => a.name),
@@ -221,6 +231,20 @@ export function SetupModal({ open, onOpenChange, onStart, initialAttendees = [] 
           <div>
             <Label className="mb-1 block text-sm">Topic / project name</Label>
             <Input placeholder="e.g. Q4 FSD Review" value={topic} onChange={e => setTopic(e.target.value)} />
+          </div>
+
+          <div>
+            <Label className="mb-1 block text-sm">Meeting Thread (Optional)</Label>
+            <select
+              value={selectedThreadId || ''}
+              onChange={e => setSelectedThreadId(e.target.value || null)}
+              className="flex h-10 w-full rounded-xl border border-input bg-background/50 px-3 py-2 text-sm ring-offset-background file:border-0 file:bg-transparent file:text-sm file:font-medium placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <option value="">-- No Thread --</option>
+              {threads.map(t => (
+                <option key={t.id} value={t.id}>{t.title}</option>
+              ))}
+            </select>
           </div>
 
           <div>

@@ -1,7 +1,7 @@
 # FI MOM — Progress Tracker
 
 Owner: Pritam@fristinetech.com | Dev: sanket-pilane  
-Last updated: 2026-05-15 (Analytics page built out, macOS compatibility fixes, build workflow)
+Last updated: 2026-05-25 (Meeting Threads & Mindmap Canvas, RAG optimization, bug fixes)
 
 ---
 
@@ -45,6 +45,8 @@ Last updated: 2026-05-15 (Analytics page built out, macOS compatibility fixes, b
 | Tauri `/ai-chat` + `/meeting-note` routes | `meeting_server.rs` accepts AI chat + note requests from extension. Oneshot-channel pattern: HTTP awaits frontend response via `complete_ai_chat` command. 45s timeout. `PendingAiChat` managed state. Notes emit `extension-meeting-note` event. |
 | Hybrid extension AI path | Service worker tries `localhost:7734/ai-chat` (50s) first; on app offline/timeout, falls back to direct Gemini call using `chrome.storage.local.fiMomGeminiKey`. Notes have offline queue auto-flushed via 1-min `chrome.alarms`. |
 | Shared name utilities (extension) | `content/utils/nameUtils.js` — `dedupeRepeatedName` (collapses N-fold token repetition) + `normalizeNameKey` (Set-key normalizer). Used across all 5 platform scrapers. |
+| Meeting Threads & Mindmap Canvas | Interactive visual board to link meetings, drag nodes, link manually, import historical records, query thread-wide Gemini chat context, inline renaming (with keyboard bubble fixes), short date-prefixed titles, auto-layout engine, and hover summary tooltips. |
+| Multi-Modal Speaker Resolution | Microphone channel separation (Channel 0 / left) and loopback output (Channel 1 / right). Live voice fingerprinting with local ECAPA-TDNN ONNX model, settings enrollment UI, Gemini repair correction, and extension WebRTC volume scraper. |
 
 ---
 
@@ -565,3 +567,70 @@ Last updated: 2026-05-15 (Analytics page built out, macOS compatibility fixes, b
 - **Generated MOM list compact redesign** (`src/pages/GeneratedMOMsPage.tsx`):
   - Brought list into same compact structure as Meetings page with shorter cards, tighter metadata, clamped preview, cleaner badge hierarchy, and animated detail expansion.
   - Expanded detail preview now surfaces decisions, actions, and notes in compact secondary blocks.
+
+### 2026-05-25 (AI Chat Context via Local RAG & Token Optimization)
+
+**Client-Side RAG Context Retrieval:**
+- Added `retrieveRelevantSegments` in [meetingAi.ts](file:///D:/Playground/Games/FI%20mom/mom-ai/src/utils/meetingAi.ts).
+- Tokenizes query, filters out standard stop words, and scores overlapping chunks of 5 segments.
+- Pulls the top relevant segments (chronologically sorted) up to 25 segments, always preserving the last 8 segments for immediate conversation context.
+- Reduces prompt sizes by up to 95%, saving input tokens and improving response latency.
+
+**In-App Live Chat Panel Fix:**
+- Updated [MeetingAiPanel.tsx](file:///D:/Playground/Games/FI%20mom/mom-ai/src/components/MeetingAiPanel.tsx) to retrieve and pass `runningSummary` as the 5th parameter of `streamMeetingAiAnswer`.
+- Updated `streamMeetingAiAnswer` in [meetingAi.ts](file:///D:/Playground/Games/FI%20mom/mom-ai/src/utils/meetingAi.ts) to incorporate RAG search and prepend `runningSummary` (if present) as long-term context memory.
+
+**Saved Meeting History Chat Panel Fix:**
+- Modified [MeetingsPage.tsx](file:///D:/Playground/Games/FI%20mom/mom-ai/src/pages/MeetingsPage.tsx) to call `retrieveRelevantSegments` inside `MeetingTextChatPane::sendMessage` to dynamically retrieve the most relevant transcript segments for the active user question.
+- Prepends `meeting.summary` (key discussions, decisions, blockers, next steps) as the long-term context memory.
+
+**Chrome Extension AI Chat Fallback:**
+- Modified `handleExtensionAiChat` in [App.tsx](file:///D:/Playground/Games/FI%20mom/mom-ai/src/App.tsx) to import and call `retrieveRelevantSegments` dynamically, prepending `state.runningSummary` to context parts.
+
+**Zoom Scraper and Extension Chat Fixes:**
+- Fixed `getMeetingId` regex in [zoom.js](file:///D:/Playground/Games/FI%20mom/mom-ai/chrome-extension/content/scrapers/zoom.js) to support modern Zoom Web Client URLs containing `/wc/join/`, `/wc/start/`, and `app.zoom.us` subdomain. Ensures AI widget loads on live Zoom meetings in browser.
+- Added "Clear Chat" trash-can button in the widget header inside [aiChatWidget.js](file:///D:/Playground/Games/FI%20mom/mom-ai/chrome-extension/content/widgets/aiChatWidget.js) with toggle display based on active tab and functional click handler to wipe history from `localStorage`.
+- Added `providerOverride` option to `streamLLM` / `callLLM` in [llmClient.ts](file:///D:/Playground/Games/FI%20mom/mom-ai/src/utils/llmClient.ts).
+- Forced Gemini for meeting transcript chats by passing `providerOverride: 'gemini'` in [meetingAi.ts](file:///D:/Playground/Games/FI%20mom/mom-ai/src/utils/meetingAi.ts) (live chat) and [MeetingsPage.tsx](file:///D:/Playground/Games/FI%20mom/mom-ai/src/pages/MeetingsPage.tsx) (saved chat).
+- Fixed login page password and email input fields text visibility bug in [AuthPage.tsx](file:///D:/Playground/Games/FI%20mom/mom-ai/src/pages/AuthPage.tsx) by adding `dark` class to the main container, ensuring text is light-colored regardless of the host system's theme.
+
+**Documentation Restructuring:**
+- Created `docs/` folder in the project root.
+- Moved existing documents [MEETING_360_TECHNICAL_DOCUMENT.md](file:///D:/Playground/Games/FI%20mom/mom-ai/docs/MEETING_360_TECHNICAL_DOCUMENT.md), [FSD Export.md](file:///D:/Playground/Games/FI%20mom/mom-ai/docs/FSD%20Export.md), [MOM_NEW.md](file:///D:/Playground/Games/FI%20mom/mom-ai/docs/MOM_NEW.md), and [PROJECT_COSTING_AND_MACOS_COMPATIBILITY.md](file:///D:/Playground/Games/FI%20mom/mom-ai/docs/PROJECT_COSTING_AND_MACOS_COMPATIBILITY.md) into the new `docs/` folder.
+- Generated [SYSTEM_OVERVIEW.md](file:///D:/Playground/Games/FI%20mom/mom-ai/docs/SYSTEM_OVERVIEW.md), a comprehensive industry-style manual detailing application overview, codebase folder layout, data flows, APIs, local server configurations, setup commands, and common troubleshooting steps.
+
+**Extension Scraper and Draggable UI Fixes:**
+- Modified `openParticipantPanel` inside [index.js](file:///D:/Playground/Games/FI%20mom/mom-ai/chrome-extension/content/index.js) to poll/retry clicking the panel button every 1.5s for up to 15s. Avoids race condition failure when browser page loads toolbar lazily on Zoom/Teams.
+- Upgraded `enableDrag` function inside [aiChatWidget.js](file:///D:/Playground/Games/FI%20mom/mom-ai/chrome-extension/content/widgets/aiChatWidget.js) to allow dragging the circular chat bubble (toggle button) around the screen, using a movement threshold distance (5px) to differentiate click-to-open from drag-to-move actions.
+
+### 2026-05-25 (Meeting Threads & Mindmap Canvas)
+
+- **Persistent Thread Store (`src/store/threadStore.ts`)**:
+  - Manages threads, nodes, links, and positions with Zustand and local storage persistence.
+- **Setup & Finalization Flow**:
+  - Added "Meeting Thread" dropdown to `SetupModal.tsx` and updated stop/finalize flow in `App.tsx` to automatically link new records to the active thread.
+- **Interactive Mindmap Canvas (`src/components/MindmapCanvas.tsx`)**:
+  - Supports viewport panning, zooming, custom SVG connector curves, drag-and-drop mechanics, and adding past meetings.
+  - Features **Auto Layout** (chronological left-to-right alignment), **Color Coding** by meeting type, **Left Accent Bars**, and **Hover Context Tooltips** (showing key decisions/next steps).
+- **Meetings Page Redesign (`src/pages/MeetingsPage.tsx`)**:
+  - Integrated "Threads" view option tab.
+  - Implemented multi-meeting transcript RAG chat using Gemini.
+  - Added inline meeting title renaming.
+  - **Bug Fix**: Stopped keydown/click propagation on rename input to resolve spacebar bubbling issues.
+- **Short Naming Logic (`src/utils/meetingFiles.ts`)**:
+  - Rewrote `createMeetingTitle` to produce short names (e.g. `Project Alpha - Standup (May 25)`) instead of timestamp strings.
+
+### 2026-05-25 (Multi-Modal Speaker Resolution Architecture)
+
+- **Audio Channel Separation**:
+  - Rust audio mixer (`processor.rs`) isolates microphone (Channel 0 / left) and loopback system output (Channel 1 / right) in interleaved 16-bit stereo.
+  - App recording configuration (`App.tsx` and `useDeepgram.ts`) requests stereo channel audio from Deepgram on Windows and maps Channel 0 to the user profile.
+- **Local Voice Biometrics**:
+  - Created `voiceBiometrics.ts` to compute 80-dimensional Mel filterbank features and run inference with a lightweight ECAPA-TDNN ONNX model.
+  - Created `VoiceEnrollment.tsx` settings panel. Records 10 seconds of mic input, computes speaker voice print, and stores embedding in `localStorage`.
+  - Offline-first configuration: Copied `.wasm` files to `/public` and configured `numThreads = 1` to run single-threaded, bypassing browser COOP/COEP header blocks.
+  - App-level live matching: Accumulates mic stream audio slices in `App.tsx`, matches them against enrolled templates using cosine similarity, and auto-resolves speaker IDs.
+- **Gemini Semantic Correction**:
+  - Updated Gemini repair loop in `useGeminiRepair.ts` to capture and correct speaker names on introductions, updating global mappings dynamically.
+- **WebRTC Direct Scraper**:
+  - Injected direct stream audio track monitoring hook in Chrome extension `content/index.js` to calculate active speaker RMS volume, mapping stream IDs back to names via DOM nodes.

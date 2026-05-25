@@ -11,6 +11,7 @@ import { Badge } from '@/components/ui/badge'
 import { Separator } from '@/components/ui/separator'
 import { useSettingsStore, type AppTheme, type LLMProvider } from '../store/settingsStore'
 import { normalizeApiKeyInput } from '../utils/apiKeys'
+import VoiceEnrollment from '../components/VoiceEnrollment'
 
 type SettingsTab = 'general' | 'ai' | 'audio' | 'meeting' | 'integrations' | 'appearance'
 
@@ -302,82 +303,85 @@ export default function SettingsPage() {
         )}
 
         {activeTab === 'audio' && (
-          <Card className="premium-glass">
-            <CardHeader className="pb-4">
-              <CardTitle className="text-lg tracking-tight">Audio</CardTitle>
-              <CardDescription>Transcription stream and confidence controls.</CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-6">
-              <SecretInput
-                label="Deepgram API Key"
-                placeholder="dg_..."
-                value={localDgKey}
-                visible={showDg}
-                onToggle={() => setShowDg(!showDg)}
-                onChange={setLocalDgKey}
-                onBlur={() => settings.updateSettings({
-                  deepgramApiKey: normalizeApiKeyInput(localDgKey, ['VITE_DEEPGRAM_API_KEY', 'DEEPGRAM_API_KEY'])
-                })}
-              />
-              <Separator />
-              <div className="space-y-3 rounded-lg border border-border bg-background p-3">
-                <div className="flex items-center justify-between gap-3">
-                  <div>
-                    <Label>Runtime requirements</Label>
-                    <p className="text-xs text-muted-foreground">Checks the installed machine for audio access and WebView2.</p>
-                  </div>
-                  <Button variant="outline" size="sm" onClick={loadDiagnostics} disabled={diagnosticsLoading}>
-                    <RefreshCw className={`h-3.5 w-3.5 ${diagnosticsLoading ? 'animate-spin' : ''}`} />
-                    Check
-                  </Button>
-                </div>
-
-                {diagnostics ? (
-                  <div className="space-y-2 text-sm">
-                    <DiagnosticRow
-                      ok={diagnostics.webview2_found}
-                      label="WebView2 runtime"
-                      detail={diagnostics.webview2_path || 'Not found in common install paths'}
-                    />
-                    <DiagnosticRow
-                      ok={diagnostics.microphone_found}
-                      label="Microphone"
-                      detail={diagnostics.microphone_name || 'No default microphone detected'}
-                    />
-                    <DiagnosticRow
-                      ok={diagnostics.output_device_count > 0}
-                      label="Speaker/system audio"
-                      detail={`${diagnostics.output_device_count} output device(s) detected`}
-                    />
-                    {diagnostics.output_devices.length > 0 && (
-                      <div className="max-h-24 overflow-y-auto rounded-md border border-border bg-card p-2 text-xs text-muted-foreground">
-                        {diagnostics.output_devices.map(device => (
-                          <div key={device} className="truncate">{device}</div>
-                        ))}
-                      </div>
-                    )}
-                    <p className="text-xs text-muted-foreground">{diagnostics.microphone_note}</p>
-                  </div>
-                ) : (
-                  <p className="text-xs text-muted-foreground">Run the check on the installed app to verify machine access.</p>
-                )}
-              </div>
-              <Separator />
-              <div className="space-y-1.5">
-                <Label>Confidence threshold: {settings.confidenceThreshold}</Label>
-                <input
-                  type="range"
-                  min="0.5"
-                  max="1"
-                  step="0.05"
-                  value={settings.confidenceThreshold}
-                  onChange={e => settings.updateSettings({ confidenceThreshold: parseFloat(e.target.value) })}
-                  className="w-full"
+          <div className="space-y-6">
+            <Card className="premium-glass">
+              <CardHeader className="pb-4">
+                <CardTitle className="text-lg tracking-tight">Audio</CardTitle>
+                <CardDescription>Transcription stream and confidence controls.</CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-6">
+                <SecretInput
+                  label="Deepgram API Key"
+                  placeholder="dg_..."
+                  value={localDgKey}
+                  visible={showDg}
+                  onToggle={() => setShowDg(!showDg)}
+                  onChange={setLocalDgKey}
+                  onBlur={() => settings.updateSettings({
+                    deepgramApiKey: normalizeApiKeyInput(localDgKey, ['VITE_DEEPGRAM_API_KEY', 'DEEPGRAM_API_KEY'])
+                  })}
                 />
-                <p className="text-xs text-muted-foreground">Words below this score are flagged in the transcript.</p>
-              </div>
-            </CardContent>
-          </Card>
+                <Separator />
+                <div className="space-y-3 rounded-lg border border-border bg-background p-3">
+                  <div className="flex items-center justify-between gap-3">
+                    <div>
+                      <Label>Runtime requirements</Label>
+                      <p className="text-xs text-muted-foreground">Checks the installed machine for audio access and WebView2.</p>
+                    </div>
+                    <Button variant="outline" size="sm" onClick={loadDiagnostics} disabled={diagnosticsLoading}>
+                      <RefreshCw className={`h-3.5 w-3.5 ${diagnosticsLoading ? 'animate-spin' : ''}`} />
+                      Check
+                    </Button>
+                  </div>
+
+                  {diagnostics ? (
+                    <div className="space-y-2 text-sm">
+                      <DiagnosticRow
+                        ok={diagnostics.webview2_found}
+                        label="WebView2 runtime"
+                        detail={diagnostics.webview2_path || 'Not found in common install paths'}
+                      />
+                      <DiagnosticRow
+                        ok={diagnostics.microphone_found}
+                        label="Microphone"
+                        detail={diagnostics.microphone_name || 'No default microphone detected'}
+                      />
+                      <DiagnosticRow
+                        ok={diagnostics.output_device_count > 0}
+                        label="Speaker/system audio"
+                        detail={`${diagnostics.output_device_count} output device(s) detected`}
+                      />
+                      {diagnostics.output_devices.length > 0 && (
+                        <div className="max-h-24 overflow-y-auto rounded-md border border-border bg-card p-2 text-xs text-muted-foreground">
+                          {diagnostics.output_devices.map(device => (
+                            <div key={device} className="truncate">{device}</div>
+                          ))}
+                        </div>
+                      )}
+                      <p className="text-xs text-muted-foreground">{diagnostics.microphone_note}</p>
+                    </div>
+                  ) : (
+                    <p className="text-xs text-muted-foreground">Run the check on the installed app to verify machine access.</p>
+                  )}
+                </div>
+                <Separator />
+                <div className="space-y-1.5">
+                  <Label>Confidence threshold: {settings.confidenceThreshold}</Label>
+                  <input
+                    type="range"
+                    min="0.5"
+                    max="1"
+                    step="0.05"
+                    value={settings.confidenceThreshold}
+                    onChange={e => settings.updateSettings({ confidenceThreshold: parseFloat(e.target.value) })}
+                    className="w-full"
+                  />
+                  <p className="text-xs text-muted-foreground">Words below this score are flagged in the transcript.</p>
+                </div>
+              </CardContent>
+            </Card>
+            <VoiceEnrollment />
+          </div>
         )}
 
         {activeTab === 'meeting' && (

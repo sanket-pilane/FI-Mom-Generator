@@ -421,7 +421,7 @@ Document metadata:
 - Prepared for: Internal review and client-facing alignment
 - Version: 1.0
 - Date: ${today}
-- Prepared by: ${ctx.projectName ? ctx.projectName + ' / BA' : 'BA / FI MOM'}
+- Prepared by: ${ctx.projectName ? ctx.projectName + ' / BA' : 'BA / Meeting 360'}
 - Status: Draft
 
 Produce a JSON object conforming to this TypeScript schema:
@@ -513,7 +513,7 @@ function normalizeFSD(raw: unknown, ctx: BAContext): FSDDocument {
       preparedFor: String(docInfo.preparedFor || docInfo.prepared_for || 'Internal review'),
       version: String(docInfo.version || '1.0'),
       date: String(docInfo.date || new Date().toLocaleDateString('en-IN')),
-      preparedBy: String(docInfo.preparedBy || docInfo.prepared_by || 'BA / FI MOM'),
+      preparedBy: String(docInfo.preparedBy || docInfo.prepared_by || 'BA / Meeting 360'),
       status: String(docInfo.status || 'Draft'),
     },
     documentHistory: normalizeDocumentHistory(r.documentHistory ?? r.document_history),

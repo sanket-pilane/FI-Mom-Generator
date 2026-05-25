@@ -10,7 +10,7 @@ export const MOM_TEMPLATES: MOMTemplate[] = [
   {
     id: 'operation-team-doubts',
     name: 'Operation Team Doubts',
-    description: 'Default FI MOM format based on operation team doubt-resolution meetings.',
+    description: 'Default Meeting 360 format based on operation team doubt-resolution meetings.',
     agendaFocus: [
       'Clarification on missing fields',
       'Opportunity creation workflow',

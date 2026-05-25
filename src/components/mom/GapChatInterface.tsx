@@ -178,7 +178,7 @@ export function GapChatInterface() {
                   {message.role === 'user' ? <UserRound className="h-4 w-4" /> : <Bot className="h-4 w-4" />}
                 </div>
                 <div>
-                  {message.role === 'ai' && <div className="mb-1 text-[11px] font-medium text-muted-foreground">FI MOM</div>}
+                  {message.role === 'ai' && <div className="mb-1 text-[11px] font-medium text-muted-foreground">Meeting 360</div>}
                   <div className={`rounded-lg px-3 py-2 text-sm leading-5 ${message.role === 'user' ? 'bg-primary text-primary-foreground' : 'bg-muted text-foreground'}`}>
                     {message.role === 'user'
                       ? message.text
@@ -225,7 +225,7 @@ export function GapChatInterface() {
                 onKeyDown={event => {
                   if (event.key === 'Enter') submitAnswer(answer)
                 }}
-                placeholder={currentQuestion?.asked ? 'Type your answer...' : 'Waiting for FI MOM...'}
+                placeholder={currentQuestion?.asked ? 'Type your answer...' : 'Waiting for Meeting 360...'}
                 disabled={!currentQuestion?.asked}
                 className="h-9 flex-1 rounded-lg border border-border bg-background px-3 text-sm outline-none focus:border-primary disabled:opacity-60"
               />

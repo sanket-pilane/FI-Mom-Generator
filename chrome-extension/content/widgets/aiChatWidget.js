@@ -191,6 +191,9 @@ window.FiMom = window.FiMom || {};
           <div class="header" id="hdr">
             <h1>FI MOM Assistant</h1>
             <span class="status" id="status">·</span>
+            <button id="clearChat" title="Clear Chat" style="margin-right: 4px; display: ${initialState.tab === 'chat' ? 'flex' : 'none'};">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>
+            </button>
             <button id="close" title="Close">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M18 6L6 18M6 6l12 12"/></svg>
             </button>
@@ -218,8 +221,10 @@ window.FiMom = window.FiMom || {};
     const bubble = $('#bubble');
     const dotEl = $('#dot');
     const statusEl = $('#status');
+    const clearChatBtn = $('#clearChat');
     const content = $('#content');
     let activeTab = initialState.tab;
+    let hasDragged = false;
 
     function renderTab() {
       if (activeTab === 'chat') renderChat();
@@ -370,7 +375,13 @@ window.FiMom = window.FiMom || {};
       bubble.style.display = 'flex';
       saveState({ open: false });
     }
-    bubble.addEventListener('click', openPanel);
+    bubble.addEventListener('click', () => {
+      if (hasDragged) {
+        hasDragged = false;
+        return;
+      }
+      openPanel();
+    });
     $('#close').addEventListener('click', closePanel);
 
     shadow.querySelectorAll('.tabs button').forEach(btn => {
@@ -379,11 +390,19 @@ window.FiMom = window.FiMom || {};
         btn.classList.add('active');
         activeTab = btn.dataset.tab;
         saveState({ tab: activeTab });
+        clearChatBtn.style.display = activeTab === 'chat' ? 'flex' : 'none';
         renderTab();
       });
     });
 
-    // ── Drag header to reposition ──────────────────────────────────────────
+    clearChatBtn.addEventListener('click', () => {
+      if (activeTab === 'chat') {
+        saveHistory([]);
+        renderTab();
+      }
+    });
+
+    // ── Drag header / bubble to reposition ──────────────────────────────────
     (function enableDrag() {
       const hdr = $('#hdr');
       const root = $('.root');
@@ -393,25 +412,55 @@ window.FiMom = window.FiMom || {};
         root.style.bottom = saved.bottom + 'px';
       }
       let dragging = false, sx = 0, sy = 0, sr = 0, sb = 0;
+      let dragTarget = null; // 'hdr' or 'bubble'
+      let startX = 0, startY = 0;
+
       hdr.addEventListener('mousedown', (e) => {
         if (e.target.tagName === 'BUTTON') return;
-        dragging = true; sx = e.clientX; sy = e.clientY;
+        dragging = true;
+        dragTarget = 'hdr';
+        sx = e.clientX; sy = e.clientY;
         sr = parseInt(root.style.right || '24', 10);
         sb = parseInt(root.style.bottom || '24', 10);
         e.preventDefault();
       });
+
+      bubble.addEventListener('mousedown', (e) => {
+        dragging = true;
+        dragTarget = 'bubble';
+        hasDragged = false;
+        sx = e.clientX; sy = e.clientY;
+        startX = e.clientX; startY = e.clientY;
+        sr = parseInt(root.style.right || '24', 10);
+        sb = parseInt(root.style.bottom || '24', 10);
+        e.preventDefault();
+      });
+
       window.addEventListener('mousemove', (e) => {
         if (!dragging) return;
         const dx = e.clientX - sx;
         const dy = e.clientY - sy;
-        const newRight = Math.max(8, Math.min(window.innerWidth - 380, sr - dx));
-        const newBottom = Math.max(8, Math.min(window.innerHeight - 560, sb - dy));
+
+        if (dragTarget === 'bubble') {
+          const dist = Math.sqrt(Math.pow(e.clientX - startX, 2) + Math.pow(e.clientY - startY, 2));
+          if (dist > 5) {
+            hasDragged = true;
+          }
+        }
+
+        const widthLimit = dragTarget === 'bubble' ? 64 : 380;
+        const heightLimit = dragTarget === 'bubble' ? 64 : 560;
+
+        const newRight = Math.max(8, Math.min(window.innerWidth - widthLimit, sr - dx));
+        const newBottom = Math.max(8, Math.min(window.innerHeight - heightLimit, sb - dy));
         root.style.right = newRight + 'px';
         root.style.bottom = newBottom + 'px';
       });
+
       window.addEventListener('mouseup', () => {
         if (!dragging) return;
         dragging = false;
+        dragTarget = null;
         const right = parseInt(root.style.right || '24', 10);
         const bottom = parseInt(root.style.bottom || '24', 10);
         saveState({ position: { right, bottom } });

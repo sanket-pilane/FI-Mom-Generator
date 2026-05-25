@@ -6,12 +6,14 @@ export interface DeepgramOptions {
   keyterms?: string[]
   language?: string
   confidenceThreshold?: number
+  channels?: number
 }
 
 export interface TranscriptEvent {
   type: 'FINAL' | 'INTERIM'
   text: string
   speakerId: number
+  channelIndex?: number
   confidence: number
   avgWordConfidence: number
   lowConfidence: boolean
@@ -70,7 +72,7 @@ export function useDeepgram() {
       language: resolvedLanguage,
       encoding: 'linear16',
       sample_rate: '48000',
-      channels: '1',
+      channels: String(options.channels || 1),
       smart_format: 'true',
       punctuate: 'true',
       diarize: 'true',
@@ -138,11 +140,13 @@ export function useDeepgram() {
 
         const speakerId = words[0]?.speaker ?? 0
         const threshold = options.confidenceThreshold ?? 0.75
+        const channelIndex = data.channel_index ?? 0
 
         const transcriptEvent: TranscriptEvent = {
           type: data.is_final ? 'FINAL' : 'INTERIM',
           text: alt.transcript,
           speakerId,
+          channelIndex,
           confidence: alt.confidence ?? 0,
           avgWordConfidence,
           lowConfidence: avgWordConfidence < threshold,

@@ -84,7 +84,7 @@ export function StatusBar({
           <Mic2 className="h-4 w-4" />
         </div>
         <div className="min-w-0">
-          <div className="panel-title text-base font-semibold leading-tight text-foreground">FI MOM</div>
+          <div className="panel-title text-base font-semibold leading-tight text-foreground">Meeting 360</div>
           <div className="text-xs text-muted-foreground">Live meeting transcript</div>
         </div>
         {isRecording && (

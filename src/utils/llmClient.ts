@@ -12,6 +12,7 @@ export interface LLMCallOptions {
   jsonSchema?: object
   systemInstruction?: string
   modelOverride?: string
+  providerOverride?: 'gemini' | 'groq'
 }
 
 export function isLLMConfigured(): boolean {
@@ -21,7 +22,8 @@ export function isLLMConfigured(): boolean {
 
 export async function callLLM(prompt: string, options: LLMCallOptions): Promise<string> {
   const { llmProvider, geminiApiKey, geminiModel, groqApiKey, groqModel } = useSettingsStore.getState()
-  if (llmProvider === 'groq') {
+  const provider = options.providerOverride || llmProvider
+  if (provider === 'groq') {
     return callGroq(groqApiKey, options.modelOverride || groqModel || FALLBACK_GROQ_MODEL, prompt, options)
   }
   return callGemini(geminiApiKey, options.modelOverride || geminiModel || FALLBACK_GEMINI_MODEL, prompt, options)
@@ -33,7 +35,8 @@ export async function streamLLM(
   onDelta: (delta: string) => void,
 ): Promise<string> {
   const { llmProvider, geminiApiKey, geminiModel, groqApiKey, groqModel } = useSettingsStore.getState()
-  if (llmProvider === 'groq') {
+  const provider = options.providerOverride || llmProvider
+  if (provider === 'groq') {
     return streamGroq(groqApiKey, options.modelOverride || groqModel || FALLBACK_GROQ_MODEL, prompt, options, onDelta)
   }
   return streamGemini(geminiApiKey, options.modelOverride || geminiModel || FALLBACK_GEMINI_MODEL, prompt, options, onDelta)

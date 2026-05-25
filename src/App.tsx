@@ -23,7 +23,7 @@ const GeneratedFSDsPage = lazy(() => import('./pages/GeneratedFSDsPage'))
 import { SetupModal } from './components/SetupModal'
 import { MeetingDetectedBanner } from './components/MeetingDetectedBanner'
 import { MeetingDetectedModal, type MeetingDetectedPayload } from './components/MeetingDetectedModal'
-import { BarChart3, BookOpen, Bot, ClipboardList, FileText, Folder, LayoutTemplate, ListChecks, ListTodo, LogOut, Settings, Sparkles } from 'lucide-react'
+import { BarChart3, BookOpen, ClipboardList, FileText, Folder, LayoutTemplate, ListChecks, ListTodo, LogOut, Settings, Sparkles } from 'lucide-react'
 import { buildLocalSummary } from './utils/meetingAi'
 import { createMeetingFileName, createMeetingTitle, formatMeetingRecord, saveMeetingFile } from './utils/meetingFiles'
 import { saveMeetingToCloud } from './utils/cloudMeetings'
@@ -32,6 +32,7 @@ import { useBAStore } from './store/baStore'
 import { useTaskStore } from './store/taskStore'
 import { formatTranscriptAsTxt } from './utils/transcriptFormatter'
 import { useTaskNotifications } from './hooks/useTaskNotifications'
+import { extractEmbedding, cosineSimilarity } from './utils/voiceBiometrics'
 
 type View = 'transcript' | 'mom' | 'generatedMoms' | 'generatedFSDs' | 'brief' | 'templates' | 'tasks' | 'settings' | 'analytics' | 'meetings' | 'insights'
 
@@ -68,9 +69,10 @@ const navItems = [
   { id: 'tasks' as const, label: 'Tasks', icon: ListTodo },
   { id: 'meetings' as const, label: 'Meetings', icon: Folder },
   { id: 'analytics' as const, label: 'Analytics', icon: BarChart3 },
-  { id: 'insights' as const, label: 'AI Insights', icon: Bot },
+
   { id: 'settings' as const, label: 'Settings', icon: Settings },
 ]
+
 
 export default function App() {
   const [view, setView] = useState<View>('transcript')
@@ -86,13 +88,89 @@ export default function App() {
   const [userMenuOpen, setUserMenuOpen] = useState(false)
   const userMenuRef = useRef<HTMLDivElement>(null)
 
+  const micBufferRef = useRef<Float32Array[]>([])
+  const micSamplesCountRef = useRef(0)
+  const channelZeroSpeakerIdRef = useRef<number | null>(null)
+  const biometricMatchedNameRef = useRef<string | null>(null)
+
   const settings = useSettingsStore()
   const { addSegment, setInterim, setRecording, clearAll, setMeetingContext } = useTranscriptStore()
   const isRecording = useTranscriptStore(s => s.isRecording)
   const addMeeting = useMeetingStore(s => s.addMeeting)
   const updateMeeting = useMeetingStore(s => s.updateMeeting)
   const { connect, disconnect, sendChunk, onTranscript } = useDeepgram()
-  const { startCapture, stopCapture, toggleMicMute, toggleSystemMute } = useAudioCapture({ onChunk: sendChunk })
+
+  const runLiveVoiceMatching = useCallback(async (audioData: Float32Array, sampleRate: number, enrolled: any[]) => {
+    try {
+      const embedding = await extractEmbedding(audioData, sampleRate)
+      if (!embedding) return
+
+      let bestMatchName = ''
+      let bestSimilarity = 0.65
+
+      for (const voice of enrolled) {
+        const similarity = cosineSimilarity(embedding, new Float32Array(voice.embedding))
+        console.log(`[Biometrics] Match similarity with "${voice.name}":`, similarity)
+        if (similarity > bestSimilarity) {
+          bestSimilarity = similarity
+          bestMatchName = voice.name
+        }
+      }
+
+      if (bestMatchName) {
+        console.log(`[Biometrics] High confidence match: "${bestMatchName}" (score: ${bestSimilarity})`)
+        biometricMatchedNameRef.current = bestMatchName
+        if (channelZeroSpeakerIdRef.current !== null) {
+          speakerMapper.assignName(channelZeroSpeakerIdRef.current, bestMatchName)
+        }
+        toast.success(`Voice resolved to "${bestMatchName}"`, {
+          description: `Biometric matching identified speaker as ${bestMatchName}.`
+        })
+      }
+    } catch (err) {
+      console.error('[Biometrics] Live voice matching failed:', err)
+    }
+  }, [])
+
+  const handleAudioChunk = useCallback((buffer: ArrayBuffer) => {
+    sendChunk(buffer)
+
+    if (!useTranscriptStore.getState().isRecording) return
+    const saved = localStorage.getItem('mom-ai-voice-prints')
+    if (!saved) return
+    let enrolled: any[] = []
+    try { enrolled = JSON.parse(saved) } catch { return }
+    if (enrolled.length === 0) return
+
+    const isWindows = typeof window !== 'undefined' && window.navigator.userAgent.toLowerCase().includes('windows')
+    const channels = isWindows ? 2 : 1
+    const int16Array = new Int16Array(buffer)
+    const numSamples = int16Array.length / channels
+    const micSamples = new Float32Array(numSamples)
+
+    for (let i = 0; i < numSamples; i++) {
+      micSamples[i] = int16Array[i * channels] / 32768.0
+    }
+
+    micBufferRef.current.push(micSamples)
+    micSamplesCountRef.current += numSamples
+
+    // 5 seconds at 48000 Hz = 240,000 samples
+    if (micSamplesCountRef.current >= 240000) {
+      const allSamples = new Float32Array(micSamplesCountRef.current)
+      let offset = 0
+      for (const chunk of micBufferRef.current) {
+        allSamples.set(chunk, offset)
+        offset += chunk.length
+      }
+      micBufferRef.current = []
+      micSamplesCountRef.current = 0
+
+      runLiveVoiceMatching(allSamples, 48000, enrolled)
+    }
+  }, [sendChunk, runLiveVoiceMatching])
+
+  const { startCapture, stopCapture, toggleMicMute, toggleSystemMute } = useAudioCapture({ onChunk: handleAudioChunk })
   const { startRepairLoop, stopRepairLoop, finalizeRepair } = useGeminiRepair()
 
   useTaskNotifications()
@@ -149,6 +227,13 @@ export default function App() {
         const activeSpeaker = activeSpeakerRef.current
         if (activeSpeaker && Date.now() - activeSpeaker.receivedAt < 4500) {
           speakerMapper.assignName(event.speakerId, activeSpeaker.name)
+        }
+
+        // Channel separation mapping: Channel 0 is always local microphone (Self)
+        if (event.channelIndex === 0) {
+          channelZeroSpeakerIdRef.current = event.speakerId
+          const assignedName = biometricMatchedNameRef.current || useAuthStore.getState().user?.user_metadata?.full_name || useTranscriptStore.getState().meetingAttendees[0]?.name || 'Host'
+          speakerMapper.assignName(event.speakerId, assignedName)
         }
 
         addSegment({
@@ -266,6 +351,10 @@ export default function App() {
     clearAll()
     activeSpeakerRef.current = null
     setExtensionAttendees([])
+    micBufferRef.current = []
+    micSamplesCountRef.current = 0
+    channelZeroSpeakerIdRef.current = null
+    biometricMatchedNameRef.current = null
     setMeetingContext({
       attendees: setupData.attendees,
       domainTerms: setupData.domainTerms,
@@ -280,11 +369,13 @@ export default function App() {
     speakerMapper.init(setupData.attendees.map((a, i) => ({ id: i, name: a.name, role: a.role })))
 
     try {
+      const isWindows = typeof window !== 'undefined' && window.navigator.userAgent.toLowerCase().includes('windows');
       await connect({
         apiKey: settings.deepgramApiKey,
         keyterms: setupData.keyterms,
         language: settings.language,
         confidenceThreshold: settings.confidenceThreshold,
+        channels: isWindows ? 2 : 1,
       })
 
       await startCapture()
@@ -354,13 +445,25 @@ export default function App() {
     const snapshot = useTranscriptStore.getState()
     const summary = buildLocalSummary(snapshot.segments)
     const meetingRecord = {
-      title: createMeetingTitle(startedAt, endedAt),
+      title: createMeetingTitle(
+        startedAt,
+        endedAt,
+        snapshot.meetingDomainContext,
+        snapshot.meetingType,
+        useBAStore.getState().context
+      ),
       createdAt: endedAt,
       updatedAt: endedAt,
       startedAt,
       endedAt,
       durationSeconds: startedAt ? Math.max(0, Math.round((endedAt - startedAt) / 1000)) : 0,
-      fileName: createMeetingFileName(startedAt, endedAt),
+      fileName: createMeetingFileName(
+        startedAt,
+        endedAt,
+        snapshot.meetingDomainContext,
+        snapshot.meetingType,
+        useBAStore.getState().context
+      ),
       platform: detectedMeeting?.platform ?? 'Unknown',
       cloudSyncStatus: 'pending' as const,
       summary,
@@ -475,7 +578,7 @@ export default function App() {
               <FileText className="h-5 w-" />
             </div>
             <div className={`min-w-0 overflow-hidden transition-all duration-300 ${sidebarExpanded ? 'max-w-[9rem] opacity-100' : 'max-w-0 opacity-0'}`}>
-              <div className="truncate text-sm font-semibold tracking-[-0.02em] text-foreground">FI MOM</div>
+              <div className="truncate text-sm font-semibold tracking-[-0.02em] text-foreground">Meeting 360</div>
               <div className="truncate text-[11px] text-muted-foreground">Meeting intelligence</div>
             </div>
           </div>
@@ -707,19 +810,21 @@ async function handleExtensionAiChat(prompt: string, useTranscriptContext: boole
   let userMessage = `User question:\n${trimmed}`
 
   if (useTranscriptContext) {
+    const { retrieveRelevantSegments, formatSegmentsForAi } = await import('./utils/meetingAi')
     const state = useTranscriptStore.getState()
     const attendees = state.meetingAttendees.map(a => `${a.name}${a.role ? ` (${a.role})` : ''}`).join(', ')
-    const recentSegments = state.segments.slice(-80)
-    const transcript = recentSegments
-      .map(s => `${s.speakerName}: ${s.text}`)
-      .join('\n')
-      .slice(-12000)
+
+    // RAG Retrieval over active segments
+    const relevantSegments = retrieveRelevantSegments(state.segments, trimmed, 25)
+    const transcript = formatSegmentsForAi(relevantSegments)
+    const wasTruncated = state.segments.length > relevantSegments.length
     const notes = state.notes.slice(-15).map(n => `- ${n.text}`).join('\n')
 
     const contextParts = [
       attendees ? `Attendees: ${attendees}` : '',
       state.meetingDomainContext ? `Domain: ${state.meetingDomainContext}` : '',
-      transcript ? `Recent transcript:\n${transcript}` : '',
+      state.runningSummary ? `Meeting summary so far:\n${state.runningSummary}` : '',
+      transcript ? `Transcript excerpts:\n${wasTruncated ? '[Showing relevant excerpts of transcript only]\n' : ''}${transcript}` : '',
       notes ? `User notes so far:\n${notes}` : '',
     ].filter(Boolean).join('\n\n')
 
@@ -729,7 +834,7 @@ async function handleExtensionAiChat(prompt: string, useTranscriptContext: boole
   }
 
   const systemInstruction = [
-    'You are FI MOM, an in-meeting assistant.',
+    'You are Meeting 360, an in-meeting assistant.',
     'Answer the user concisely using the provided meeting context.',
     'If the answer is not present in the transcript, say so plainly — do not invent facts.',
     'Prefer short bulleted lists where helpful.',
