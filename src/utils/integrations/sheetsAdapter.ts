@@ -3,6 +3,8 @@
 // Payload: { meetingId, sheets: [{ tab, rows: [...] }, ...] }
 // No OAuth — user creates their own Web App, pastes URL into Settings.
 
+import { fetch } from '@tauri-apps/plugin-http'
+
 export interface SheetsConfig {
   webAppUrl: string
   hmacSecret?: string

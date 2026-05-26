@@ -1,7 +1,7 @@
 # FI MOM — Progress Tracker
 
 Owner: Pritam@fristinetech.com | Dev: sanket-pilane  
-Last updated: 2026-05-25 (Meeting Threads & Mindmap Canvas, RAG optimization, bug fixes)
+Last updated: 2026-05-26 (Global Select Dropdown Refactor, SetupModal Redesign, Zoho Meetings Premium Dashboard, Class-based Dark Mode Bugfix)
 
 ---
 
@@ -634,3 +634,52 @@ Last updated: 2026-05-25 (Meeting Threads & Mindmap Canvas, RAG optimization, bu
   - Updated Gemini repair loop in `useGeminiRepair.ts` to capture and correct speaker names on introductions, updating global mappings dynamically.
 - **WebRTC Direct Scraper**:
   - Injected direct stream audio track monitoring hook in Chrome extension `content/index.js` to calculate active speaker RMS volume, mapping stream IDs back to names via DOM nodes.
+
+### 2026-05-26 (Zoho Meeting API Integration Overhaul)
+
+- **Zoho Meeting API Client (`zohoMeetingClient.ts`)**:
+  - Replaced the direct Zoho Calendar + CRM Events dual-fetch approach with the official Zoho Meeting API.
+  - Implemented an in-memory OAuth token refresh manager targeting `https://accounts.zoho.in/oauth/v2/token`.
+  - Added secure slice logging (`accessToken.slice(-6)`) to prevent printing full tokens in logs.
+  - Integrated high-level wrappers for `getUserDetails` (caching `zsoid` organisation ID), `listUpcomingMeetings`, and `getMeetingParticipants`.
+  - Maps Zoho participant email prefixes to capitalized backup names and maps presenter role to "Host".
+- **Interactive Setup Modal Dropdown Section**:
+  - Adds an "Import from Zoho Meeting" section at the top of the `SetupModal` if a cached `zsoid` exists.
+  - Populates a meeting dropdown with sessions scheduled for today or the next 7 days, filtering and sorting by start time.
+  - Automatically imports participant lists and updates attendees, topic, and a read-only join link preview on selection.
+- **Tauri Shell Native Integration**:
+  - Persists `zohoMeetingJoinLink` in the final saved `MeetingRecord`.
+  - Shows a clickable "Join Zoho Meeting" button in the meeting detail view in `MeetingsPage.tsx` using `@tauri-apps/plugin-shell`.
+  - Added direct console opening to `https://api-console.zoho.in` from the Settings page.
+
+### 2026-05-26 (Global Select Dropdown Refactor, SetupModal Redesign, Zoho Meetings Premium Dashboard, Class-based Dark Mode Bugfix)
+
+- **Class-based Dark Mode Variant Fix (`src/index.css`)**:
+  - Configured `@custom-variant dark (&:where(.dark, .dark *));` for Tailwind CSS v4 in the global stylesheet.
+  - This overrides default Tailwind media-query behavior (`@media (prefers-color-scheme: dark)`), ensuring `dark:` classes are strictly toggle-bound to the `.dark` class on the HTML root element.
+  - Cures the critical contrast bug in Light mode where the user's OS preference (dark mode) triggered white text styles (`dark:text-slate-200`) on white cards, rendering text completely invisible.
+
+- **Unified Radix UI Dropdown System (`src/components/ui/premium-select.tsx`)**:
+  - Implemented the `PremiumSelect` wrapper component wrapping Radix UI Select primitives.
+  - Highly robust parser that accepts standard `<option>` child elements dynamically, making it a 100% drop-in backward-compatible replacement with zero impact on parent form state, logic, and callbacks.
+  - Added support for three sizing presets:
+    - `default`: Enterprise form dropdowns (height 40px, rounded-xl borders, subtle focus rings, custom animations).
+    - `sm`: Ultra-compact selects designed for table cells.
+    - `pill`: Priority pills that wrap priority badges into dropdowns.
+  - Standardized all custom colors (`text-slate-450`, `text-indigo-650`, etc.) to standard Tailwind v4 palette definitions (`indigo-600`, `emerald-600`, `slate-600`, `slate-400`, `slate-200`, `slate-50`, `rose-50`, `slate-800`).
+  - Refactored native selects in all 9 pages and modals (Settings, Zoho scheduler, Setup Modal, MOM template, FSD/MOM tables, and Analytics).
+
+- **Zoho Sessions Page Premium SaaS Redesign (`src/pages/ZohoMeetingsPage.tsx`)**:
+  - Upgraded the page layout into a professional, premium dark-adaptive SaaS dashboard with Framer Motion animations.
+  - Replaced native selects with `PremiumSelect` controls for Zoho meeting schedule details.
+  - Integrated stateful attendee tagging chip inputs, calendar and clock pickers, staggered layout entries, and layout-preserving delete popups.
+
+- **Quick Setup Modal Premium Redesign (`src/components/SetupModal.tsx`)**:
+  - Redesigned the Quick Setup dialog modal layout for a lighter, cleaner SaaS dashboard appearance.
+  - Upgraded meeting type grids to modern, rounded-xl interactive tiles with scale-hover states and primary highlights.
+  - Converted form elements (Zoho Meeting imports, Threads selector, BA Context panels, Attendees roster tags) to clean, transparent glass card containers.
+  - Polished footer buttons, giving the primary CTA a glowing indigo-purple gradient shadow styling.
+  - **Select Dropdown Empty Value Crash Fix (`src/components/ui/premium-select.tsx`)**:
+    - Resolved the critical Radix UI Select crash: `"A <Select.Item /> must have a value prop that is not an empty string"` occurring in `SetupModal` and other pages when values were empty, null, or undefined.
+    - Upgraded `mapValueToRadix` and `selectedOption` matching to dynamically map all empty-like values (`""`, `null`, `undefined`, `" "`) to a safe sentinel `"__EMPTY_VALUE__"` and cleanly unpack it back to `""` on trigger callbacks.
+    - Fully verified with `npx tsc --noEmit` which compiled successfully with zero errors.

@@ -1,13 +1,15 @@
 import { type ReactNode, useEffect, useState } from 'react'
 import { toast } from 'sonner'
-import { Bot, Check, CheckCircle2, ExternalLink, Eye, EyeOff, Loader2, Mic2, MonitorCog, Palette, Plug, RefreshCw, Settings, Sheet, XCircle } from 'lucide-react'
+import { Bot, Check, CheckCircle2, ExternalLink, Eye, EyeOff, Loader2, Mic2, MonitorCog, Palette, Plug, RefreshCw, Settings, Sheet, XCircle, Video } from 'lucide-react'
 import { testConnection } from '../utils/integrations/sheetsAdapter'
+import { testConnection as testZohoConnection, clearTokenCache, type ZohoUser } from '../utils/zohoMeetingClient'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
 import { Badge } from '@/components/ui/badge'
+import { PremiumSelect } from '../components/ui/premium-select'
 import { Separator } from '@/components/ui/separator'
 import { useSettingsStore, type AppTheme, type LLMProvider } from '../store/settingsStore'
 import { normalizeApiKeyInput } from '../utils/apiKeys'
@@ -142,15 +144,14 @@ export default function SettingsPage() {
                 </div>
               <div className="space-y-1.5">
                 <Label>Language</Label>
-                <select
+                <PremiumSelect
                   value={settings.language}
                   onChange={e => settings.updateSettings({ language: e.target.value })}
-                  className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
                 >
                   <option value="en-IN">English (Indian)</option>
                   <option value="multi">Hinglish / Auto-detect</option>
                   <option value="en">English (US/UK)</option>
-                </select>
+                </PremiumSelect>
               </div>
             </CardContent>
           </Card>
@@ -427,9 +428,10 @@ export default function SettingsPage() {
         {activeTab === 'integrations' && (
           <div className="grid gap-6">
             <SheetsIntegrationCard />
-            <Card className="premium-glass">
+            <ZohoMeetingIntegrationCard />
+            <Card className="border-border/30 bg-muted/10 opacity-70">
               <CardHeader className="pb-4">
-                <CardTitle className="text-lg tracking-tight">Coming Soon</CardTitle>
+                <CardTitle className="text-base font-semibold text-foreground">Roadmap</CardTitle>
                 <CardDescription>More integrations on the roadmap.</CardDescription>
               </CardHeader>
               <CardContent className="grid gap-4 sm:grid-cols-2">
@@ -825,3 +827,230 @@ function ProviderPanel({
     </div>
   )
 }
+
+function ZohoMeetingIntegrationCard() {
+  const { zohoClientId, zohoClientSecret, zohoRefreshToken, zohoZsoid, updateSettings } = useSettingsStore()
+  const [testing, setTesting] = useState(false)
+  const [showSecret, setShowSecret] = useState(false)
+  const [showRefresh, setShowRefresh] = useState(false)
+  const [showSetup, setShowSetup] = useState(false)
+  const [testResult, setTestResult] = useState<{ ok: boolean; user?: ZohoUser; error?: string } | null>(null)
+
+  const handleConnectAndTest = async () => {
+    if (!zohoClientId.trim() || !zohoClientSecret.trim() || !zohoRefreshToken.trim()) {
+      toast.error('Fill in Client ID, Client Secret, and Refresh Token first.')
+      return
+    }
+    setTesting(true)
+    setTestResult(null)
+    try {
+      const result = await testZohoConnection()
+      setTesting(false)
+      setTestResult(result)
+      if (result.ok && result.user) {
+        toast.success('Connected to Zoho Meeting!', {
+          description: `Discovered Organisation ID: ${result.user.zsoid}`,
+        })
+      } else {
+        toast.error('Connection failed', {
+          description: result.error || 'Check details and try again',
+        })
+      }
+    } catch (err) {
+      setTesting(false)
+      const errorMsg = err instanceof Error ? err.message : String(err)
+      setTestResult({ ok: false, error: errorMsg })
+      toast.error('Connection failed', { description: errorMsg })
+    }
+  }
+
+  const handleDisconnect = () => {
+    updateSettings({
+      zohoRefreshToken: '',
+      zohoZsoid: '',
+    })
+    clearTokenCache()
+    setTestResult(null)
+    toast.info('Disconnected from Zoho Meeting')
+  }
+
+  const openZohoConsole = async () => {
+    try {
+      const { open: openUrl } = await import('@tauri-apps/plugin-shell')
+      await openUrl('https://api-console.zoho.in')
+    } catch (err) {
+      console.error('Failed to open URL in browser:', err)
+      window.open('https://api-console.zoho.in', '_blank')
+    }
+  }
+
+  const isConnected = !!zohoZsoid
+
+  return (
+    <Card className="premium-glass">
+      <CardHeader className="pb-4">
+        <div className="flex items-start justify-between gap-4">
+          <div className="flex items-start gap-3">
+            <div className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${
+              isConnected
+                ? 'bg-blue-500/10 text-blue-600 dark:bg-blue-500/20 dark:text-blue-400'
+                : 'bg-muted text-muted-foreground'
+            }`}>
+              <Video className="h-5 w-5" />
+            </div>
+            <div>
+              <div className="flex items-center gap-2">
+                <CardTitle className="text-lg tracking-tight">Zoho Meeting</CardTitle>
+                <div className="flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[10px] font-semibold bg-background border border-border">
+                  <span className={`h-1.5 w-1.5 rounded-full ${isConnected ? 'bg-emerald-500 animate-pulse' : 'bg-red-500'}`} />
+                  {isConnected ? 'Connected' : 'Not connected'}
+                </div>
+              </div>
+              <CardDescription>
+                Import scheduled meetings and participant lists directly from your Zoho Meeting organisation.
+              </CardDescription>
+            </div>
+          </div>
+        </div>
+      </CardHeader>
+
+      <CardContent className="grid gap-4">
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div className="grid gap-1.5">
+            <Label htmlFor="zoho-client-id">Client ID</Label>
+            <Input
+              id="zoho-client-id"
+              value={zohoClientId}
+              onChange={e => updateSettings({ zohoClientId: e.target.value })}
+              placeholder="1000.XXXX..."
+              spellCheck={false}
+            />
+          </div>
+
+          <div className="grid gap-1.5">
+            <Label htmlFor="zoho-client-secret">Client Secret</Label>
+            <div className="flex gap-2">
+              <Input
+                id="zoho-client-secret"
+                type={showSecret ? 'text' : 'password'}
+                value={zohoClientSecret}
+                onChange={e => updateSettings({ zohoClientSecret: e.target.value })}
+                placeholder="••••••••••••••••"
+                spellCheck={false}
+                className="flex-1"
+              />
+              <Button variant="outline" size="icon" onClick={() => setShowSecret(s => !s)} className="shrink-0">
+                {showSecret ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+              </Button>
+            </div>
+          </div>
+        </div>
+
+        <div className="grid gap-1.5">
+          <Label htmlFor="zoho-refresh-token">OAuth Refresh Token</Label>
+          <div className="flex gap-2">
+            <Input
+              id="zoho-refresh-token"
+              type={showRefresh ? 'text' : 'password'}
+              value={zohoRefreshToken}
+              onChange={e => updateSettings({ zohoRefreshToken: e.target.value })}
+              placeholder="1000.XXXX..."
+              spellCheck={false}
+              className="flex-1"
+            />
+            <Button variant="outline" size="icon" onClick={() => setShowRefresh(s => !s)} className="shrink-0">
+              {showRefresh ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+            </Button>
+          </div>
+        </div>
+
+
+        <div className="flex flex-col gap-2">
+          <button
+            type="button"
+            onClick={() => setShowSetup(open => !open)}
+            className="self-start text-xs text-primary hover:underline font-semibold"
+          >
+            {showSetup ? 'Hide setup steps' : 'How to get your credentials? (6 steps)'}
+          </button>
+
+          {showSetup && (
+            <div className="rounded-lg border border-border bg-background p-3.5 text-xs leading-relaxed text-muted-foreground">
+              <ol className="list-decimal space-y-2 pl-4">
+                <li>
+                  Open the Zoho API Console by clicking the button below or going to{' '}
+                  <a href="https://api-console.zoho.in" target="_blank" rel="noreferrer" className="text-primary hover:underline">
+                    api-console.zoho.in
+                  </a>.
+                </li>
+                <li>Click <strong>Add Client</strong> and select <strong>Server-based Applications</strong>.</li>
+                <li>Enter client name, homepage URL (e.g. <code>http://localhost</code>), and redirect URI (e.g. <code>https://httpbin.org/get</code>). Click <strong>Create</strong>.</li>
+                <li>Copy the generated <strong>Client ID</strong> and <strong>Client Secret</strong> into the fields above.</li>
+                <li>
+                  Switch to the <strong>Self-Client</strong> tab. Enter scope <code>ZohoMeeting.meeting.READ</code>, select the duration, and click <strong>Generate Code</strong>.
+                </li>
+                <li>
+                  Exchange the generated authorization code for a refresh token by sending a POST request to:
+                  <pre className="mt-1.5 overflow-x-auto rounded border border-border bg-muted/60 p-2 font-mono text-[10px] text-foreground">
+                    POST https://accounts.zoho.in/oauth/v2/token
+                  </pre>
+                  with parameters:
+                  <div className="mt-1 pl-2 font-mono text-[10px] text-foreground">
+                    • <code>code</code>: [generated_code]<br />
+                    • <code>client_id</code>: [your_client_id]<br />
+                    • <code>client_secret</code>: [your_client_secret]<br />
+                    • <code>redirect_uri</code>: [your_redirect_uri]<br />
+                    • <code>grant_type</code>: authorization_code
+                  </div>
+                  Copy the returned <code>refresh_token</code> value into the Refresh Token field above.
+                </li>
+              </ol>
+
+              <div className="mt-3">
+                <Button variant="outline" size="sm" onClick={openZohoConsole} className="gap-1.5 text-xs">
+                  <ExternalLink className="h-3.5 w-3.5" />
+                  Open Zoho API Console
+                </Button>
+              </div>
+            </div>
+          )}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 pt-2">
+          <Button onClick={handleConnectAndTest} disabled={testing} className="gap-1.5">
+            {testing && <Loader2 className="h-4 w-4 animate-spin" />}
+            Connect & Test
+          </Button>
+          {isConnected && (
+            <Button variant="outline" onClick={handleDisconnect} className="text-destructive hover:bg-destructive/5 hover:text-destructive">
+              Disconnect
+            </Button>
+          )}
+        </div>
+
+        {testResult && (
+          <div className={`rounded-xl border p-4 text-xs ${
+            testResult.ok
+              ? 'border-emerald-500/20 bg-emerald-500/5 text-emerald-600 dark:text-emerald-400'
+              : 'border-destructive/20 bg-destructive/5 text-destructive'
+          }`}>
+            {testResult.ok && testResult.user ? (
+              <div className="space-y-1">
+                <div className="font-semibold text-foreground">Connection Successful!</div>
+                <div>Connected as: <span className="font-medium text-foreground">{testResult.user.displayName}</span></div>
+                <div>Primary email: <span className="font-medium text-foreground">{testResult.user.primaryEmail}</span></div>
+                <div>Organisation ID: <span className="font-mono text-foreground">{testResult.user.zsoid}</span></div>
+              </div>
+            ) : (
+              <div className="space-y-1">
+                <div className="font-semibold">Connection Failed</div>
+                <div>{testResult.error || 'An error occurred while connecting to Zoho.'}</div>
+              </div>
+            )}
+          </div>
+        )}
+      </CardContent>
+    </Card>
+  )
+}
+

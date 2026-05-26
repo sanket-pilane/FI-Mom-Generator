@@ -6,6 +6,7 @@ import { useMOMStore } from '../store/momStore'
 import { useFSDArchiveStore } from '../store/fsdArchiveStore'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
+import { PremiumSelect } from './ui/premium-select'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import {
   AlertCircle,
@@ -279,15 +280,15 @@ function ReqTable({ reqs, onChange, isEditing }: ReqTableProps) {
               </td>
               <td className="w-20 py-2 align-top">
                 {isEditing ? (
-                  <select
+                  <PremiumSelect
+                    size="sm"
                     value={req.priority}
                     onChange={e => { if (!onChange) return; const next = [...reqs]; next[idx] = { ...req, priority: e.target.value as FSDRequirement['priority'] }; onChange(next) }}
-                    className="w-full rounded border border-border/60 bg-background/50 px-1 py-0.5 text-[11px] text-foreground outline-none focus:border-primary/50"
                   >
                     <option>High</option>
                     <option>Medium</option>
                     <option>Low</option>
-                  </select>
+                  </PremiumSelect>
                 ) : (
                   <PriorityBadge priority={req.priority} />
                 )}
@@ -1187,9 +1188,13 @@ export function FSDView() {
                         </td>
                         <td className="w-20 py-2 align-top">
                           {isEditing ? (
-                            <select value={oi.priority} onChange={e => { if (!editFsd) return; const next = [...editFsd.openItems]; next[i] = { ...oi, priority: e.target.value as 'High' | 'Medium' | 'Low' }; ef('openItems', next) }} className="w-full rounded border border-border/60 bg-background/50 px-1 py-0.5 text-[11px] text-foreground outline-none focus:border-primary/50">
+                            <PremiumSelect
+                              size="sm"
+                              value={oi.priority}
+                              onChange={e => { if (!editFsd) return; const next = [...editFsd.openItems]; next[i] = { ...oi, priority: e.target.value as 'High' | 'Medium' | 'Low' }; ef('openItems', next) }}
+                            >
                               <option>High</option><option>Medium</option><option>Low</option>
-                            </select>
+                            </PremiumSelect>
                           ) : <PriorityBadge priority={oi.priority} />}
                         </td>
                       </tr>

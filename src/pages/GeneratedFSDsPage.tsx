@@ -22,6 +22,7 @@ import {
   X,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { PremiumSelect } from '../components/ui/premium-select'
 import { Badge } from '@/components/ui/badge'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { useFSDArchiveStore, type FSDRecord } from '../store/fsdArchiveStore'
@@ -131,7 +132,17 @@ function ReqMiniTable({ reqs, onChange, isEditing }: { reqs: FSDRequirement[]; o
                 {isEditing && onChange ? <textarea value={req.acceptanceCriteria.join('\n')} onChange={e => { const n = [...reqs]; n[i] = { ...req, acceptanceCriteria: e.target.value.split('\n').filter(Boolean) }; onChange(n) }} rows={2} placeholder="One per line" className="w-full resize-none rounded border border-border/60 bg-background/50 px-1.5 py-0.5 text-[11px] text-foreground outline-none focus:border-primary/50" /> : req.acceptanceCriteria.length > 0 ? <ul className="space-y-0.5">{req.acceptanceCriteria.map((ac, j) => <li key={j} className="flex gap-1.5 text-muted-foreground"><span className="shrink-0 text-muted-foreground/60">•</span>{ac}</li>)}</ul> : <span className="italic text-muted-foreground/60">—</span>}
               </td>
               <td className="w-20 py-1.5 align-top">
-                {isEditing && onChange ? <select value={req.priority} onChange={e => { const n = [...reqs]; n[i] = { ...req, priority: e.target.value as FSDRequirement['priority'] }; onChange(n) }} className="w-full rounded border border-border/60 bg-background/50 px-1 py-0.5 text-[11px] text-foreground outline-none focus:border-primary/50"><option>High</option><option>Medium</option><option>Low</option></select> : <PriorityBadge priority={req.priority} />}
+                {isEditing && onChange ? (
+                  <PremiumSelect
+                    size="sm"
+                    value={req.priority}
+                    onChange={e => { const n = [...reqs]; n[i] = { ...req, priority: e.target.value as FSDRequirement['priority'] }; onChange(n) }}
+                  >
+                    <option>High</option>
+                    <option>Medium</option>
+                    <option>Low</option>
+                  </PremiumSelect>
+                ) : <PriorityBadge priority={req.priority} />}
               </td>
             </tr>
           ))}

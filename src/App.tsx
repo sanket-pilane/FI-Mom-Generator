@@ -13,6 +13,7 @@ import { useAuthStore } from './store/authStore'
 const AuthPage = lazy(() => import('./pages/AuthPage'))
 const SettingsPage = lazy(() => import('./pages/SettingsPage'))
 const MeetingsPage = lazy(() => import('./pages/MeetingsPage'))
+
 const AnalyticsPage = lazy(() => import('./pages/AnalyticsPage'))
 const MOMPage = lazy(() => import('./pages/MOMPage'))
 const GeneratedMOMsPage = lazy(() => import('./pages/GeneratedMOMsPage'))
@@ -20,10 +21,11 @@ const PreMeetingBriefPage = lazy(() => import('./pages/PreMeetingBriefPage'))
 const MOMTemplatesPage = lazy(() => import('./pages/MOMTemplatesPage'))
 const TasksPage = lazy(() => import('./pages/TasksPage'))
 const GeneratedFSDsPage = lazy(() => import('./pages/GeneratedFSDsPage'))
+const ZohoMeetingsPage = lazy(() => import('./pages/ZohoMeetingsPage'))
 import { SetupModal } from './components/SetupModal'
 import { MeetingDetectedBanner } from './components/MeetingDetectedBanner'
 import { MeetingDetectedModal, type MeetingDetectedPayload } from './components/MeetingDetectedModal'
-import { BarChart3, BookOpen, ClipboardList, FileText, Folder, LayoutTemplate, ListChecks, ListTodo, LogOut, Settings, Sparkles } from 'lucide-react'
+import { BarChart3, BookOpen, ClipboardList, FileText, Folder, LayoutTemplate, ListChecks, ListTodo, LogOut, Settings, Sparkles, Video } from 'lucide-react'
 import { buildLocalSummary } from './utils/meetingAi'
 import { createMeetingFileName, createMeetingTitle, formatMeetingRecord, saveMeetingFile } from './utils/meetingFiles'
 import { saveMeetingToCloud } from './utils/cloudMeetings'
@@ -34,7 +36,7 @@ import { formatTranscriptAsTxt } from './utils/transcriptFormatter'
 import { useTaskNotifications } from './hooks/useTaskNotifications'
 import { extractEmbedding, cosineSimilarity } from './utils/voiceBiometrics'
 
-type View = 'transcript' | 'mom' | 'generatedMoms' | 'generatedFSDs' | 'brief' | 'templates' | 'tasks' | 'settings' | 'analytics' | 'meetings' | 'insights'
+type View = 'transcript' | 'mom' | 'generatedMoms' | 'generatedFSDs' | 'brief' | 'templates' | 'tasks' | 'settings' | 'analytics' | 'meetings' | 'insights' | 'zohoMeetings'
 
 interface ActiveSpeakerPayload {
   platform: string
@@ -68,6 +70,7 @@ const navItems = [
   { id: 'templates' as const, label: 'Templates', icon: LayoutTemplate },
   { id: 'tasks' as const, label: 'Tasks', icon: ListTodo },
   { id: 'meetings' as const, label: 'Meetings', icon: Folder },
+  { id: 'zohoMeetings' as const, label: 'Zoho Meetings', icon: Video },
   { id: 'analytics' as const, label: 'Analytics', icon: BarChart3 },
 
   { id: 'settings' as const, label: 'Settings', icon: Settings },
@@ -78,6 +81,7 @@ export default function App() {
   const [view, setView] = useState<View>('transcript')
   const [sidebarExpanded, setSidebarExpanded] = useState(false)
   const [setupOpen, setSetupOpen] = useState(false)
+
   const [detectedMeeting, setDetectedMeeting] = useState<{ platform: string, window_title: string } | undefined>()
   const [extensionMeeting, setExtensionMeeting] = useState<MeetingDetectedPayload | null>(null)
   const [extensionAttendees, setExtensionAttendees] = useState<Array<{ name: string; role: string }>>([])
@@ -92,6 +96,7 @@ export default function App() {
   const micSamplesCountRef = useRef(0)
   const channelZeroSpeakerIdRef = useRef<number | null>(null)
   const biometricMatchedNameRef = useRef<string | null>(null)
+  const zohoMeetingJoinLinkRef = useRef<string | null>(null)
 
   const settings = useSettingsStore()
   const { addSegment, setInterim, setRecording, clearAll, setMeetingContext } = useTranscriptStore()
@@ -347,6 +352,7 @@ export default function App() {
     domainContext: string
     meetingType?: import('./store/transcriptStore').MeetingType
     baContext?: import('./store/baStore').BAContext
+    zohoMeetingJoinLink?: string
   }) => {
     clearAll()
     activeSpeakerRef.current = null
@@ -355,6 +361,7 @@ export default function App() {
     micSamplesCountRef.current = 0
     channelZeroSpeakerIdRef.current = null
     biometricMatchedNameRef.current = null
+    zohoMeetingJoinLinkRef.current = setupData.zohoMeetingJoinLink || null
     setMeetingContext({
       attendees: setupData.attendees,
       domainTerms: setupData.domainTerms,
@@ -472,6 +479,7 @@ export default function App() {
       speakers: Array.from(new Set(snapshot.segments.map(segment => segment.speakerName))),
       notes: snapshot.notes.map(n => ({ ...n })),
       meetingType: snapshot.meetingType,
+      zohoMeetingJoinLink: zohoMeetingJoinLinkRef.current || undefined,
     }
     const transcriptText = formatMeetingRecord({ ...meetingRecord, id: 'preview' })
     const savedMeetingId = addMeeting({ ...meetingRecord, transcriptText })
@@ -689,6 +697,8 @@ export default function App() {
               {view === 'templates' && <MOMTemplatesPage />}
               {view === 'tasks' && <TasksPage />}
               {view === 'meetings' && <MeetingsPage />}
+              {view === 'zohoMeetings' && <ZohoMeetingsPage />}
+
               {view === 'analytics' && <AnalyticsPage />}
               {view === 'insights' && (
                 <PlaceholderPage
@@ -704,7 +714,9 @@ export default function App() {
 
       <SetupModal
         open={setupOpen}
-        onOpenChange={setSetupOpen}
+        onOpenChange={(open) => {
+          setSetupOpen(open)
+        }}
         onStart={handleStartRecording}
         initialAttendees={extensionAttendees}
       />

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Check, ClipboardList, FileText, RotateCcw } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { PremiumSelect } from '../components/ui/premium-select'
 import { useMOMStore, MOM_STEPS, type MOMStep } from '../store/momStore'
 import { useMOMTemplateStore } from '../store/momTemplateStore'
 import { useTranscriptStore } from '../store/transcriptStore'
@@ -110,16 +111,16 @@ export default function MOMPage({ onStartNewMOM }: Props) {
               )
             })}
             <div className="ml-auto">
-              <select
+              <PremiumSelect
                 value={selectedTemplateId}
                 onChange={event => setSelectedTemplateId(event.target.value)}
-                className="h-8 rounded-lg border border-border/60 bg-card/65 px-3 text-xs shadow-soft transition hover:border-primary/50"
                 title="MOM template"
+                className="h-8 text-xs font-semibold"
               >
                 {MOM_TEMPLATES.map(template => (
                   <option key={template.id} value={template.id}>{template.name}</option>
                 ))}
-              </select>
+              </PremiumSelect>
             </div>
           </div>
         )}

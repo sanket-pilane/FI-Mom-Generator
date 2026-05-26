@@ -1,6 +1,7 @@
 import { CalendarClock, CheckCircle2, ClipboardCheck, Clipboard, FileText, ListChecks, Loader2, Mail, Pencil, RotateCcw, Sheet, ShieldAlert, Sparkles } from 'lucide-react'
 import { useState, type ComponentType } from 'react'
 import { Button } from '@/components/ui/button'
+import { PremiumSelect } from '../ui/premium-select'
 import { useMOMStore } from '../../store/momStore'
 import { useSettingsStore } from '../../store/settingsStore'
 import { useTranscriptStore } from '../../store/transcriptStore'
@@ -93,6 +94,7 @@ export function MOMPreview({ onStartNewMOM }: Props) {
     }
   }
 
+
   const handleEmailMOM = () => {
     const meta = generatedMOM.metadata
     const subject = encodeURIComponent(`Minutes of Meeting: ${meta.title || 'Untitled'}`)
@@ -135,6 +137,7 @@ export function MOMPreview({ onStartNewMOM }: Props) {
               Sheets
             </Button>
           )}
+
           <Button variant="ghost" onClick={startNew}>
             <RotateCcw className="h-4 w-4" />
             New MOM
@@ -360,6 +363,7 @@ export function MOMPreview({ onStartNewMOM }: Props) {
           </div>
         </div>
       </div>
+
     </section>
   )
 }
@@ -422,8 +426,9 @@ function ActionSection({
                 value={item.task}
                 onChange={value => updateActionAt(mom, update, index, { task: value })}
               />
-              <select
-                className={`ml-1 shrink-0 cursor-pointer appearance-none rounded-full border px-2 py-0.5 text-[10px] font-semibold outline-none ${priorityPillClass(item.priority)}`}
+              <PremiumSelect
+                size="pill"
+                className={`ml-1 shrink-0 ${priorityPillClass(item.priority)}`}
                 value={item.priority}
                 onChange={event => updateActionAt(mom, update, index, { priority: event.target.value as MOMActionItem['priority'] })}
                 title="Change priority"
@@ -431,7 +436,7 @@ function ActionSection({
                 <option>High</option>
                 <option>Medium</option>
                 <option>Low</option>
-              </select>
+              </PremiumSelect>
             </div>
             {/* Owner + due date chips */}
             <div className="flex flex-wrap gap-1.5 pl-7">

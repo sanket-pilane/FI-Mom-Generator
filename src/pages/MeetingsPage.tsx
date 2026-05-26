@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { GoogleGenAI, Modality, type LiveServerMessage, type Session } from '@google/genai'
-import { ArrowLeft, Bot, Calendar, Check, ChevronDown, ChevronRight, Cloud, CloudOff, ExternalLink, FileText, Folder, FolderOpen, GitBranch, LayoutGrid, List, Loader2, Mic, MicOff, Pencil, Plus, RefreshCw, Search, Send, Sparkles, Trash2, Users, Volume2, X } from 'lucide-react'
+import { ArrowLeft, Bot, Calendar, Check, ChevronDown, ChevronRight, Cloud, CloudOff, ExternalLink, FileText, Folder, FolderOpen, GitBranch, LayoutGrid, List, Loader2, Mic, MicOff, Pencil, Plus, RefreshCw, Search, Send, Sparkles, Trash2, Users, Volume2, X, Video } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { ScrollArea } from '@/components/ui/scroll-area'
+import { PremiumSelect } from '../components/ui/premium-select'
 import { CalendarView, type CalendarItem } from '../components/CalendarView'
 import { useMeetingStore, type MeetingRecord } from '../store/meetingStore'
 import type { MeetingType } from '../store/transcriptStore'
@@ -174,14 +175,22 @@ export default function MeetingsPage() {
             <Search className="h-4 w-4 text-muted-foreground" />
             <input value={search} onChange={event => setSearch(event.target.value)} placeholder="Search transcripts or MOMs..." className="min-w-0 flex-1 bg-transparent outline-none" />
           </label>
-          <select value={platform} onChange={event => setPlatform(event.target.value)} className="surface-subtle h-10 rounded-xl px-3 text-sm">
+          <PremiumSelect
+            value={platform}
+            onChange={event => setPlatform(event.target.value)}
+            className="h-10 text-sm"
+          >
             <option value="all">All platforms</option>
             {platforms.map(item => <option key={item} value={item}>{item}</option>)}
-          </select>
-          <select value={attendee} onChange={event => setAttendee(event.target.value)} className="surface-subtle h-10 rounded-xl px-3 text-sm">
+          </PremiumSelect>
+          <PremiumSelect
+            value={attendee}
+            onChange={event => setAttendee(event.target.value)}
+            className="h-10 text-sm"
+          >
             <option value="all">All attendees</option>
             {attendees.map(item => <option key={item} value={item}>{item}</option>)}
-          </select>
+          </PremiumSelect>
           <label className="surface-subtle flex h-10 items-center gap-2 rounded-xl px-3 text-sm">
             <Calendar className="h-4 w-4 text-muted-foreground" />
             <input type="date" value={fromDate} onChange={event => setFromDate(event.target.value)} className="min-w-0 bg-transparent outline-none" />
@@ -427,6 +436,16 @@ function MeetingDetail({ meeting, onBack }: { meeting: MeetingRecord; onBack: ()
     startHorizontalResize(event, aiWidth, value => setAiWidth(clamp(value, 320, 620)), -1)
   }
 
+  const handleOpenJoinLink = async (url: string) => {
+    try {
+      const { open: openUrl } = await import('@tauri-apps/plugin-shell')
+      await openUrl(url)
+    } catch (err) {
+      console.error('Failed to open join link in browser:', err)
+      window.open(url, '_blank')
+    }
+  }
+
   return (
     <div className="page-shell flex h-full min-h-0 flex-col">
       {/* Sticky header */}
@@ -440,6 +459,16 @@ function MeetingDetail({ meeting, onBack }: { meeting: MeetingRecord; onBack: ()
               <h1 className="truncate text-base font-bold text-foreground/90">{meeting.title}</h1>
               <CloudStatus meeting={meeting} />
               <Badge variant="outline" className="rounded-full text-[10px]">{meeting.platform || 'Unknown'}</Badge>
+              {meeting.zohoMeetingJoinLink && (
+                <button
+                  onClick={() => handleOpenJoinLink(meeting.zohoMeetingJoinLink!)}
+                  className="inline-flex items-center gap-1 rounded-full border border-blue-500/30 bg-blue-500/10 px-2.5 py-0.5 text-[10px] font-semibold text-blue-600 dark:text-blue-400 hover:bg-blue-500/20 transition-all cursor-pointer shadow-soft"
+                  title="Open Zoho Meeting Join Link"
+                >
+                  <Video className="h-3 w-3" />
+                  Join Zoho Meeting
+                </button>
+              )}
             </div>
             <p className="mt-0.5 font-mono text-[11px] text-muted-foreground/70">
               {new Date(meeting.startedAt ?? meeting.createdAt).toLocaleString()} · {formatDuration(meeting.durationSeconds)}
