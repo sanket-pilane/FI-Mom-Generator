@@ -1,4 +1,5 @@
 import { useEffect, useState, useCallback, useRef, lazy, Suspense } from 'react'
+import { AnimatePresence, motion } from 'framer-motion'
 import { toast } from 'sonner'
 import { useDeepgram } from './hooks/useDeepgram'
 import { useAudioCapture } from './hooks/useAudioCapture'
@@ -34,6 +35,7 @@ import { useBAStore } from './store/baStore'
 import { useTaskStore } from './store/taskStore'
 import { formatTranscriptAsTxt } from './utils/transcriptFormatter'
 import { useTaskNotifications } from './hooks/useTaskNotifications'
+import { useKeyboardShortcuts } from './hooks/useKeyboardShortcuts'
 import { extractEmbedding, cosineSimilarity } from './utils/voiceBiometrics'
 
 type View = 'transcript' | 'mom' | 'generatedMoms' | 'generatedFSDs' | 'brief' | 'templates' | 'tasks' | 'settings' | 'analytics' | 'meetings' | 'insights' | 'zohoMeetings'
@@ -62,7 +64,7 @@ interface MeetingNoteEvent {
 }
 
 const navItems = [
-  { id: 'transcript' as const, label: 'Transcript', icon: FileText },
+  { id: 'transcript' as const, label: 'Transcript', icon: FileText, shortcut: 'Alt + R' },
   { id: 'mom' as const, label: 'MOM', icon: ClipboardList },
   { id: 'generatedMoms' as const, label: 'Generated MOMs', icon: ListChecks },
   { id: 'generatedFSDs' as const, label: 'Generated FSDs', icon: BookOpen },
@@ -73,7 +75,7 @@ const navItems = [
   { id: 'zohoMeetings' as const, label: 'Zoho Meetings', icon: Video },
   { id: 'analytics' as const, label: 'Analytics', icon: BarChart3 },
 
-  { id: 'settings' as const, label: 'Settings', icon: Settings },
+  { id: 'settings' as const, label: 'Settings', icon: Settings, shortcut: 'Alt + ,' },
 ]
 
 
@@ -548,6 +550,31 @@ export default function App() {
     setView('mom')
   }, [settings.defaultAttendees])
 
+  useKeyboardShortcuts({
+    onToggleRecord: () => {
+      if (isRecording) {
+        handleStopRecording()
+      } else {
+        setSetupOpen(true)
+      }
+    },
+    onToggleMic: () => {
+      handleToggleMicMuted(!micMuted)
+    },
+    onToggleSystem: () => {
+      handleToggleSystemMuted(!systemMuted)
+    },
+    onToggleSidebar: () => {
+      setSidebarExpanded(prev => !prev)
+    },
+    onOpenSetup: () => {
+      setSetupOpen(true)
+    },
+    onNavigateSettings: () => {
+      setView('settings')
+    }
+  })
+
   // Auth gate: show spinner while initializing, then auth page if Supabase is configured + no session
   const supabaseConfigured = !!(import.meta.env.VITE_SUPABASE_URL && import.meta.env.VITE_SUPABASE_ANON_KEY)
   if (!initialized) {
@@ -600,21 +627,17 @@ export default function App() {
                 key={item.id}
                 id={`nav-${item.id}`}
                 onClick={() => setView(item.id)}
-                title={sidebarExpanded ? undefined : item.label}
+                title={item.shortcut ? `${item.label} (${item.shortcut})` : item.label}
                 className={`group relative flex h-11 w-full items-center overflow-hidden rounded-2xl text-sm font-medium transition-all duration-300 ease-[cubic-bezier(0.2,0.8,0.2,1)] ${sidebarExpanded ? 'gap-3 px-3 justify-start' : 'justify-center px-0'} ${active
-                  ? sidebarExpanded
-                    ? 'animate-nav-active-glow border border-primary/20 bg-primary/12 text-foreground shadow-[0_18px_34px_-26px_rgba(139,92,246,0.8)]'
-                    : 'border border-transparent bg-transparent text-foreground shadow-none'
+                  ? 'animate-nav-active-glow border border-primary/20 bg-primary/12 text-foreground shadow-[0_18px_34px_-26px_rgba(139,92,246,0.8)]'
                   : 'border border-transparent text-muted-foreground hover:border-white/6 hover:bg-white/[0.03] hover:text-foreground'
                   }`}
               >
-                {active && sidebarExpanded && (
-                  <div className="absolute inset-y-1 left-1 w-1 rounded-full bg-[linear-gradient(180deg,rgba(139,92,246,1),rgba(45,212,191,0.7))]" />
+                {active && (
+                  <div className="absolute inset-y-1.5 left-1 w-1 rounded-full bg-[linear-gradient(180deg,rgba(139,92,246,1),rgba(45,212,191,0.7))]" />
                 )}
                 <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl transition-all duration-300 ${active
-                  ? sidebarExpanded
-                    ? 'bg-primary/16 text-primary'
-                    : 'border border-primary/25 bg-primary/14 text-primary shadow-[0_16px_28px_-22px_rgba(139,92,246,0.82)]'
+                  ? 'bg-primary/16 text-primary shadow-[0_16px_28px_-22px_rgba(139,92,246,0.82)]'
                   : 'bg-transparent text-muted-foreground group-hover:text-foreground'
                   }`}>
                   <Icon className={`transition-all duration-300 ${active ? 'h-[1.125rem] w-[1.125rem] scale-110' : 'h-[1.05rem] w-[1.05rem]'}`} />
@@ -677,39 +700,59 @@ export default function App() {
       <main className="page-shell relative z-10 flex flex-1 flex-col overflow-hidden">
         <MeetingDetectedBanner platform={detectedMeeting?.platform} />
 
-        {view === 'transcript' ? (
-          <TranscriptPage
-            onStartRecording={() => setSetupOpen(true)}
-            onStopRecording={handleStopRecording}
-            onGenerateMOM={handleGenerateMOM}
-            micMuted={micMuted}
-            onToggleMicMuted={handleToggleMicMuted}
-            systemMuted={systemMuted}
-            onToggleSystemMuted={handleToggleSystemMuted}
-          />
-        ) : (
-          <Suspense fallback={<PageLoading />}>
-            <div key={view} className="animate-fade-slide-up flex h-full min-h-0 flex-col">
-              {view === 'mom' && <MOMPage onStartNewMOM={() => setView('transcript')} />}
-              {view === 'generatedMoms' && <GeneratedMOMsPage />}
-              {view === 'generatedFSDs' && <GeneratedFSDsPage />}
-              {view === 'brief' && <PreMeetingBriefPage />}
-              {view === 'templates' && <MOMTemplatesPage />}
-              {view === 'tasks' && <TasksPage />}
-              {view === 'meetings' && <MeetingsPage />}
-              {view === 'zohoMeetings' && <ZohoMeetingsPage />}
+        <AnimatePresence mode="wait">
+          <motion.div
+            key={view}
+            initial={{ opacity: 0, y: 6 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -6 }}
+            transition={{ duration: 0.15, ease: 'easeInOut' }}
+            className="flex-1 min-h-0 flex flex-col h-full"
+          >
+            {view === 'transcript' ? (
+              <TranscriptPage
+                onStartRecording={() => setSetupOpen(true)}
+                onStopRecording={handleStopRecording}
+                onGenerateMOM={handleGenerateMOM}
+                micMuted={micMuted}
+                onToggleMicMuted={handleToggleMicMuted}
+                systemMuted={systemMuted}
+                onToggleSystemMuted={handleToggleSystemMuted}
+              />
+            ) : (
+              <Suspense fallback={<PageLoading />}>
+                <div className="flex h-full min-h-0 flex-col">
+                  {view === 'mom' && <MOMPage onStartNewMOM={() => setView('transcript')} />}
+                  {view === 'generatedMoms' && (
+                    <GeneratedMOMsPage onNavigateToTranscript={() => setView('transcript')} />
+                  )}
+                  {view === 'generatedFSDs' && <GeneratedFSDsPage />}
+                  {view === 'brief' && <PreMeetingBriefPage />}
+                  {view === 'templates' && <MOMTemplatesPage />}
+                  {view === 'tasks' && <TasksPage />}
+                   {view === 'meetings' && (
+                    <MeetingsPage
+                      onStartNewMeeting={() => {
+                        setView('transcript')
+                        setSetupOpen(true)
+                      }}
+                    />
+                  )}
+                  {view === 'zohoMeetings' && <ZohoMeetingsPage />}
 
-              {view === 'analytics' && <AnalyticsPage />}
-              {view === 'insights' && (
-                <PlaceholderPage
-                  title="AI Insights"
-                  description="Use the AI side panel in Transcript for live summary, decisions, blockers, and meeting Q&A."
-                />
-              )}
-              {view === 'settings' && <SettingsPage />}
-            </div>
-          </Suspense>
-        )}
+                  {view === 'analytics' && <AnalyticsPage />}
+                  {view === 'insights' && (
+                    <PlaceholderPage
+                      title="AI Insights"
+                      description="Use the AI side panel in Transcript for live summary, decisions, blockers, and meeting Q&A."
+                    />
+                  )}
+                  {view === 'settings' && <SettingsPage />}
+                </div>
+              </Suspense>
+            )}
+          </motion.div>
+        </AnimatePresence>
       </main>
 
       <SetupModal

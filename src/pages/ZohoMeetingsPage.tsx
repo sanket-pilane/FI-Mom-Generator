@@ -551,17 +551,17 @@ export default function ZohoMeetingsPage() {
       <header className="flex flex-wrap items-center justify-between gap-4 shrink-0">
         <div className="flex flex-col">
           <div className="flex items-center gap-2">
-            <Video size={20} className="text-indigo-600 dark:text-indigo-400 animate-pulse" />
-            <h1 className="text-xl font-extrabold tracking-tight bg-gradient-to-r from-slate-800 via-indigo-950 to-purple-900 bg-clip-text text-transparent dark:from-slate-100 dark:via-indigo-200 dark:to-purple-300">
+            <Video size={20} className="text-primary animate-pulse" />
+            <h1 className="text-xl font-extrabold tracking-tight bg-gradient-to-r from-foreground via-primary to-purple-600 bg-clip-text text-transparent">
               Zoho Sessions
             </h1>
             {lastFetched && (
-              <span className="text-[10px] font-mono text-slate-500 bg-slate-100 border border-slate-200 dark:bg-slate-900/80 dark:border-slate-800/60 rounded-full px-2.5 py-0.5 ml-1 shrink-0 shadow-inner">
+              <span className="text-[10px] font-mono text-muted-foreground bg-muted border border-border rounded-full px-2.5 py-0.5 ml-1 shrink-0 shadow-inner">
                 Synced {lastFetched.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}
               </span>
             )}
           </div>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 font-medium">Manage live remote conferences, sync rosters, and generate action items.</p>
+          <p className="text-xs text-muted-foreground mt-0.5 font-medium">Manage live remote conferences, sync rosters, and generate action items.</p>
         </div>
 
         <div className="flex items-center gap-2">
@@ -571,12 +571,12 @@ export default function ZohoMeetingsPage() {
             className="h-9 px-3.5 inline-flex items-center justify-center gap-2 bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 dark:bg-slate-900/50 dark:hover:bg-slate-800 dark:text-slate-300 dark:border-slate-800 rounded-xl text-xs font-semibold transition-all duration-200 active:scale-95 disabled:opacity-50"
             title="Reload from Zoho"
           >
-            <RefreshCw size={13} className={loading ? 'animate-spin text-indigo-600 dark:text-indigo-400' : 'transition-transform group-hover:rotate-180'} />
+            <RefreshCw size={13} className={loading ? 'animate-spin text-primary' : 'transition-transform group-hover:rotate-180'} />
             {loading ? 'Refreshing…' : 'Sync'}
           </button>
           <button
             onClick={handleOpenCreate}
-            className="h-9 px-4 inline-flex items-center justify-center gap-1.5 bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 text-white rounded-xl text-xs font-bold transition-all duration-200 shadow-[0_2px_12px_rgba(99,102,241,0.15)] hover:shadow-[0_4px_18px_rgba(99,102,241,0.25)] hover:-translate-y-0.5 active:translate-y-0 active:scale-95"
+            className="h-9 px-4 inline-flex items-center justify-center gap-1.5 bg-primary hover:bg-primary/90 text-primary-foreground rounded-xl text-xs font-bold transition-all duration-200 shadow-soft hover:-translate-y-0.5 active:translate-y-0 active:scale-95"
           >
             <Plus size={14} />
             Schedule
@@ -587,7 +587,7 @@ export default function ZohoMeetingsPage() {
       {/* compact summary stats row with absolute theme contrast */}
       <section className="grid grid-cols-3 gap-3 shrink-0">
         {[
-          { label: 'Total Scheduled', val: summaryStats.total, color: 'text-indigo-600 dark:text-indigo-400', bg: 'bg-indigo-500/2 border-indigo-500/10 dark:bg-indigo-500/5 dark:border-indigo-500/10' },
+          { label: 'Total Scheduled', val: summaryStats.total, color: 'text-primary', bg: 'bg-primary/5 border-primary/10' },
           { label: 'Upcoming Meetings', val: summaryStats.upcoming, color: 'text-emerald-600 dark:text-emerald-400', bg: 'bg-emerald-500/2 border-emerald-500/10 dark:bg-emerald-500/5 dark:border-emerald-500/10' },
           { label: 'Past Meetings', val: summaryStats.past, color: 'text-slate-600 dark:text-slate-400', bg: 'bg-slate-500/2 border-slate-500/10 dark:bg-slate-500/5 dark:border-slate-500/10' },
         ].map((stat, i) => (
@@ -652,8 +652,19 @@ export default function ZohoMeetingsPage() {
         {loading && sessions.length === 0 ? (
           <div className="space-y-3">
             {[1, 2, 3].map((n) => (
-              <div key={n} className="h-28 rounded-2xl bg-slate-100 border border-slate-200 animate-pulse relative overflow-hidden dark:bg-slate-900/20 dark:border-slate-900">
-                <div className="absolute inset-0 bg-gradient-to-r from-transparent via-slate-200/20 to-transparent -translate-x-full animate-shimmer" />
+              <div key={n} className="premium-glass h-28 rounded-2xl p-4 flex flex-col justify-between border border-border/40 select-none overflow-hidden relative">
+                <div className="shimmer absolute inset-0 opacity-[0.08] dark:opacity-[0.04]" />
+                <div className="flex justify-between items-start gap-4 z-10">
+                  <div className="space-y-2.5 flex-1 min-w-0">
+                    <div className="shimmer h-4 rounded w-3/4 opacity-60" />
+                    <div className="shimmer h-3.5 rounded w-1/2 opacity-40" />
+                  </div>
+                  <div className="shimmer h-6 rounded-lg w-16 opacity-30 shrink-0" />
+                </div>
+                <div className="flex gap-3 mt-4 z-10">
+                  <div className="shimmer h-5 rounded-md w-24 opacity-30" />
+                  <div className="shimmer h-5 rounded-md w-20 opacity-30" />
+                </div>
               </div>
             ))}
           </div>

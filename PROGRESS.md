@@ -1,7 +1,7 @@
 # FI MOM — Progress Tracker
 
 Owner: Pritam@fristinetech.com | Dev: sanket-pilane  
-Last updated: 2026-05-26 (Global Select Dropdown Refactor, SetupModal Redesign, Zoho Meetings Premium Dashboard, Class-based Dark Mode Bugfix)
+Last updated: 2026-05-26 (9 Premium UI/UX Enhancements, Keyboard Shortcuts Reference UI, Settings page scroll-spy reversion)
 
 ---
 
@@ -47,6 +47,7 @@ Last updated: 2026-05-26 (Global Select Dropdown Refactor, SetupModal Redesign, 
 | Shared name utilities (extension) | `content/utils/nameUtils.js` — `dedupeRepeatedName` (collapses N-fold token repetition) + `normalizeNameKey` (Set-key normalizer). Used across all 5 platform scrapers. |
 | Meeting Threads & Mindmap Canvas | Interactive visual board to link meetings, drag nodes, link manually, import historical records, query thread-wide Gemini chat context, inline renaming (with keyboard bubble fixes), short date-prefixed titles, auto-layout engine, and hover summary tooltips. |
 | Multi-Modal Speaker Resolution | Microphone channel separation (Channel 0 / left) and loopback output (Channel 1 / right). Live voice fingerprinting with local ECAPA-TDNN ONNX model, settings enrollment UI, Gemini repair correction, and extension WebRTC volume scraper. |
+| Premium UI/UX Enhancements & Shortcuts | Active sidebar flows, Framer Motion route transitions, Alt-based global hotkeys, dynamic meeting card gradients, high-end illustrated empty states, custom glassmorphic toasts, Zoho loading shimmers, collapsible MOM preview chevrons, and keyboard shortcuts cheat sheet in Settings. |
 
 ---
 
@@ -106,6 +107,18 @@ Last updated: 2026-05-26 (Global Select Dropdown Refactor, SetupModal Redesign, 
 ---
 
 ## Session Log
+
+### 2026-05-26 (Premium UI/UX Enhancements & Keyboard Shortcuts panel)
+
+**Premium UI/UX Polish Pass — 9 enhancements + Keyboard Shortcuts Reference UI:**
+- **Navigation & Shell transitions**: Restructured active sidebar glows for both expanded and collapsed menus. Wired `<AnimatePresence mode="wait">` route fade-slide transitions inside `App.tsx` via `framer-motion`.
+- **Keyboard Shortcuts System**: Created `useKeyboardShortcuts.ts` mapping standard command hotkeys (`Alt + R`, `Alt + M`, `Alt + S`, `Alt + B`, `Alt + N`, `Alt + ,`). Integrated tooltip keybinding hints across sidebar menus. Added a dedicated shortcuts cheat sheet card to the General tab in `SettingsPage.tsx`.
+- **Card Borders by Meeting Type**: Added oklch-harmonized border-left gradients dynamically in `MeetingsPage.tsx` based on the selected meeting type.
+- **Unified Empty States Component**: Created `<EmptyState />` in `src/components/ui/EmptyState.tsx` featuring visual illustration containers, glassmorphic layout drops, and direct CTA navigation click triggers.
+- **Glassmorphic Toasts**: Overhauled Sonner's `<Toaster>` with thin-border filters and opaque backing colors.
+- **Zoho Loading Shimmer**: Replaced old pulsing layouts with realistic card grid placeholders powered by GPU-accelerated `.shimmer` glow transitions.
+- **Collapsible MOM Preview**: Added rotating chevron folders next to MOM preview categories (`MOMPreview.tsx`).
+- **Settings Page**: Reverted the continuous scrolling tab redesign to the original click-tab conditional render at user request, keeping code structure safe.
 
 ### 2026-05-12 (later — Extension scraper hardening + In-meeting AI Chat + Notes)
 

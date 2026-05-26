@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { PremiumSelect } from '../components/ui/premium-select'
+import { EmptyState } from '../components/ui/EmptyState'
 import { CalendarView, type CalendarItem } from '../components/CalendarView'
 import { useMeetingStore, type MeetingRecord } from '../store/meetingStore'
 import type { MeetingType } from '../store/transcriptStore'
@@ -19,7 +20,27 @@ import { retrieveRelevantSegments, formatSegmentsForAi, streamThreadAiAnswer } f
 import { useThreadStore } from '../store/threadStore'
 import { MindmapCanvas } from '../components/MindmapCanvas'
 
-export default function MeetingsPage() {
+interface MeetingsPageProps {
+  onStartNewMeeting?: () => void
+}
+
+const getMeetingTypeGradient = (type?: string) => {
+  switch (type) {
+    case 'requirement_gathering':
+      return 'from-emerald-500 to-teal-500'
+    case 'sprint_review':
+      return 'from-violet-500 to-fuchsia-500'
+    case 'client_review':
+      return 'from-amber-500 to-rose-500'
+    case 'internal_standup':
+      return 'from-cyan-500 to-blue-500'
+    case 'general':
+    default:
+      return 'from-blue-500 to-indigo-500'
+  }
+}
+
+export default function MeetingsPage({ onStartNewMeeting }: MeetingsPageProps) {
   const meetings = useMeetingStore(s => s.meetings)
   const deleteMeeting = useMeetingStore(s => s.deleteMeeting)
   const upsertMeetings = useMeetingStore(s => s.upsertMeetings)
@@ -218,15 +239,13 @@ export default function MeetingsPage() {
       <ScrollArea className="min-h-0 flex-1">
         <div className="mx-auto w-full max-w-5xl space-y-4 px-6 py-5">
           {filteredMeetings.length === 0 && (
-            <div className="surface-panel flex min-h-[320px] flex-col items-center justify-center rounded-[1.8rem] border border-dashed px-6 text-center">
-              <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-2xl bg-primary/10 text-primary">
-                <FileText className="h-5 w-5" />
-              </div>
-              <div className="text-sm font-semibold">{meetings.length === 0 ? 'No saved meetings yet' : 'No matching meetings'}</div>
-              <p className="mt-1 max-w-sm text-sm text-muted-foreground">
-                Create a new meeting recording from Transcript, then stop it to save and sync the transcript.
-              </p>
-            </div>
+            <EmptyState
+              icon={FileText}
+              title={meetings.length === 0 ? 'No saved meetings yet' : 'No matching meetings'}
+              description={meetings.length === 0 ? 'Create a new meeting recording from the Transcript section, then stop it to save.' : 'Try adjusting your filters or search keywords to find the desired meeting.'}
+              actionLabel={meetings.length === 0 ? 'Start Recording' : undefined}
+              onAction={onStartNewMeeting}
+            />
           )}
 
           {groupMeetingsByDate(filteredMeetings).map(({ dateKey, dateLabel, items }) => {
@@ -267,7 +286,7 @@ export default function MeetingsPage() {
                         }}
                         className="group premium-glass shadow-hover-lift relative cursor-pointer overflow-hidden rounded-[1.45rem] px-4 py-3.5 transition-all duration-300 hover:bg-muted/20"
                       >
-                        <div className="absolute left-0 top-0 h-full w-1.5 bg-gradient-to-b from-blue-500 to-violet-500 opacity-60 transition-opacity group-hover:opacity-100" />
+                        <div className={`absolute left-0 top-0 h-full w-1.5 bg-gradient-to-b ${getMeetingTypeGradient(meeting.meetingType)} opacity-60 transition-opacity group-hover:opacity-100`} />
                         <div className="flex items-start justify-between gap-3 pl-3">
                           <div className="min-w-0 flex-1">
                             <div className="flex flex-wrap items-center gap-2.5">

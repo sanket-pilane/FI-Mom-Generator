@@ -25,6 +25,7 @@ import { Button } from '@/components/ui/button'
 import { PremiumSelect } from '../components/ui/premium-select'
 import { Badge } from '@/components/ui/badge'
 import { ScrollArea } from '@/components/ui/scroll-area'
+import { EmptyState } from '../components/ui/EmptyState'
 import { useFSDArchiveStore, type FSDRecord } from '../store/fsdArchiveStore'
 import { fetchCloudFSDs, isCloudFSDsConfigured, saveFSDToCloud } from '../utils/cloudFsds'
 import { exportFSDToPDF, exportFSDToDOCX } from '../utils/fsdExport'
@@ -657,16 +658,12 @@ export default function GeneratedFSDsPage() {
           </div>
 
           {filteredFsds.length === 0 ? (
-            <div className="flex flex-1 flex-col items-center justify-center gap-4 py-16">
-              <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-muted/30">
-                <BookOpen className="h-8 w-8 text-muted-foreground/30" />
-              </div>
-              <div className="space-y-1 text-center">
-                <p className="text-sm font-medium text-muted-foreground">No FSDs here</p>
-                <p className="text-xs text-muted-foreground/60">
-                  {selectedFolder ? 'This folder is empty.' : 'Generate an FSD from a Requirement Gathering session.'}
-                </p>
-              </div>
+            <div className="p-6">
+              <EmptyState
+                icon={BookOpen}
+                title="No FSDs here"
+                description={selectedFolder ? 'This folder is currently empty.' : 'Generate a Functional Specification Document (FSD) from a Requirement Gathering capture session.'}
+              />
             </div>
           ) : (
             <ScrollArea className="min-h-0 flex-1">

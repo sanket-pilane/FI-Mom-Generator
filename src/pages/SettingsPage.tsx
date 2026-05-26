@@ -1,6 +1,6 @@
 import { type ReactNode, useEffect, useState } from 'react'
 import { toast } from 'sonner'
-import { Bot, Check, CheckCircle2, ExternalLink, Eye, EyeOff, Loader2, Mic2, MonitorCog, Palette, Plug, RefreshCw, Settings, Sheet, XCircle, Video } from 'lucide-react'
+import { Bot, Check, CheckCircle2, ExternalLink, Eye, EyeOff, Keyboard, Loader2, Mic2, MonitorCog, Palette, Plug, RefreshCw, Settings, Sheet, XCircle, Video } from 'lucide-react'
 import { testConnection } from '../utils/integrations/sheetsAdapter'
 import { testConnection as testZohoConnection, clearTokenCache, type ZohoUser } from '../utils/zohoMeetingClient'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
@@ -129,33 +129,67 @@ export default function SettingsPage() {
 
         <div className="mt-8 space-y-8 pb-10">
           {activeTab === 'general' && (
-            <Card className="premium-glass">
-              <CardHeader className="pb-4">
-                <CardTitle className="text-lg tracking-tight">General</CardTitle>
-                <CardDescription>App behavior that applies to every meeting.</CardDescription>
-              </CardHeader>
-              <CardContent className="space-y-6">
-                <div className="flex items-center justify-between gap-4 rounded-xl border border-border/40 bg-card/30 p-4 transition-colors hover:bg-card/60">
-                  <div>
-                    <Label className="text-base cursor-pointer" onClick={() => settings.updateSettings({ autoStart: !settings.autoStart })}>Auto-start on meeting detection</Label>
-                    <p className="text-sm text-muted-foreground/80 mt-1">Open setup dialog when Zoom or Teams is detected.</p>
+            <div className="space-y-6">
+              <Card className="premium-glass">
+                <CardHeader className="pb-4">
+                  <CardTitle className="text-lg tracking-tight">General</CardTitle>
+                  <CardDescription>App behavior that applies to every meeting.</CardDescription>
+                </CardHeader>
+                <CardContent className="space-y-6">
+                  <div className="flex items-center justify-between gap-4 rounded-xl border border-border/40 bg-card/30 p-4 transition-colors hover:bg-card/60">
+                    <div>
+                      <Label className="text-base cursor-pointer" onClick={() => settings.updateSettings({ autoStart: !settings.autoStart })}>Auto-start on meeting detection</Label>
+                      <p className="text-sm text-muted-foreground/80 mt-1">Open setup dialog when Zoom or Teams is detected.</p>
+                    </div>
+                    <Switch checked={settings.autoStart} onCheckedChange={v => settings.updateSettings({ autoStart: v })} className="data-[state=checked]:bg-primary shadow-soft" />
                   </div>
-                  <Switch checked={settings.autoStart} onCheckedChange={v => settings.updateSettings({ autoStart: v })} className="data-[state=checked]:bg-primary shadow-soft" />
-                </div>
-              <div className="space-y-1.5">
-                <Label>Language</Label>
-                <PremiumSelect
-                  value={settings.language}
-                  onChange={e => settings.updateSettings({ language: e.target.value })}
-                >
-                  <option value="en-IN">English (Indian)</option>
-                  <option value="multi">Hinglish / Auto-detect</option>
-                  <option value="en">English (US/UK)</option>
-                </PremiumSelect>
-              </div>
-            </CardContent>
-          </Card>
-        )}
+                  <div className="space-y-1.5">
+                    <Label>Language</Label>
+                    <PremiumSelect
+                      value={settings.language}
+                      onChange={e => settings.updateSettings({ language: e.target.value })}
+                    >
+                      <option value="en-IN">English (Indian)</option>
+                      <option value="multi">Hinglish / Auto-detect</option>
+                      <option value="en">English (US/UK)</option>
+                    </PremiumSelect>
+                  </div>
+                </CardContent>
+              </Card>
+
+              <Card className="premium-glass">
+                <CardHeader className="pb-4">
+                  <CardTitle className="text-lg tracking-tight flex items-center gap-2">
+                    <Keyboard className="h-5 w-5 text-primary" /> Keyboard Shortcuts
+                  </CardTitle>
+                  <CardDescription>Global hotkeys to control recording, menus, and views from anywhere.</CardDescription>
+                </CardHeader>
+                <CardContent>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    {[
+                      { keys: ['Alt', 'R'], desc: 'Start / Stop recording' },
+                      { keys: ['Alt', 'M'], desc: 'Toggle microphone mute' },
+                      { keys: ['Alt', 'S'], desc: 'Toggle system audio mute' },
+                      { keys: ['Alt', 'B'], desc: 'Toggle sidebar menu' },
+                      { keys: ['Alt', 'N'], desc: 'Open setup / New meeting' },
+                      { keys: ['Alt', ','], desc: 'Navigate to settings' },
+                    ].map(shortcut => (
+                      <div key={shortcut.desc} className="flex items-center justify-between p-3 rounded-xl border border-border/40 bg-card/30">
+                        <span className="text-sm font-medium text-foreground/90">{shortcut.desc}</span>
+                        <div className="flex gap-1.5">
+                          {shortcut.keys.map(k => (
+                            <kbd key={k} className="pointer-events-none inline-flex h-5 select-none items-center gap-1 rounded border border-border/70 bg-muted px-1.5 font-mono text-[10px] font-semibold text-muted-foreground shadow-sm">
+                              {k}
+                            </kbd>
+                          ))}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </CardContent>
+              </Card>
+            </div>
+          )}
 
         {activeTab === 'ai' && (
           <Card className="premium-glass">
