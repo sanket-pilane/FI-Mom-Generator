@@ -22,8 +22,10 @@ import {
   X,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { PremiumSelect } from '../components/ui/premium-select'
 import { Badge } from '@/components/ui/badge'
 import { ScrollArea } from '@/components/ui/scroll-area'
+import { EmptyState } from '../components/ui/EmptyState'
 import { useFSDArchiveStore, type FSDRecord } from '../store/fsdArchiveStore'
 import { fetchCloudFSDs, isCloudFSDsConfigured, saveFSDToCloud } from '../utils/cloudFsds'
 import { exportFSDToPDF, exportFSDToDOCX } from '../utils/fsdExport'
@@ -131,7 +133,17 @@ function ReqMiniTable({ reqs, onChange, isEditing }: { reqs: FSDRequirement[]; o
                 {isEditing && onChange ? <textarea value={req.acceptanceCriteria.join('\n')} onChange={e => { const n = [...reqs]; n[i] = { ...req, acceptanceCriteria: e.target.value.split('\n').filter(Boolean) }; onChange(n) }} rows={2} placeholder="One per line" className="w-full resize-none rounded border border-border/60 bg-background/50 px-1.5 py-0.5 text-[11px] text-foreground outline-none focus:border-primary/50" /> : req.acceptanceCriteria.length > 0 ? <ul className="space-y-0.5">{req.acceptanceCriteria.map((ac, j) => <li key={j} className="flex gap-1.5 text-muted-foreground"><span className="shrink-0 text-muted-foreground/60">•</span>{ac}</li>)}</ul> : <span className="italic text-muted-foreground/60">—</span>}
               </td>
               <td className="w-20 py-1.5 align-top">
-                {isEditing && onChange ? <select value={req.priority} onChange={e => { const n = [...reqs]; n[i] = { ...req, priority: e.target.value as FSDRequirement['priority'] }; onChange(n) }} className="w-full rounded border border-border/60 bg-background/50 px-1 py-0.5 text-[11px] text-foreground outline-none focus:border-primary/50"><option>High</option><option>Medium</option><option>Low</option></select> : <PriorityBadge priority={req.priority} />}
+                {isEditing && onChange ? (
+                  <PremiumSelect
+                    size="sm"
+                    value={req.priority}
+                    onChange={e => { const n = [...reqs]; n[i] = { ...req, priority: e.target.value as FSDRequirement['priority'] }; onChange(n) }}
+                  >
+                    <option>High</option>
+                    <option>Medium</option>
+                    <option>Low</option>
+                  </PremiumSelect>
+                ) : <PriorityBadge priority={req.priority} />}
               </td>
             </tr>
           ))}
@@ -465,12 +477,12 @@ export default function GeneratedFSDsPage() {
   }
 
   const handleRefreshCloud = async () => {
-    if (!isCloudFSDsConfigured()) { notify('Supabase FSD sync not configured.'); return }
+    if (!isCloudFSDsConfigured()) { notify('Supabase BRD sync not configured.'); return }
     setIsRefreshing(true)
     try {
       const records = await fetchCloudFSDs()
       upsertFSDs(records)
-      notify(`Loaded ${records.length} FSDs from cloud.`)
+      notify(`Loaded ${records.length} BRDs from cloud.`)
     } catch (err) {
       notify(err instanceof Error ? err.message : String(err))
     } finally {
@@ -503,7 +515,7 @@ export default function GeneratedFSDsPage() {
       {/* Folder sidebar */}
       <div className="flex w-52 shrink-0 flex-col border-r border-border/50 bg-card/20">
         <div className="shrink-0 px-4 py-3 border-b border-border/40">
-          <h2 className="text-sm font-semibold text-foreground">Generated FSDs</h2>
+          <h2 className="text-sm font-semibold text-foreground">Generated BRDs</h2>
           <p className="text-[11px] text-muted-foreground">{fsds.length} document{fsds.length !== 1 ? 's' : ''}</p>
         </div>
 
@@ -516,7 +528,7 @@ export default function GeneratedFSDsPage() {
               className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs transition-colors ${selectedFolder === null ? 'bg-primary/15 text-primary' : 'text-muted-foreground hover:bg-muted/30 hover:text-foreground'}`}
             >
               <BookOpen className="h-3.5 w-3.5 shrink-0" />
-              <span className="flex-1 font-medium">All FSDs</span>
+              <span className="flex-1 font-medium">All BRDs</span>
               <span className="rounded-full bg-muted/30 px-1.5 py-0.5 text-[10px] tabular-nums">{fsds.length}</span>
             </button>
 
@@ -578,7 +590,7 @@ export default function GeneratedFSDsPage() {
                           </button>
                           <button
                             type="button"
-                            title="Delete folder (ungroup FSDs)"
+                            title="Delete folder (ungroup BRDs)"
                             onClick={e => { e.stopPropagation(); deleteFolderAndUngroup(folder); if (selectedFolder === folder) setSelectedFolder(null) }}
                             className="rounded p-0.5 text-muted-foreground/60 hover:bg-destructive/20 hover:text-destructive"
                           >
@@ -639,23 +651,19 @@ export default function GeneratedFSDsPage() {
           {/* List header */}
           <div className="flex shrink-0 items-center justify-between border-b border-border/50 px-4 py-3">
             <h3 className="text-sm font-medium text-foreground">
-              {selectedFolder === null ? 'All FSDs' : selectedFolder === '__uncategorized__' ? 'Uncategorized' : selectedFolder}
+              {selectedFolder === null ? 'All BRDs' : selectedFolder === '__uncategorized__' ? 'Uncategorized' : selectedFolder}
               <span className="ml-2 text-xs text-muted-foreground">({filteredFsds.length})</span>
             </h3>
             {message && <span className="text-xs text-muted-foreground">{message}</span>}
           </div>
 
           {filteredFsds.length === 0 ? (
-            <div className="flex flex-1 flex-col items-center justify-center gap-4 py-16">
-              <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-muted/30">
-                <BookOpen className="h-8 w-8 text-muted-foreground/30" />
-              </div>
-              <div className="space-y-1 text-center">
-                <p className="text-sm font-medium text-muted-foreground">No FSDs here</p>
-                <p className="text-xs text-muted-foreground/60">
-                  {selectedFolder ? 'This folder is empty.' : 'Generate an FSD from a Requirement Gathering session.'}
-                </p>
-              </div>
+            <div className="p-6">
+              <EmptyState
+                icon={BookOpen}
+                title="No BRDs here"
+                description={selectedFolder ? 'This folder is currently empty.' : 'Generate a Business Requirements Document (BRD) from a Requirement Gathering capture session.'}
+              />
             </div>
           ) : (
             <ScrollArea className="min-h-0 flex-1">
@@ -722,7 +730,7 @@ export default function GeneratedFSDsPage() {
                       </div>
                       <button
                         type="button"
-                        title="Delete FSD"
+                        title="Delete BRD"
                         onClick={e => { e.stopPropagation(); if (confirm(`Delete "${record.title}"?`)) { deleteFSD(record.id); if (selectedId === record.id) setSelectedId(null) } }}
                         className="rounded p-1 text-muted-foreground hover:bg-destructive/20 hover:text-destructive"
                       >

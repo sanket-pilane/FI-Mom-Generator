@@ -233,7 +233,9 @@ Return ONLY valid JSON (no markdown, no explanation):
       "text": "requirement statement starting with 'The system shall' or 'The client requires' — concise and unambiguous",
       "type": "Functional | Business Rule | Non-Functional | Integration | Out of Scope",
       "status": "pending",
-      "source": "brief quote from transcript that triggered this requirement"
+      "source": "brief quote from transcript that triggered this requirement",
+      "priority": "Must | Should | Could | Won't",
+      "confidence": 0.85
     }
   ],
   "agendaCoverage": [
@@ -247,7 +249,9 @@ Rules:
 - suggestedQuestions: max 3, directly actionable right now
 - requirementGaps: max 3 most critical
 - capturedRequirements: max 5 per cycle — quality over quantity
-- agendaCoverage: include ALL agenda items, mark covered=true only if THIS chunk discussed it`
+- agendaCoverage: include ALL agenda items, mark covered=true only if THIS chunk discussed it
+- priority: assign MoSCoW priority based on stakeholder emphasis ("must have", "nice to have", etc.)
+- confidence: 0.0–1.0 score of how certain this is an actual requirement vs general discussion`
 }
 
 function normalizeBAAnalysis(raw: unknown): BALiveAnalysis {
@@ -265,13 +269,24 @@ function normalizeCapturedReqs(raw: unknown): CapturedRequirement[] {
   const VALID_TYPES: RequirementType[] = ['Functional', 'Business Rule', 'Non-Functional', 'Integration', 'Out of Scope']
   return raw
     .filter(r => r && typeof r === 'object')
-    .map((r: Record<string, unknown>) => ({
-      id: String(r.id || crypto.randomUUID()),
-      text: String(r.text || ''),
-      type: (VALID_TYPES.includes(r.type as RequirementType) ? r.type : 'Functional') as RequirementType,
-      status: 'pending' as const,
-      source: String(r.source || ''),
-    }))
+    .map((r: Record<string, unknown>) => {
+      const VALID_PRIORITIES = ['Must', 'Should', 'Could', "Won't"] as const
+      const rawPriority = String(r.priority || '')
+      const priority = VALID_PRIORITIES.includes(rawPriority as typeof VALID_PRIORITIES[number])
+        ? (rawPriority as typeof VALID_PRIORITIES[number])
+        : undefined
+      const rawConf = Number(r.confidence)
+      const confidence = isFinite(rawConf) && rawConf >= 0 && rawConf <= 1 ? rawConf : undefined
+      return {
+        id: String(r.id || crypto.randomUUID()),
+        text: String(r.text || ''),
+        type: (VALID_TYPES.includes(r.type as RequirementType) ? r.type : 'Functional') as RequirementType,
+        status: 'pending' as const,
+        source: String(r.source || ''),
+        ...(priority ? { priority } : {}),
+        ...(confidence != null ? { confidence } : {}),
+      }
+    })
     .filter(r => r.text.trim().length > 0)
 }
 
@@ -296,9 +311,9 @@ function emptyBAAnalysis(agendaItems: string[]): BALiveAnalysis {
   }
 }
 
-// ── FSD generation ────────────────────────────────────────────────────────────
+// ── BRD generation ────────────────────────────────────────────────────────────
 
-const FSD_SYSTEM_PROMPT = `You are a senior business analyst producing a Functional Specification Document (FSD) for a vendor demo or prototype. You write decision-grade specifications: precise, governed, and focused on what will actually be demonstrated — not generic CRM features.
+const FSD_SYSTEM_PROMPT = `You are a senior business analyst producing a Business Requirements Document (BRD) for a vendor demo or prototype. You write decision-grade specifications: precise, governed, and focused on what will actually be demonstrated — not generic CRM features.
 
 Output a SINGLE valid JSON object that matches the FSDDocument TypeScript schema provided in the user message. No prose, no markdown, no code fences — JSON only.
 
@@ -349,32 +364,49 @@ export async function streamGenerateFSD(
 ): Promise<FSDDocument> {
   if (!isLLMConfigured()) throw new Error('No LLM provider configured. Add an API key in Settings → AI.')
 
-  const userPrompt = buildFSDUserPrompt(transcript, baContext, acceptedRequirements)
+  const cleanedTranscript = cleanTranscriptForLLM(transcript)
+  const today = new Date().toLocaleDateString('en-IN')
 
-  onProgress('Analyzing requirements...')
+  // ── Stage 1: Extract & classify requirements ────────────────────────────────
+  onProgress('Stage 1/3: Extracting requirements...')
+  const stage1Prompt = buildFSDStage1Prompt(cleanedTranscript, baContext, acceptedRequirements, today)
+  let stage1Raw = ''
+  await streamLLM(stage1Prompt, { temperature: 0.15, maxOutputTokens: 8192, jsonMode: true, systemInstruction: FSD_SYSTEM_PROMPT }, delta => {
+    stage1Raw += delta
+    if (stage1Raw.length % 400 < delta.length) onProgress(`Stage 1/3: Extracting... (${Math.round(stage1Raw.length / 100)} chunks)`)
+  })
+  const stage1 = safeParseFSD(stage1Raw)
 
-  let raw = ''
-  await streamLLM(
-    userPrompt,
-    {
-      temperature: 0.15,
-      maxOutputTokens: 16384,
-      jsonMode: true,
-      systemInstruction: FSD_SYSTEM_PROMPT,
-    },
-    delta => {
-      raw += delta
-      if (raw.length % 500 < delta.length) onProgress(`Generating FSD... (${Math.round(raw.length / 100)} chunks)`)
-    },
-  )
+  // ── Stage 2: Scenarios + workflow ───────────────────────────────────────────
+  onProgress('Stage 2/3: Generating scenarios & workflow...')
+  const stage2Prompt = buildFSDStage2Prompt(cleanedTranscript, baContext, stage1, today)
+  let stage2Raw = ''
+  await streamLLM(stage2Prompt, { temperature: 0.15, maxOutputTokens: 8192, jsonMode: true, systemInstruction: FSD_SYSTEM_PROMPT }, delta => {
+    stage2Raw += delta
+    if (stage2Raw.length % 400 < delta.length) onProgress(`Stage 2/3: Scenarios... (${Math.round(stage2Raw.length / 100)} chunks)`)
+  })
+  const stage2 = safeParseFSD(stage2Raw)
 
-  try {
-    return normalizeFSD(tryParseJson(raw), baContext)
-  } catch {
-    try {
-      return normalizeFSD(tryParseJson(repairJson(raw)), baContext)
-    } catch (err) {
-      throw new Error(`FSD generation failed: ${err instanceof Error ? err.message : String(err)}`)
+  // ── Stage 3: Data model, UX, reporting, demo plan, closure ──────────────────
+  onProgress('Stage 3/3: Generating data model, UX & closure...')
+  const stage3Prompt = buildFSDStage3Prompt(cleanedTranscript, baContext, stage1, stage2, today)
+  let stage3Raw = ''
+  await streamLLM(stage3Prompt, { temperature: 0.15, maxOutputTokens: 8192, jsonMode: true, systemInstruction: FSD_SYSTEM_PROMPT }, delta => {
+    stage3Raw += delta
+    if (stage3Raw.length % 400 < delta.length) onProgress(`Stage 3/3: Finalizing... (${Math.round(stage3Raw.length / 100)} chunks)`)
+  })
+  const stage3 = safeParseFSD(stage3Raw)
+
+  // ── Merge all stages ───────────────────────────────────────────────────────
+  onProgress('Assembling final document...')
+  const merged = { ...stage1, ...stage2, ...stage3 }
+  return normalizeFSD(merged, baContext)
+}
+
+function safeParseFSD(raw: string): Record<string, unknown> {
+  try { return tryParseJson(raw) as Record<string, unknown> } catch {
+    try { return tryParseJson(repairJson(raw)) as Record<string, unknown> } catch {
+      return {}
     }
   }
 }
@@ -399,7 +431,7 @@ function buildFSDUserPrompt(
 
   const today = new Date().toLocaleDateString('en-IN')
 
-  return `Generate an FSD for the following engagement.
+  return `Generate a BRD for the following engagement.
 
 Context / brief:
 Project: ${ctx.projectName}
@@ -412,16 +444,16 @@ ${reqBlock || 'No pre-accepted requirements — extract entirely from transcript
 
 Transcript excerpt:
 ---
-${transcript.slice(0, 120000)}
+${cleanTranscriptForLLM(transcript).slice(0, 120000)}
 ---
 
 Document metadata:
-- Title: FSD — ${ctx.moduleDiscussed || ctx.projectName}
+- Title: BRD — ${ctx.moduleDiscussed || ctx.projectName}
 - Client: ${ctx.clientName}
 - Prepared for: Internal review and client-facing alignment
 - Version: 1.0
 - Date: ${today}
-- Prepared by: ${ctx.projectName ? ctx.projectName + ' / BA' : 'BA / FI MOM'}
+- Prepared by: ${ctx.projectName ? ctx.projectName + ' / BA' : 'BA / Meeting 360'}
 - Status: Draft
 
 Produce a JSON object conforming to this TypeScript schema:
@@ -490,6 +522,131 @@ ${FEW_SHOT_SCENARIO}
 Output JSON only.`
 }
 
+function buildFSDStage1Prompt(transcript: string, ctx: BAContext, acceptedRequirements: CapturedRequirement[], today: string): string {
+  const reqBlock = Object.entries({
+    Functional: acceptedRequirements.filter(r => r.type === 'Functional'),
+    'Business Rule': acceptedRequirements.filter(r => r.type === 'Business Rule'),
+    'Non-Functional': acceptedRequirements.filter(r => r.type === 'Non-Functional'),
+    Integration: acceptedRequirements.filter(r => r.type === 'Integration'),
+    'Out of Scope': acceptedRequirements.filter(r => r.type === 'Out of Scope'),
+  }).filter(([, reqs]) => reqs.length > 0)
+   .map(([type, reqs]) => `${type}:\n${reqs.map(r => `- ${r.text} (source: ${r.source})`).join('\n')}`)
+   .join('\n\n')
+
+  return `Stage 1: Extract requirements, stakeholders, scope, and document metadata for a BRD.
+
+Context: Project=${ctx.projectName}, Client=${ctx.clientName}, Module=${ctx.moduleDiscussed}
+Known background: ${ctx.knownRequirements || 'None'}
+Date: ${today}
+
+BA-accepted requirements:
+${reqBlock || 'Extract entirely from transcript.'}
+
+Transcript:
+---
+${transcript.slice(0, 80000)}
+---
+
+Return JSON with ONLY these keys:
+{
+  "docInfo": { "title": "", "client": "", "preparedFor": "", "version": "1.0", "date": "${today}", "preparedBy": "", "status": "Draft" },
+  "documentHistory": [{ "date": "", "version": "", "description": "", "preparedBy": "" }],
+  "reviewApprovals": [{ "name": "", "role": "", "reviewFocus": "", "statusDate": "" }],
+  "background": "",
+  "objectives": ["string"],
+  "definitionOfDone": ["string"],
+  "scope": { "inScope": ["string"], "outOfScope": ["string"] },
+  "assumptions": ["string"],
+  "designPrinciples": ["string"],
+  "stakeholders": [{ "name": "", "role": "", "primaryGoals": "", "keyPermissions": "", "notes": "" }],
+  "solutionArchitecture": [{ "capability": "", "description": "", "demoNotes": "" }],
+  "demoClassificationLegend": [{ "label": "", "description": "" }],
+  "functionalRequirements": [{ "id": "", "description": "", "priority": "", "acceptanceCriteria": ["string"], "scenario": "", "demoClassification": "" }],
+  "businessRules": [{ "id": "", "description": "", "priority": "", "acceptanceCriteria": ["string"] }],
+  "nonFunctionalRequirements": [{ "id": "", "description": "", "priority": "", "acceptanceCriteria": ["string"] }],
+  "integrationRequirements": [{ "id": "", "description": "", "priority": "", "acceptanceCriteria": ["string"] }]
+}
+
+Rules: objectives >= 3, stakeholders >= 3, solutionArchitecture >= 5, functionalRequirements >= 15.`
+}
+
+function buildFSDStage2Prompt(transcript: string, ctx: BAContext, stage1: Record<string, unknown>, today: string): string {
+  const reqSummary = Array.isArray(stage1.functionalRequirements)
+    ? (stage1.functionalRequirements as Array<Record<string, unknown>>).slice(0, 10).map((r, i) => `FR-${i+1}: ${r.description}`).join('\n')
+    : 'See stage 1 output'
+
+  return `Stage 2: Generate scenarios, workflow stages, entities, and integration inventory for a BRD.
+
+Context: Project=${ctx.projectName}, Client=${ctx.clientName}, Module=${ctx.moduleDiscussed}
+Date: ${today}
+
+Functional requirements from Stage 1:
+${reqSummary}
+
+Transcript excerpt:
+---
+${transcript.slice(0, 40000)}
+---
+
+Return JSON with ONLY these keys:
+{
+  "entities": [{ "name": "", "description": "" }],
+  "workflow": {
+    "stages": [{ "name": "", "purpose": "", "typicalOwner": "", "entryTriggers": "", "exitCriteria": "", "defaultSla": "", "nextActionExamples": "" }],
+    "allowedTransitions": ["string"],
+    "nextActionTypes": ["string"],
+    "nextActionRules": [{ "trigger": "", "condition": "", "nextAction": "", "owner": "", "due": "", "rationale": "" }],
+    "stagnationRules": ["string"]
+  },
+  "scenarios": [{ "id": "S1", "title": "", "objective": "", "actors": "", "preconditions": ["string"], "pathFlow": ["string"], "governanceControls": ["string"], "demoClassification": [{ "capability": "", "classification": "" }] }],
+  "integrationInventory": [{ "name": "", "purpose": "", "dataExchanged": "", "demoApproach": "", "keyNotes": "" }]
+}
+
+Rules: entities >= 5, workflow.stages >= 4, workflow.nextActionRules >= 5, scenarios >= 6, integrationInventory >= 3.`
+}
+
+function buildFSDStage3Prompt(transcript: string, ctx: BAContext, stage1: Record<string, unknown>, stage2: Record<string, unknown>, today: string): string {
+  const scenarioIds = Array.isArray(stage2.scenarios)
+    ? (stage2.scenarios as Array<Record<string, unknown>>).map(s => s.id).join(', ')
+    : 'S1-S6'
+
+  return `Stage 3: Generate data model, UX, reporting, demo plan, open items, sign-off, and closure for a BRD.
+
+Context: Project=${ctx.projectName}, Client=${ctx.clientName}, Module=${ctx.moduleDiscussed}
+Date: ${today}
+Scenario IDs from Stage 2: ${scenarioIds}
+
+Transcript excerpt:
+---
+${transcript.slice(0, 30000)}
+---
+
+Return JSON with ONLY these keys:
+{
+  "dataModel": [{ "entity": "", "fields": ["string"] }],
+  "ux": {
+    "layoutPrinciples": ["string"],
+    "workbenchComponents": [{ "component": "", "description": "", "stageBehaviour": "" }],
+    "accessibilityNotes": ["string"]
+  },
+  "reporting": {
+    "operationalDashboard": ["string"],
+    "capacityDashboard": ["string"],
+    "kpis": [{ "name": "", "definition": "", "target": "", "actionWhenBreached": "" }]
+  },
+  "demoPlan": {
+    "sampleData": ["string"],
+    "walkthrough": ["string"],
+    "evaluationMapping": [{ "criterion": "", "evidence": "", "whereToSee": "" }]
+  },
+  "closure": { "risks": ["string"], "openQuestions": ["string"], "nextSteps": ["string"] },
+  "openItems": [{ "id": "", "item": "", "raisedBy": "", "priority": "" }],
+  "signOff": [{ "name": "", "role": "", "date": "", "signature": "" }]
+}
+
+Rules: dataModel >= 1 per entity from Stage 2, ux.workbenchComponents >= 5, reporting.kpis >= 4 with target + actionWhenBreached, demoPlan.walkthrough references scenario IDs, closure: risks >= 3, openQuestions >= 3, nextSteps >= 3.`
+}
+
 function normalizeFSD(raw: unknown, ctx: BAContext): FSDDocument {
   const r = (raw ?? {}) as Record<string, unknown>
   const docInfo = (r.docInfo ?? r.doc_info ?? {}) as Record<string, unknown>
@@ -508,12 +665,12 @@ function normalizeFSD(raw: unknown, ctx: BAContext): FSDDocument {
 
   return {
     docInfo: {
-      title: String(docInfo.title || `FSD — ${ctx.moduleDiscussed || ctx.projectName || 'Untitled'}`),
+      title: String(docInfo.title || `BRD — ${ctx.moduleDiscussed || ctx.projectName || 'Untitled'}`),
       client: String(docInfo.client || ctx.clientName || ''),
       preparedFor: String(docInfo.preparedFor || docInfo.prepared_for || 'Internal review'),
       version: String(docInfo.version || '1.0'),
       date: String(docInfo.date || new Date().toLocaleDateString('en-IN')),
-      preparedBy: String(docInfo.preparedBy || docInfo.prepared_by || 'BA / FI MOM'),
+      preparedBy: String(docInfo.preparedBy || docInfo.prepared_by || 'BA / Meeting 360'),
       status: String(docInfo.status || 'Draft'),
     },
     documentHistory: normalizeDocumentHistory(r.documentHistory ?? r.document_history),
@@ -811,11 +968,101 @@ function tryParseJson(text: string): unknown {
 function repairJson(text: string): string {
   const start = text.indexOf('{')
   if (start < 0) return text
-  let depth = 0
-  let end = start
+
+  let inString = false
+  let escaped = false
+  const stack: ('}' | ']')[] = []
+  let validEnd = start
+
   for (let i = start; i < text.length; i++) {
-    if (text[i] === '{') depth++
-    else if (text[i] === '}') { depth--; if (depth === 0) { end = i; break } }
+    const ch = text[i]
+    if (escaped) { escaped = false; continue }
+    if (ch === '\\' && inString) { escaped = true; continue }
+    if (ch === '"') { inString = !inString; validEnd = i; continue }
+    if (inString) continue
+
+    if (ch === '{') { stack.push('}'); validEnd = i }
+    else if (ch === '[') { stack.push(']'); validEnd = i }
+    else if (ch === '}' || ch === ']') {
+      if (stack.length > 0 && stack[stack.length - 1] === ch) {
+        stack.pop()
+      } else if (stack.length > 0 && stack[stack.length - 1] !== ch) {
+        stack.pop() // mismatched bracket, ignore and pop anyway
+      }
+      validEnd = i
+      if (stack.length === 0) break
+    } else if (ch !== ' ' && ch !== '\n' && ch !== '\r' && ch !== '\t' && ch !== ',') {
+      validEnd = i
+    }
   }
-  return text.slice(start, end + 1)
+
+  let json = text.slice(start, validEnd + 1)
+
+  // Remove any trailing unclosed key/values
+  json = json.replace(/,\s*"[^"]*$/, '')
+  json = json.replace(/,\s*$/, '')
+
+  // Close remaining structures
+  while (stack.length > 0) {
+    json += stack.pop()
+  }
+
+  // Fix trailing commas before closing braces/brackets
+  json = json.replace(/,\s*([}\]])/g, '$1')
+
+  return json
+}
+
+export function cleanTranscriptForLLM(rawTranscript: string): string {
+  const lines = rawTranscript.split('\n')
+  const cleaned: string[] = []
+  let lastSpeaker = ''
+  let lastText = ''
+
+  for (const line of lines) {
+    const colonIdx = line.indexOf(':')
+    let speaker = ''
+    let text = ''
+
+    if (colonIdx < 0) {
+      if (!lastSpeaker) continue
+      speaker = lastSpeaker
+      text = line.trim()
+    } else {
+      speaker = line.slice(0, colonIdx).trim()
+      text = line.slice(colonIdx + 1).trim()
+    }
+
+    if (!text) continue
+
+    // Remove filler words
+    text = text
+      .replace(/\b(um|uh|erm|hmm|you know|like|basically|actually|literally|I mean|sort of|kind of)\b/gi, '')
+      .replace(/\s{2,}/g, ' ')
+      .trim()
+
+    // Remove stuttered repeated words (e.g., "the the the")
+    text = text.replace(/\b(\w+)(?:\s+\1){1,}\b/gi, '$1')
+
+    if (!text) continue
+
+    // Merge consecutive same-speaker segments
+    if (speaker === lastSpeaker) {
+      lastText += (lastText ? ' ' : '') + text
+    } else {
+      if (lastSpeaker && lastText) cleaned.push(`${lastSpeaker}: ${lastText}`)
+      lastSpeaker = speaker
+      lastText = text
+    }
+  }
+  if (lastSpeaker && lastText) cleaned.push(`${lastSpeaker}: ${lastText}`)
+
+  // Deduplicate near-identical consecutive lines
+  const deduped: string[] = []
+  for (const line of cleaned) {
+    if (deduped.length > 0 && deduped[deduped.length - 1] === line) continue
+    deduped.push(line)
+  }
+
+  return deduped.join('\n')
 }

@@ -22,6 +22,7 @@ interface Props {
 
 export function MeetingAiPanel({ open, onOpenChange }: Props) {
   const segments = useTranscriptStore(s => s.segments)
+  const runningSummary = useTranscriptStore(s => s.runningSummary)
   const geminiApiKey = useSettingsStore(s => s.geminiApiKey)
   const [question, setQuestion] = useState('')
   const [messages, setMessages] = useState<ChatMessage[]>([])
@@ -51,7 +52,7 @@ export function MeetingAiPanel({ open, onOpenChange }: Props) {
           message.id === assistantId ? { ...message, text: `${message.text}${delta}` } : message
         ))
         requestAnimationFrame(() => scrollRef.current?.scrollIntoView({ behavior: 'smooth' }))
-      })
+      }, runningSummary)
 
       if (!answer) {
         answer = 'This was not discussed in the meeting.'

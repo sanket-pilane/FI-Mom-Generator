@@ -128,6 +128,8 @@ Settings → Audio tab has: Deepgram key, confidence threshold, runtime diagnost
 | Hybrid LLM (Gemini + Groq) | ✅ Done | `llmClient.ts` unified dispatch. Two-model split: lighter repair model + heavier generation model, both configurable per provider in Settings → AI. `modelOverride` in `LLMCallOptions` routes repair calls to lighter model. |
 | Repair diff banner | ✅ Done | Green banner shows word-count diff, toggle original ↔ repaired |
 | Chrome extension meeting detection | ✅ Done | HTTP server port 7734. `/meeting-detected` emits `extension-meeting-detected` event (30s dedup per meeting ID). `/launch` focuses app window. Frontend deduplicates dismissed meeting IDs in session. Deep link `fi-mom://launch` handled in `App.tsx` via `onOpenUrl` (cold-launch path). |
+| Meeting Threads & Mindmap Canvas | ✅ Done | Interactive visual board to link meetings, drag nodes, manually link nodes, query thread-wide Gemini chat context, short titles, auto-layout, and hover context tooltips. |
+| Multi-Modal Speaker Resolution | ✅ Done | Microphone channel separation (left) and system audio loopback (right). Local voice biometrics (ECAPA-TDNN ONNX), settings enrollment UI, Gemini repair correction, and extension WebRTC volume scraper. |
 | Google Meet detection (process poll) | ❌ Removed | False-positive on any Chrome/Edge open; removed. Replaced by Chrome extension approach. |
 | macOS audio | ⚠️ Partial | Mic only. WASAPI loopback is Windows-only. ScreenCaptureKit TODO in processor.rs. |
 | Linux | ❌ Not supported | `get_running_processes()` returns empty on Linux |

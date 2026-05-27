@@ -1,12 +1,51 @@
 import type { MeetingRecord } from '../store/meetingStore'
 import type { MeetingSummary } from './meetingAi'
 
-export function createMeetingTitle(startedAt: number | null, endedAt = Date.now()) {
-  return `Meeting - ${formatMeetingStamp(startedAt ?? endedAt)}`
+export function createMeetingTitle(
+  startedAt: number | null, 
+  endedAt = Date.now(), 
+  topic = '', 
+  meetingType = 'general', 
+  baContext: any = null
+) {
+  const date = new Date(startedAt ?? endedAt)
+  const dateStr = date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
+  
+  let baseTitle = ''
+  
+  if (meetingType === 'requirement_gathering' && baContext && (baContext.projectName || baContext.moduleDiscussed)) {
+    const parts = [baContext.projectName, baContext.moduleDiscussed].filter(Boolean)
+    baseTitle = parts.join(' - ')
+  } else if (topic && topic.trim() && topic !== 'General Business') {
+    baseTitle = topic.trim()
+  } else {
+    switch (meetingType) {
+      case 'sprint_review':
+        baseTitle = 'Sprint Review'
+        break
+      case 'client_review':
+        baseTitle = 'Client Review'
+        break
+      case 'internal_standup':
+        baseTitle = 'Daily Standup'
+        break
+      default:
+        baseTitle = 'Meeting'
+    }
+  }
+  
+  return `${baseTitle} (${dateStr})`
 }
 
-export function createMeetingFileName(startedAt: number | null, endedAt = Date.now()) {
-  return `${createMeetingTitle(startedAt, endedAt).replace(/[^a-z0-9-]+/gi, '_')}.txt`
+export function createMeetingFileName(
+  startedAt: number | null, 
+  endedAt = Date.now(), 
+  topic = '', 
+  meetingType = 'general', 
+  baContext: any = null
+) {
+  const title = createMeetingTitle(startedAt, endedAt, topic, meetingType, baContext)
+  return `${title.replace(/[^a-z0-9-_() ]+/gi, '_')}.txt`
 }
 
 export async function saveMeetingFile(record: MeetingRecord) {
@@ -71,11 +110,7 @@ function appendList(lines: string[], title: string, items: string[]) {
   items.forEach(item => lines.push(`- ${item}`))
 }
 
-function formatMeetingStamp(value: number) {
-  const date = new Date(value)
-  const pad = (n: number) => String(n).padStart(2, '0')
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}_${pad(date.getHours())}-${pad(date.getMinutes())}-${pad(date.getSeconds())}`
-}
+
 
 function formatDuration(seconds: number) {
   const mins = Math.floor(seconds / 60)

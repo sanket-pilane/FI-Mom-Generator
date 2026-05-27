@@ -5,6 +5,7 @@ import {
 } from 'recharts'
 import { Clock, FileText, Users, CheckCircle2 } from 'lucide-react'
 import { ScrollArea } from '@/components/ui/scroll-area'
+import { PremiumSelect } from '../components/ui/premium-select'
 import { Badge } from '@/components/ui/badge'
 import { useMeetingStore } from '../store/meetingStore'
 import { useTaskStore } from '../store/taskStore'
@@ -337,20 +338,21 @@ export default function AnalyticsPage() {
               title="Speaker Talk-time"
               sub="Share of total speaking seconds per speaker across transcript segments."
               action={
-                meetings.length > 0 ? (
-                  <select
-                    value={selectedMeetingId}
-                    onChange={e => setSelectedMeetingId(e.target.value)}
-                    className="shrink-0 rounded-lg border border-border/50 bg-card/60 px-2 py-1 text-xs text-foreground/80 backdrop-blur-sm focus:outline-none focus:ring-1 focus:ring-primary/50"
-                  >
-                    <option value="all">All meetings</option>
-                    {meetings.slice(0, 15).map(m => (
-                      <option key={m.id} value={m.id}>
-                        {m.title.length > 30 ? m.title.slice(0, 30) + '…' : m.title}
-                      </option>
-                    ))}
-                  </select>
-                ) : undefined
+                 meetings.length > 0 ? (
+                   <PremiumSelect
+                     size="sm"
+                     value={selectedMeetingId}
+                     onChange={e => setSelectedMeetingId(e.target.value)}
+                     className="shrink-0 max-w-[160px] md:max-w-[200px]"
+                   >
+                     <option value="all">All meetings</option>
+                     {meetings.slice(0, 15).map(m => (
+                       <option key={m.id} value={m.id}>
+                         {m.title.length > 25 ? m.title.slice(0, 25) + '…' : m.title}
+                       </option>
+                     ))}
+                   </PremiumSelect>
+                 ) : undefined
               }
             >
               {speakerTime.length === 0 ? (

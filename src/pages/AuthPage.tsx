@@ -319,7 +319,7 @@ export default function AuthPage() {
   const isDisabled = isLoading
 
   return (
-    <div className="animate-auth-page-in flex h-screen w-screen overflow-hidden" style={{ background: '#07111f' }}>
+    <div className="dark animate-auth-page-in flex h-screen w-screen overflow-hidden" style={{ background: '#07111f' }}>
 
       {/* ── Left brand panel (hidden below 700px) ── */}
       <div
@@ -336,7 +336,7 @@ export default function AuthPage() {
               <WaveformIcon className="h-5 w-5" />
             </div>
             <div>
-              <div className="text-2xl font-semibold tracking-tight text-white">FI MOM</div>
+              <div className="text-2xl font-semibold tracking-tight text-white">Meeting 360</div>
               <div className="text-[11px] text-white/50">by Fristine Tech</div>
             </div>
           </div>
@@ -405,7 +405,7 @@ export default function AuthPage() {
           <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-[linear-gradient(135deg,rgba(139,92,246,0.95),rgba(45,212,191,0.82))] text-white">
             <WaveformIcon className="h-4 w-4" />
           </div>
-          <span className="text-base font-semibold tracking-tight text-foreground">FI MOM</span>
+          <span className="text-base font-semibold tracking-tight text-foreground">Meeting 360</span>
         </div>
 
         <div className="flex flex-1 items-center justify-center p-6 sm:p-10">
@@ -417,7 +417,7 @@ export default function AuthPage() {
                 {tab === 'signin' ? 'Welcome back' : 'Create your account'}
               </h1>
               <p className="mt-1 text-sm text-muted-foreground">
-                {tab === 'signin' ? 'Sign in to your FI MOM workspace.' : 'Start capturing meetings intelligently.'}
+                {tab === 'signin' ? 'Sign in to your Meeting 360 workspace.' : 'Start capturing meetings intelligently.'}
               </p>
             </div>
 
@@ -586,7 +586,7 @@ export default function AuthPage() {
 
         {/* Footer */}
         <div className="px-6 py-3 text-center text-[11px] text-muted-foreground/50">
-          FI MOM · Fristine Tech · Meeting intelligence platform
+          Meeting 360 · Fristine Tech · Meeting intelligence platform
         </div>
       </div>
     </div>

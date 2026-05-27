@@ -13,7 +13,8 @@
       "Bash(findstr /C:\"sonner\" package.json package-lock.json)",
       "Bash(unzip -p MOM_Weekly_Team_Meeting_11052026.docx word/document.xml)",
       "Bash(python -c ' *)",
-      "Bash(not exist *)"
+      "Bash(not exist *)",
+      "Bash(node scripts/generate-tech-doc.mjs)"
     ]
   }
 }

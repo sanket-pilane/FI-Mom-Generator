@@ -29,19 +29,82 @@ export function formatSegmentsForAi(segments: TranscriptSegment[]) {
     .join('\n')
 }
 
-function truncateSegmentsForAi(segments: TranscriptSegment[], maxChars = 12000): { segments: TranscriptSegment[]; truncated: boolean } {
-  const candidates = segments.slice(-80)
-  const lines = candidates.map(s =>
-    `[${new Date(s.timestamp).toLocaleTimeString()}] ${normalizeSpeakerName(s.speakerName)}: ${s.text}`
-  )
-  let total = 0
-  let cutIdx = lines.length
-  for (let i = lines.length - 1; i >= 0; i--) {
-    total += lines[i].length + 1
-    if (total > maxChars) { cutIdx = i + 1; break }
+const STOP_WORDS = new Set([
+  'what', 'is', 'the', 'a', 'of', 'and', 'about', 'for', 'we', 'did', 'to', 'in', 'on', 'at', 'how', 'why',
+  'who', 'where', 'when', 'which', 'whom', 'whose', 'this', 'that', 'these', 'those', 'am', 'are', 'was',
+  'were', 'be', 'been', 'being', 'have', 'has', 'had', 'having', 'do', 'does', 'did', 'doing', 'but',
+  'if', 'or', 'because', 'as', 'until', 'while', 'than', 'then', 'so', 'can', 'will', 'just', 'should',
+  'would', 'could', 'me', 'my', 'myself', 'we', 'our', 'ours', 'ourselves', 'you', 'your', 'yours',
+  'yourself', 'yourselves', 'he', 'him', 'his', 'himself', 'she', 'her', 'hers', 'herself', 'it', 'its',
+  'itself', 'they', 'them', 'their', 'theirs', 'themselves'
+])
+
+export function retrieveRelevantSegments(
+  segments: TranscriptSegment[],
+  query: string,
+  _maxResults = 25
+): TranscriptSegment[] {
+  // Adaptive Context: if small/medium transcript (< 800 segments), return all segments
+  if (segments.length < 800) {
+    return segments
   }
-  const kept = candidates.slice(cutIdx)
-  return { segments: kept.length > 0 ? kept : candidates.slice(-10), truncated: kept.length < segments.length }
+
+  // Large transcript (> 800 segments): retrieve up to 150 segments
+  const limit = 150
+
+  const queryTokens = query
+    .toLowerCase()
+    .replace(/[^\w\s]/g, '')
+    .split(/\s+/)
+    .filter(t => t.length > 1 && !STOP_WORDS.has(t))
+
+  if (queryTokens.length === 0) {
+    return segments.slice(-limit)
+  }
+
+  const chunkSize = 5
+  const step = 2
+  const scoredChunks: Array<{ score: number; startIndex: number }> = []
+
+  for (let i = 0; i < segments.length; i += step) {
+    const chunk = segments.slice(i, i + chunkSize)
+    if (chunk.length === 0) break
+
+    let score = 0
+    const chunkText = chunk.map(s => `${s.speakerName} ${s.text}`.toLowerCase()).join(' ')
+
+    for (const token of queryTokens) {
+      if (chunkText.includes(token)) {
+        const regex = new RegExp(`\\b${token}\\b`, 'g')
+        const matches = chunkText.match(regex)
+        score += matches ? matches.length : 1
+      }
+    }
+
+    if (score > 0) {
+      scoredChunks.push({ score, startIndex: i })
+    }
+  }
+
+  scoredChunks.sort((a, b) => b.score - a.score)
+
+  const selectedSegments = new Set<TranscriptSegment>()
+  
+  // Always include the last 15 segments to maintain immediate context
+  const lastSegments = segments.slice(-15)
+  lastSegments.forEach(s => selectedSegments.add(s))
+
+  for (const item of scoredChunks) {
+    if (selectedSegments.size >= limit) break
+    const chunk = segments.slice(item.startIndex, item.startIndex + chunkSize)
+    chunk.forEach(s => {
+      if (selectedSegments.size < limit) {
+        selectedSegments.add(s)
+      }
+    })
+  }
+
+  return Array.from(selectedSegments).sort((a, b) => a.timestamp - b.timestamp)
 }
 
 export async function generateMeetingSummary(segments: TranscriptSegment[], _geminiApiKey: string, context: MeetingAiContext = {}) {
@@ -49,7 +112,7 @@ export async function generateMeetingSummary(segments: TranscriptSegment[], _gem
 
   if (isLLMConfigured()) {
     try {
-      const prompt = `You are FI MOM's meeting intelligence assistant for Indian professional meetings.
+      const prompt = `You are Meeting 360's meeting intelligence assistant for Indian professional meetings.
 
 Use the attendee roles, domain terms, timestamps, and complete transcript to produce a grounded summary.
 
@@ -89,11 +152,11 @@ export async function askMeetingAi(segments: TranscriptSegment[], question: stri
 
   if (isLLMConfigured()) {
     try {
-      const prompt = `You are FI MOM's AI-powered meeting chat assistant.
+      const prompt = `You are Meeting 360's AI-powered meeting chat assistant.
 
 Answer the user's question using only the transcript and meeting context below.
 Accuracy rules:
-- If the transcript does not contain the answer, say it was not mentioned.
+- If the transcript does not contain the answer, say "I could not find a reference to that in the provided transcript context."
 - Include speaker names and timestamps when useful.
 - Resolve references using attendee roles and domain terms.
 - Keep the answer concise, formal, and specific.
@@ -122,27 +185,40 @@ export async function streamMeetingAiAnswer(
   segments: TranscriptSegment[],
   question: string,
   _geminiApiKey: string,
-  onDelta: (text: string) => void
+  onDelta: (text: string) => void,
+  runningSummary?: string,
+  chatHistory: string[] = []
 ) {
   const cleanQuestion = question.trim()
   if (!cleanQuestion) return ''
   if (segments.length === 0) return 'No transcript is available yet.'
   if (!isLLMConfigured()) throw new Error('No AI provider configured. Add an API key in Settings → AI to use AI Meeting Chat.')
 
-  const { segments: truncated, truncated: wasTruncated } = truncateSegmentsForAi(segments)
+  // Expand retrieval query with last 3 turns of chat history if available
+  let retrievalQuery = cleanQuestion
+  if (chatHistory && chatHistory.length > 0) {
+    retrievalQuery = `${cleanQuestion} ${chatHistory.slice(-3).join(' ')}`
+  }
+
+  const truncated = retrieveRelevantSegments(segments, retrievalQuery, 25)
+  const wasTruncated = truncated.length < segments.length
   const trimNote = wasTruncated
-    ? `[Showing last ${truncated.length} of ${segments.length} transcript segments]\n`
+    ? `[Showing relevant excerpts from ${segments.length} total transcript segments]\n`
     : ''
 
   const systemInstruction = `You are an AI assistant analyzing a live meeting transcript.
-Answer the user's question based ONLY on what was discussed in the transcript.
+Answer the user's question based ONLY on the provided transcript segments.
 Be concise, accurate, and specific. Cite speaker names and timestamps when relevant.
-If the answer is not in the transcript, say "This was not discussed in the meeting."
-Do not hallucinate or add information not present in the transcript.`
+If the answer is not in the segments, say "I could not find a reference to that in the provided transcript context."
+Do not hallucinate or add information not present in the segments.`
 
-  const prompt = `${trimNote}Current transcript:\n${formatSegmentsForAi(truncated)}\n\nUser question: ${cleanQuestion}`
+  const summaryContext = runningSummary && runningSummary.trim()
+    ? `Meeting summary so far:\n${runningSummary}\n\n`
+    : ''
 
-  return streamLLM(prompt, { temperature: 0.1, maxOutputTokens: 3072, systemInstruction }, onDelta)
+  const prompt = `${trimNote}${summaryContext}Current transcript excerpts:\n${formatSegmentsForAi(truncated)}\n\nUser question: ${cleanQuestion}`
+
+  return streamLLM(prompt, { temperature: 0.1, maxOutputTokens: 3072, systemInstruction, providerOverride: 'gemini' }, onDelta)
 }
 
 export async function generateRunningMeetingSummary(
@@ -363,3 +439,89 @@ function findDeadlineLines(segments: Array<{ speakerName: string; text: string }
     .map(segment => `${segment.speakerName}: ${segment.text}`)
     .slice(0, 5)
 }
+
+export async function streamThreadAiAnswer(
+  linkedMeetings: any[],
+  question: string,
+  onDelta: (delta: string) => void,
+) {
+  const cleanQuestion = question.trim()
+  if (!cleanQuestion) return ''
+  if (linkedMeetings.length === 0) return 'No meetings in this thread yet.'
+  if (!isLLMConfigured()) throw new Error('No AI provider configured. Add an API key in Settings → AI to use Thread AI Chat.')
+
+  const allSegments: any[] = []
+  linkedMeetings.forEach(meeting => {
+    const title = meeting.title || 'Meeting'
+    const dateStr = new Date(meeting.startedAt ?? meeting.createdAt).toLocaleDateString()
+    meeting.segments.forEach((seg: any) => {
+      allSegments.push({
+        ...seg,
+        text: `[Meeting: ${title} (${dateStr})] ${seg.speakerName}: ${seg.text}`
+      })
+    })
+  })
+
+  if (allSegments.length === 0) return 'No transcripts available in this thread.'
+
+  const truncated = retrieveRelevantSegments(allSegments, cleanQuestion, 35)
+
+  const systemInstruction = `You are FI MOM, an AI assistant analyzing a thread of connected business meetings.
+Answer the user's question based ONLY on the provided meeting transcript segments.
+Be concise, accurate, and specific. Cite which meeting, speaker names, and dates the information comes from.
+If the answer is not in the segments, say "This was not discussed in the meeting thread."
+Do not hallucinate or add information not present in the segments.`
+
+  const prompt = `Current meeting thread transcript excerpts:\n${truncated.map(s => s.text).join('\n')}\n\nUser question: ${cleanQuestion}`
+
+  return streamLLM(prompt, { temperature: 0.1, maxOutputTokens: 3072, systemInstruction, providerOverride: 'gemini' }, onDelta)
+}
+
+export async function resolveSpeakersViaLLM(
+  segments: Array<{ id: string; speakerName: string; text: string }>,
+  attendees: Array<{ name: string; role: string; email?: string }>
+): Promise<Record<string, string>> {
+  if (segments.length === 0 || attendees.length === 0) return {}
+  if (!isLLMConfigured()) return {}
+
+  const transcriptText = segments
+    .map(s => `Segment ID: ${s.id} | Speaker: ${s.speakerName} | Text: ${s.text}`)
+    .join('\n')
+
+  const attendeesText = attendees
+    .map(a => `- Name: ${a.name}, Role: ${a.role || 'Attendee'}, Email: ${a.email || 'N/A'}`)
+    .join('\n')
+
+  const prompt = `You are an expert meeting assistant analyzing a transcript to resolve unknown speaker identities (e.g. "Speaker 0", "Speaker 1", etc.) to real names from the attendee list.
+
+Here is the list of known attendees:
+${attendeesText}
+
+Here is the transcript:
+${transcriptText}
+
+Instructions:
+1. Examine conversational clues in the transcript (e.g. greetings like "Hi Amit", responses, task assignments, self-introductions, etc.) to figure out which Speaker ID corresponds to which attendee name.
+2. Return a JSON object mapping the exact current speaker labels (as they appear in the transcript, e.g. "Speaker 0", "Speaker 1") to their resolved real names from the attendee list.
+3. Only map speakers when you are confident based on context.
+4. Do not invent names; only use names from the known attendee list.
+5. Return ONLY a valid JSON object in the following format, with no explanation or markdown wrappers:
+{
+  "Speaker 0": "Pritam",
+  "Speaker 1": "Amit"
+}
+
+JSON:`
+
+  try {
+    const response = await callLLM(prompt, { temperature: 0.1, maxOutputTokens: 2048, jsonMode: true })
+    const jsonBlock = response.match(/\{[\s\S]*\}/)?.[0]
+    if (jsonBlock) {
+      return JSON.parse(jsonBlock)
+    }
+  } catch (err) {
+    console.error('[FI-MOM] Speaker resolution via LLM failed:', err)
+  }
+  return {}
+}
+

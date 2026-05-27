@@ -6,12 +6,14 @@ export interface DeepgramOptions {
   keyterms?: string[]
   language?: string
   confidenceThreshold?: number
+  channels?: number
 }
 
 export interface TranscriptEvent {
   type: 'FINAL' | 'INTERIM'
   text: string
   speakerId: number
+  channelIndex?: number
   confidence: number
   avgWordConfidence: number
   lowConfidence: boolean
@@ -30,9 +32,13 @@ export function useDeepgram() {
   const [isConnected, setIsConnected] = useState(false)
   const callbackRef = useRef<((event: TranscriptEvent) => void) | null>(null)
   const optionsRef = useRef<DeepgramOptions | null>(null)
+  
+  const reconnectAttemptsRef = useRef(0)
+  const chunkQueueRef = useRef<ArrayBuffer[]>([])
 
   const connect = useCallback(async (options: DeepgramOptions) => {
     manualDisconnectRef.current = false
+    reconnectAttemptsRef.current = 0
 
     if (reconnectTimeoutRef.current) {
       clearTimeout(reconnectTimeoutRef.current)
@@ -61,16 +67,13 @@ export function useDeepgram() {
       throw new Error('Deepgram API key is invalid. Paste only the key value, not the full VITE_DEEPGRAM_API_KEY=... line.')
     }
 
-    // Build query params — include token in URL for browser WS compatibility
-    // For Hinglish mode use language=hi — Nova-3 Hindi model handles Hindi-English code-switching.
-    // detect_language is not supported on nova-3 and causes a 400.
     const resolvedLanguage = options.language === 'multi' ? 'hi' : (options.language || 'en-IN')
     const params = new URLSearchParams({
       model: 'nova-3',
       language: resolvedLanguage,
       encoding: 'linear16',
       sample_rate: '48000',
-      channels: '1',
+      channels: String(options.channels || 1),
       smart_format: 'true',
       punctuate: 'true',
       diarize: 'true',
@@ -81,7 +84,6 @@ export function useDeepgram() {
       vad_events: 'true',
     })
 
-    // Keyterms: Deepgram accepts repeated keyterm= params
     if (options.keyterms?.length) {
       const uniqueKeyterms = new Set(options.keyterms.map(k => k.trim()).filter(Boolean))
       uniqueKeyterms.forEach(k => params.append('keyterm', k))
@@ -89,13 +91,24 @@ export function useDeepgram() {
 
     const url = `wss://api.deepgram.com/v1/listen?${params.toString()}`
 
-    // Use token as subprotocol ONLY if non-empty; otherwise use header approach via fetch-based SDK
-    // Browser WS spec: subprotocol cannot be empty string
     const ws = new WebSocket(url, ['token', apiKey])
     wsRef.current = ws
 
     ws.onopen = () => {
       setIsConnected(true)
+      reconnectAttemptsRef.current = 0
+
+      // Flush buffered chunks
+      if (chunkQueueRef.current.length > 0) {
+        console.log(`[FI-MOM Deepgram] Reconnected. Flushing ${chunkQueueRef.current.length} buffered audio chunks.`)
+        chunkQueueRef.current.forEach(chunk => {
+          if (ws.readyState === WebSocket.OPEN) {
+            ws.send(chunk)
+          }
+        })
+        chunkQueueRef.current = []
+      }
+
       keepAliveRef.current = setInterval(() => {
         if (ws.readyState === WebSocket.OPEN) {
           ws.send(JSON.stringify({ type: 'KeepAlive' }))
@@ -115,12 +128,21 @@ export function useDeepgram() {
       }
 
       if (!manualDisconnectRef.current && optionsRef.current) {
-        console.warn(`Deepgram WS closed unexpectedly (${event.code}: ${event.reason || 'no reason'}). Reconnecting...`)
+        const attempts = reconnectAttemptsRef.current
+        if (attempts >= 5) {
+          console.error(`[FI-MOM Deepgram] Reconnect failed after ${attempts} attempts. Stopped reconnecting.`)
+          return
+        }
+
+        const delay = 1500 * Math.pow(2, attempts)
+        reconnectAttemptsRef.current = attempts + 1
+        console.warn(`Deepgram WS closed unexpectedly (${event.code}: ${event.reason || 'no reason'}). Reconnecting in ${delay}ms (attempt ${attempts + 1}/5)...`)
+        
         reconnectTimeoutRef.current = setTimeout(() => {
           if (optionsRef.current && !manualDisconnectRef.current) {
             connectRef.current?.(optionsRef.current)
           }
-        }, 1_500)
+        }, delay)
       }
     }
     ws.onerror = (e) => console.error('Deepgram WS error:', e)
@@ -138,11 +160,13 @@ export function useDeepgram() {
 
         const speakerId = words[0]?.speaker ?? 0
         const threshold = options.confidenceThreshold ?? 0.75
+        const channelIndex = data.channel_index ?? 0
 
         const transcriptEvent: TranscriptEvent = {
           type: data.is_final ? 'FINAL' : 'INTERIM',
           text: alt.transcript,
           speakerId,
+          channelIndex,
           confidence: alt.confidence ?? 0,
           avgWordConfidence,
           lowConfidence: avgWordConfidence < threshold,
@@ -177,11 +201,17 @@ export function useDeepgram() {
   const sendChunk = useCallback((buffer: ArrayBuffer) => {
     if (wsRef.current?.readyState === WebSocket.OPEN) {
       wsRef.current.send(buffer)
+    } else if (!manualDisconnectRef.current) {
+      chunkQueueRef.current.push(buffer)
+      if (chunkQueueRef.current.length > 80) {
+        chunkQueueRef.current.shift()
+      }
     }
   }, [])
 
   const disconnect = useCallback(() => {
     manualDisconnectRef.current = true
+    chunkQueueRef.current = []
 
     if (reconnectTimeoutRef.current) {
       clearTimeout(reconnectTimeoutRef.current)
@@ -194,7 +224,6 @@ export function useDeepgram() {
     }
 
     if (wsRef.current) {
-      // Send CloseStream message per Deepgram docs
       if (wsRef.current.readyState === WebSocket.OPEN) {
         wsRef.current.send(JSON.stringify({ type: 'CloseStream' }))
       }

@@ -133,7 +133,7 @@ export const useTaskStore = create<TaskState>()(
     }),
     {
       name: 'mom-ai-tasks',
-      version: 2,
+      version: 3,
       migrate: (persistedState: any, version) => {
         if (!persistedState?.tasks) return persistedState
 
@@ -141,7 +141,14 @@ export const useTaskStore = create<TaskState>()(
           persistedState.tasks = persistedState.tasks.map((task: any, index: number) => ({
             ...task,
             status: task.status === 'completed' ? 'completed' : 'todo',
-            order: typeof task.order === 'number' ? task.order : index,
+            order: typeof task.order === 'number' && !isNaN(task.order) ? task.order : index,
+          }))
+        }
+
+        if (version < 3) {
+          persistedState.tasks = persistedState.tasks.map((task: any, index: number) => ({
+            ...task,
+            order: typeof task.order === 'number' && !isNaN(task.order) ? task.order : index,
           }))
         }
 
@@ -152,7 +159,11 @@ export const useTaskStore = create<TaskState>()(
 )
 
 function sortTasks(tasks: MOMTask[]) {
-  return [...tasks].sort((a, b) => a.order - b.order || b.createdAt - a.createdAt)
+  return [...tasks].sort((a, b) => {
+    const aOrd = typeof a.order === 'number' && !isNaN(a.order) ? a.order : 0
+    const bOrd = typeof b.order === 'number' && !isNaN(b.order) ? b.order : 0
+    return aOrd - bOrd || b.createdAt - a.createdAt
+  })
 }
 
 function normalizeOrders(tasks: MOMTask[]) {
@@ -161,6 +172,7 @@ function normalizeOrders(tasks: MOMTask[]) {
 
 function getTopOrder(tasks: MOMTask[], status: TaskStatus) {
   const statusTasks = tasks.filter(task => task.status === status)
-  if (statusTasks.length === 0) return 0
-  return Math.min(...statusTasks.map(task => task.order)) - 1
+  const orders = statusTasks.map(t => t.order).filter(o => typeof o === 'number' && !isNaN(o))
+  if (orders.length === 0) return 0
+  return Math.min(...orders) - 1
 }

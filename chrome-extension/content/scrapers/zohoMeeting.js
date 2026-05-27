@@ -38,20 +38,30 @@ window.FiMom.scrapers.zohoMeeting = {
         : document.querySelectorAll('.attendee-name, [class*="attendee-name"], [class*="participant-name"], [role="listitem"][aria-label]');
 
       items.forEach(el => {
-        const stripped = (el.innerText || el.textContent || '')
+        let stripped = (el.innerText || el.textContent || '')
           .replace(/\(Host\)/gi, '')
           .replace(/\(Co-Host\)/gi, '')
           .replace(/\s*\(.*?\)\s*/g, '')
           .replace(/\s+/g, ' ')
           .trim();
-        const name = window.FiMom.nameUtils.dedupeRepeatedName(stripped);
+        let name = window.FiMom.nameUtils.dedupeRepeatedName(stripped);
+        const email = el.getAttribute('data-email') || extractEmail(el.innerText || el.textContent || el.getAttribute('aria-label') || '');
+
+        if (!name && email) {
+          const prefix = email.split('@')[0];
+          name = prefix
+            .replace(/[\._-]/g, ' ')
+            .split(/\s+/)
+            .map(w => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase())
+            .join(' ');
+        }
+
         if (!isValidPersonName(name)) return;
 
-        const email = el.getAttribute('data-email') || extractEmail(el.innerText || el.textContent || el.getAttribute('aria-label') || '');
         const key = window.FiMom.nameUtils.normalizeNameKey(name);
         if (!key || seen.has(key)) return;
         seen.add(key);
-        members.push({ name, email });
+        members.push({ name, email: email || null });
       });
     } catch (err) {
       console.error('[FI-MOM] zohoMeeting.getMembers error:', err);

@@ -22,8 +22,8 @@ import { useBAStore } from '../store/baStore'
 import { useTranscriptStore } from '../store/transcriptStore'
 import { analyzeLiveTranscriptForBA, type AgendaItem } from '../utils/baAi'
 
-const ANALYSIS_INTERVAL_MS = 90_000
-const MIN_NEW_SEGMENTS = 8
+const ANALYSIS_INTERVAL_MS = 60_000
+const MIN_NEW_SEGMENTS = 4
 const COPY_FEEDBACK_MS = 2000
 const DEFAULT_WIDTH = 288
 const MIN_WIDTH = 220
@@ -68,7 +68,7 @@ export function BAAssistantPanel() {
   const [openSections, setOpenSections] = useState<Set<SectionKey>>(new Set(SECTION_KEYS))
   const [editingId, setEditingId] = useState<string | null>(null)
   const [editText, setEditText] = useState('')
-  const [countdown, setCountdown] = useState(90)
+  const [countdown, setCountdown] = useState(60)
   const [copied, setCopied] = useState<string | null>(null)
 
   // Panel resize + collapse
@@ -79,16 +79,34 @@ export function BAAssistantPanel() {
   const lastAnalysisTimeRef = useRef<number>(Date.now())
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
-  const runAnalysis = useCallback(async () => {
+  const runAnalysis = useCallback(async (force = false) => {
     const currentSegments = useTranscriptStore.getState().segments
     const currentLastCount = useBAStore.getState().lastAnalyzedSegmentCount
     const ctx = useBAStore.getState().context
 
     if (!ctx) return
-    if (currentSegments.length <= currentLastCount + (MIN_NEW_SEGMENTS - 1)) return
+    if (!force && currentSegments.length <= currentLastCount + (MIN_NEW_SEGMENTS - 1)) return
 
-    const chunk = currentSegments
-      .slice(-30)
+    // A1: Topic-aware sliding window — detect speaker/pause boundaries
+    const MAX_CHARS = 8000
+    let chunkSegments: typeof currentSegments = []
+    let charCount = 0
+
+    // Walk backwards from latest segment, collecting until char limit
+    for (let i = currentSegments.length - 1; i >= 0 && charCount < MAX_CHARS; i--) {
+      const seg = currentSegments[i]
+      const segText = `${seg.speakerName}: ${seg.text}`
+      charCount += segText.length + 1 // +1 for newline
+      chunkSegments.unshift(seg)
+    }
+
+    // Ensure we don't cut mid-speaker-turn: if first segment's speaker matches previous, include previous too
+    const firstIdx = currentSegments.indexOf(chunkSegments[0])
+    if (firstIdx > 0 && currentSegments[firstIdx - 1].speakerName === chunkSegments[0].speakerName) {
+      chunkSegments.unshift(currentSegments[firstIdx - 1])
+    }
+
+    const chunk = chunkSegments
       .map(seg => `${seg.speakerName}: ${seg.text}`)
       .join('\n')
 
@@ -124,12 +142,12 @@ export function BAAssistantPanel() {
   useEffect(() => {
     if (!isRecording) return
     const id = setInterval(() => {
-      setCountdown(prev => (prev <= 1 ? 90 : prev - 1))
+      setCountdown(prev => (prev <= 1 ? 60 : prev - 1))
     }, 1_000)
     return () => clearInterval(id)
   }, [isRecording])
 
-  useEffect(() => { setCountdown(90) }, [lastAnalyzedSegmentCount])
+  useEffect(() => { setCountdown(60) }, [lastAnalyzedSegmentCount])
 
   useEffect(() => {
     if (!isRecording) return
@@ -354,7 +372,7 @@ export function BAAssistantPanel() {
           <div className="flex-1" />
           <button
             type="button"
-            onClick={() => runAnalysis()}
+            onClick={() => runAnalysis(true)}
             disabled={isAnalyzing || !isRecording}
             title={isRecording ? 'Run analysis now' : 'Recording must be active'}
             className="flex items-center gap-1 rounded-md bg-primary/10 px-2 py-1 text-[10px] font-semibold text-primary transition-colors hover:bg-primary/20 disabled:cursor-not-allowed disabled:opacity-40"
@@ -486,12 +504,31 @@ export function BAAssistantPanel() {
                 ) : (
                   pendingRequirements.map(req => (
                     <div key={req.id} className="surface-subtle rounded-lg px-2.5 py-2">
-                      <div className="mb-1.5 flex items-start gap-1.5">
+                      <div className="mb-1.5 flex flex-wrap items-center gap-1">
                         <span
                           className={`inline-flex shrink-0 items-center rounded-full px-1.5 py-0.5 text-[9px] font-semibold ${TYPE_BADGE_CLASSES[req.type] ?? TYPE_BADGE_CLASSES['Functional']}`}
                         >
                           {req.type}
                         </span>
+                        {req.priority && (
+                          <span className={`inline-flex shrink-0 items-center rounded-full px-1.5 py-0.5 text-[9px] font-semibold ${
+                            req.priority === 'Must' ? 'bg-rose-500/15 text-rose-400'
+                            : req.priority === 'Should' ? 'bg-amber-500/15 text-amber-400'
+                            : req.priority === 'Could' ? 'bg-sky-500/15 text-sky-400'
+                            : 'bg-gray-500/15 text-gray-400'
+                          }`}>
+                            {req.priority}
+                          </span>
+                        )}
+                        {req.confidence != null && (
+                          <span className={`inline-flex shrink-0 items-center rounded-full px-1.5 py-0.5 text-[9px] font-medium tabular-nums ${
+                            req.confidence >= 0.8 ? 'bg-emerald-500/10 text-emerald-400'
+                            : req.confidence >= 0.5 ? 'bg-amber-500/10 text-amber-400'
+                            : 'bg-gray-500/10 text-gray-400'
+                          }`}>
+                            {Math.round(req.confidence * 100)}%
+                          </span>
+                        )}
                       </div>
 
                       {editingId === req.id ? (

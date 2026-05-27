@@ -4,12 +4,17 @@ import { ArrowLeft, ChevronDown, ChevronRight, Cloud, CloudOff, FileText, Folder
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { ScrollArea } from '@/components/ui/scroll-area'
+import { EmptyState } from '../components/ui/EmptyState'
 import { CalendarView, type CalendarItem } from '../components/CalendarView'
 import { useMOMArchiveStore, type GeneratedMOMRecord } from '../store/momArchiveStore'
 import { fetchCloudMOMs, isCloudMOMsConfigured } from '../utils/cloudMoms'
 import { formatMOMAsText } from '../utils/momFormatter'
 
-export default function GeneratedMOMsPage() {
+interface GeneratedMOMsPageProps {
+  onNavigateToTranscript?: () => void
+}
+
+export default function GeneratedMOMsPage({ onNavigateToTranscript }: GeneratedMOMsPageProps = {}) {
   const moms = useMOMArchiveStore(s => s.moms)
   const deleteGeneratedMOM = useMOMArchiveStore(s => s.deleteGeneratedMOM)
   const upsertGeneratedMOMs = useMOMArchiveStore(s => s.upsertGeneratedMOMs)
@@ -119,15 +124,13 @@ export default function GeneratedMOMsPage() {
       <ScrollArea className="min-h-0 flex-1">
         <div className="mx-auto w-full max-w-5xl space-y-4 px-6 py-5">
           {moms.length === 0 && (
-            <div className="surface-panel flex min-h-[320px] flex-col items-center justify-center rounded-[1.8rem] border border-dashed px-6 text-center">
-              <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-2xl bg-primary/10 text-primary">
-                <FileText className="h-5 w-5" />
-              </div>
-              <div className="text-sm font-semibold">No generated MOMs yet</div>
-              <p className="mt-1 max-w-sm text-sm text-muted-foreground">
-                Generate a MOM from the MOM page and it will appear here.
-              </p>
-            </div>
+            <EmptyState
+              icon={FileText}
+              title="No generated MOMs yet"
+              description="Generate a MOM from the MOM page by starting a meeting capture session, answering gap questions, and completing the review."
+              actionLabel="Start Capturing"
+              onAction={onNavigateToTranscript}
+            />
           )}
 
           {groupMOMsByDate(moms).map(({ dateKey, dateLabel, items }) => {

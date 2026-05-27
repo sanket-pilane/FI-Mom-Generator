@@ -39,6 +39,7 @@ dirs = "5"
 log = "0.4"
 simplelog = "0.12"
 tauri-plugin-notification = "2.3.3"
+tauri-plugin-http = "2"
 
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.52", features = ["Win32_Media_Audio", "Win32_System_Com"] }

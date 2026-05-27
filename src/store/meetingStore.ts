@@ -25,6 +25,7 @@ export interface MeetingRecord {
   speakers: string[]
   notes?: MeetingNote[]
   meetingType?: MeetingType
+  zohoMeetingJoinLink?: string
 }
 
 interface MeetingState {

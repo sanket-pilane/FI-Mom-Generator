@@ -8,11 +8,12 @@
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
     body {
-      width: 340px;
-      font-family: system-ui, -apple-system, sans-serif;
+      width: 380px;
+      font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
       font-size: 13px;
       background: #0a0e19;
       color: #e2e8f0;
+      overflow-x: hidden;
     }
 
     /* ── Header ─────────────────────────────── */
@@ -24,9 +25,9 @@
       border-bottom: 1px solid #1a2235;
     }
     .header-icon {
-      width: 22px; height: 22px;
+      width: 24px; height: 24px;
       background: linear-gradient(135deg, #6366f1, #818cf8);
-      border-radius: 6px;
+      border-radius: 7px;
       display: flex; align-items: center; justify-content: center;
       font-size: 12px; font-weight: 800; color: #fff;
       flex-shrink: 0;
@@ -60,13 +61,55 @@
       0%,100% { opacity:1; } 50% { opacity: 0.4; }
     }
 
+    /* ── Tabs ─────────────────────────────────── */
+    .tab-bar {
+      display: flex;
+      border-bottom: 1px solid #1a2235;
+      background: #0d1220;
+    }
+    .tab-btn {
+      flex: 1;
+      padding: 9px 8px;
+      font-size: 11px;
+      font-weight: 600;
+      color: #475569;
+      background: transparent;
+      border: none;
+      border-bottom: 2px solid transparent;
+      cursor: pointer;
+      transition: all 0.2s;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+    }
+    .tab-btn:hover { color: #94a3b8; background: rgba(255,255,255,0.02); }
+    .tab-btn.active {
+      color: #818cf8;
+      border-bottom-color: #6366f1;
+      background: rgba(99,102,241,0.05);
+    }
+    .tab-badge {
+      display: inline-flex;
+      align-items: center; justify-content: center;
+      min-width: 16px; height: 16px;
+      padding: 0 4px;
+      border-radius: 99px;
+      font-size: 9px; font-weight: 700;
+      background: #1e293b;
+      color: #64748b;
+    }
+    .tab-btn.active .tab-badge { background: rgba(99,102,241,0.2); color: #818cf8; }
+    .tab-panel { display: none; }
+    .tab-panel.active { display: block; }
+
     /* ── Empty state ─────────────────────────── */
     .empty {
       padding: 24px 16px 20px;
       text-align: center;
     }
     .empty-icon {
-      font-size: 32px; margin-bottom: 10px;
+      font-size: 28px; margin-bottom: 10px;
       filter: grayscale(0.3);
     }
     .empty-heading {
@@ -248,6 +291,236 @@
     .btn-refresh.spinning span { display: inline-block; animation: spin 0.7s linear infinite; }
     @keyframes spin { to { transform: rotate(360deg); } }
 
+    /* ── Mail Scanner Tab ───────────────────── */
+    .scan-section {
+      padding: 14px;
+    }
+    .scan-status-card {
+      background: #111827;
+      border: 1px solid #1e2d3d;
+      border-radius: 10px;
+      padding: 14px;
+      margin-bottom: 10px;
+    }
+    .scan-status-header {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+    .scan-indicator {
+      width: 10px; height: 10px;
+      border-radius: 50%;
+      flex-shrink: 0;
+      transition: all 0.3s;
+    }
+    .scan-indicator.idle { background: #334155; }
+    .scan-indicator.scanning { background: #f59e0b; animation: breathe 1.5s infinite; }
+    .scan-indicator.found { background: #4ade80; box-shadow: 0 0 8px rgba(74,222,128,0.4); }
+    .scan-indicator.checked { background: #64748b; }
+    .scan-indicator.error { background: #f87171; }
+    .scan-status-title {
+      font-size: 13px; font-weight: 600;
+      color: #e2e8f0;
+    }
+    .scan-message {
+      font-size: 11px;
+      color: #94a3b8;
+      line-height: 1.5;
+      margin-bottom: 10px;
+      padding: 8px 10px;
+      background: rgba(255,255,255,0.02);
+      border-radius: 6px;
+      border-left: 3px solid #1e293b;
+      word-break: break-word;
+    }
+    .scan-message.found { border-left-color: #4ade80; color: #86efac; }
+    .scan-message.checked { border-left-color: #64748b; }
+    .scan-message.error { border-left-color: #f87171; color: #fca5a5; }
+    .scan-message.idle { border-left-color: #334155; color: #64748b; }
+
+    .scan-stats {
+      display: grid;
+      grid-template-columns: 1fr 1fr 1fr;
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+    .scan-stat {
+      background: rgba(255,255,255,0.02);
+      border: 1px solid #1e2d3d;
+      border-radius: 8px;
+      padding: 8px 10px;
+      text-align: center;
+    }
+    .scan-stat-value {
+      font-size: 18px;
+      font-weight: 700;
+      color: #e2e8f0;
+      letter-spacing: -0.5px;
+    }
+    .scan-stat-label {
+      font-size: 9px;
+      color: #475569;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      margin-top: 2px;
+    }
+    .scan-stat-value.found-color { color: #4ade80; }
+
+    .btn-rescan {
+      width: 100%;
+      padding: 9px 14px;
+      background: linear-gradient(135deg, rgba(99,102,241,0.15), rgba(129,140,248,0.1));
+      color: #818cf8;
+      border: 1px solid rgba(99,102,241,0.25);
+      border-radius: 8px;
+      font-size: 12px; font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s;
+      display: flex;
+      align-items: center; justify-content: center;
+      gap: 6px;
+    }
+    .btn-rescan:hover { background: rgba(99,102,241,0.2); border-color: rgba(99,102,241,0.4); }
+    .btn-rescan:active { transform: scale(0.98); }
+    .btn-rescan:disabled { opacity: 0.5; cursor: default; }
+
+    .scan-note {
+      margin-top: 10px;
+      font-size: 10px;
+      color: #334155;
+      text-align: center;
+      line-height: 1.5;
+    }
+    .scan-hostname {
+      display: inline-block;
+      background: #1a2235;
+      padding: 1px 6px;
+      border-radius: 4px;
+      font-family: ui-monospace, monospace;
+      font-size: 10px;
+      color: #64748b;
+    }
+
+    /* ── Domains Tab ─────────────────────────── */
+    .domains-section {
+      padding: 14px;
+    }
+    .domain-card {
+      background: #111827;
+      border: 1px solid #1e2d3d;
+      border-radius: 8px;
+      margin-bottom: 6px;
+      overflow: hidden;
+      transition: border-color 0.15s;
+    }
+    .domain-card:hover { border-color: #2a3a4d; }
+    .domain-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 9px 10px;
+    }
+    .domain-icon {
+      font-size: 16px; flex-shrink: 0;
+    }
+    .domain-name {
+      flex: 1;
+      font-size: 12px; font-weight: 600;
+      color: #cbd5e1;
+    }
+    .domain-name.disabled { color: #475569; text-decoration: line-through; }
+    .domain-tag {
+      font-size: 9px;
+      padding: 2px 6px;
+      border-radius: 4px;
+      background: #1e293b;
+      color: #475569;
+    }
+    .domain-tag.custom { background: rgba(99,102,241,0.15); color: #818cf8; }
+    .domain-toggle {
+      position: relative;
+      width: 32px; height: 18px;
+      background: #1e293b;
+      border: none;
+      border-radius: 99px;
+      cursor: pointer;
+      transition: background 0.2s;
+      flex-shrink: 0;
+    }
+    .domain-toggle.on { background: #22c55e; }
+    .domain-toggle::after {
+      content: '';
+      position: absolute;
+      top: 2px; left: 2px;
+      width: 14px; height: 14px;
+      border-radius: 50%;
+      background: #fff;
+      transition: transform 0.2s;
+    }
+    .domain-toggle.on::after { transform: translateX(14px); }
+    .domain-delete {
+      width: 26px; height: 26px;
+      background: transparent; border: none;
+      color: #334155;
+      cursor: pointer;
+      display: flex; align-items: center; justify-content: center;
+      border-radius: 4px;
+      font-size: 14px;
+      transition: all 0.12s;
+      flex-shrink: 0;
+    }
+    .domain-delete:hover { background: rgba(239,68,68,0.1); color: #f87171; }
+
+    .add-domain-form {
+      margin-top: 10px;
+      background: #111827;
+      border: 1px solid #1e2d3d;
+      border-radius: 8px;
+      padding: 10px;
+    }
+    .add-domain-form label {
+      display: block;
+      font-size: 10px;
+      color: #64748b;
+      margin-bottom: 4px;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+    }
+    .add-domain-form input {
+      width: 100%;
+      padding: 7px 8px;
+      background: #0a0e19;
+      border: 1px solid #1e2d3d;
+      border-radius: 6px;
+      font-size: 12px;
+      color: #e2e8f0;
+      font-family: inherit;
+      margin-bottom: 8px;
+      outline: none;
+      transition: border-color 0.15s;
+    }
+    .add-domain-form input:focus { border-color: #6366f1; }
+    .add-domain-form input::placeholder { color: #334155; }
+    .add-domain-hint {
+      font-size: 10px;
+      color: #334155;
+      margin-bottom: 8px;
+      line-height: 1.5;
+    }
+    .btn-add-domain {
+      width: 100%;
+      padding: 8px;
+      background: linear-gradient(135deg, #6366f1, #818cf8);
+      color: #fff;
+      border: none; border-radius: 6px;
+      font-size: 12px; font-weight: 600;
+      cursor: pointer;
+      transition: filter 0.15s;
+    }
+    .btn-add-domain:hover { filter: brightness(1.12); }
+    .btn-add-domain:disabled { opacity: 0.5; cursor: default; }
+
     /* ── Scrollbar ───────────────────────────── */
     ::-webkit-scrollbar { width: 4px; }
     ::-webkit-scrollbar-track { background: transparent; }
@@ -262,6 +535,7 @@
   </style>
 </head>
 <body>
+  <!-- Header -->
   <div class="header">
     <div class="header-icon">M</div>
     <span class="header-title">FI MOM</span>
@@ -272,52 +546,116 @@
     </div>
   </div>
 
-  <div id="emptyState" class="empty">
-    <div class="empty-icon">📅</div>
-    <div class="empty-heading">No active meeting</div>
-    <div class="empty-sub">Join a meeting and FI MOM<br>will detect it automatically.</div>
-    <div class="platform-pills">
-      <span class="platform-pill">🎥 Google Meet</span>
-      <span class="platform-pill">📹 Zoom</span>
-      <span class="platform-pill">🟠 Zoho Meeting</span>
-      <span class="platform-pill">💼 Teams</span>
-      <span class="platform-pill">🔷 Webex</span>
+  <!-- Tab Bar -->
+  <div class="tab-bar">
+    <button class="tab-btn active" data-tab="meeting">🎯 Meeting</button>
+    <button class="tab-btn" data-tab="scanner">📧 Mail Scanner</button>
+    <button class="tab-btn" data-tab="domains">⚙️ Domains</button>
+  </div>
+
+  <!-- TAB: Meeting -->
+  <div class="tab-panel active" id="tab-meeting">
+    <div id="emptyState" class="empty">
+      <div class="empty-icon">📅</div>
+      <div class="empty-heading">No active meeting</div>
+      <div class="empty-sub">Join a meeting and FI MOM<br>will detect it automatically.</div>
+      <div class="platform-pills">
+        <span class="platform-pill">🎥 Google Meet</span>
+        <span class="platform-pill">📹 Zoom</span>
+        <span class="platform-pill">🟠 Zoho Meeting</span>
+        <span class="platform-pill">💼 Teams</span>
+        <span class="platform-pill">🔷 Webex</span>
+      </div>
+    </div>
+
+    <div id="meetingCard" style="display:none">
+      <div class="meeting">
+        <div class="platform-row">
+          <span class="platform-icon" id="platformIcon"></span>
+          <span class="platform-name" id="platformName"></span>
+          <span class="live-badge"><span class="live-dot"></span>LIVE</span>
+        </div>
+
+        <div class="meta-block">
+          <div class="meta-row" id="idRow">
+            <span class="meta-label">ID</span>
+            <span class="meta-value mono" id="meetingId">—</span>
+            <button class="copy-btn" id="copyIdBtn" title="Copy meeting ID">⎘</button>
+          </div>
+          <div class="meta-row" id="hostRow" style="display:none">
+            <span class="meta-label">Host</span>
+            <span class="meta-value" id="hostName"></span>
+          </div>
+          <div class="members-header" id="membersHeader">
+            <span class="members-label">Participants</span>
+            <span class="members-count" id="membersCount">0</span>
+            <span class="members-arrow" id="membersArrow">▶</span>
+          </div>
+          <div class="members-list" id="membersList"></div>
+        </div>
+      </div>
+
+      <div class="footer">
+        <button class="btn-refresh" id="btnRefresh" title="Refresh participants">
+          <span>↻</span> Refresh
+        </button>
+        <button class="btn-launch" id="btnLaunch">Launch FI MOM</button>
+        <span class="detected-time" id="detectedTime"></span>
+      </div>
     </div>
   </div>
 
-  <div id="meetingCard" style="display:none">
-    <div class="meeting">
-      <div class="platform-row">
-        <span class="platform-icon" id="platformIcon"></span>
-        <span class="platform-name" id="platformName"></span>
-        <span class="live-badge"><span class="live-dot"></span>LIVE</span>
+  <!-- TAB: Mail Scanner -->
+  <div class="tab-panel" id="tab-scanner">
+    <div class="scan-section">
+      <div class="scan-status-card">
+        <div class="scan-status-header">
+          <div class="scan-indicator idle" id="scanIndicator"></div>
+          <span class="scan-status-title" id="scanTitle">Waiting for scan…</span>
+        </div>
+        <div class="scan-message idle" id="scanMessage">
+          Open Gmail or Zoho Mail to start scanning emails for meeting invites.
+        </div>
+        <div class="scan-stats">
+          <div class="scan-stat">
+            <div class="scan-stat-value" id="statScans">0</div>
+            <div class="scan-stat-label">Scans</div>
+          </div>
+          <div class="scan-stat">
+            <div class="scan-stat-value" id="statChecked">0</div>
+            <div class="scan-stat-label">Checked</div>
+          </div>
+          <div class="scan-stat">
+            <div class="scan-stat-value found-color" id="statFound">0</div>
+            <div class="scan-stat-label">Found</div>
+          </div>
+        </div>
       </div>
 
-      <div class="meta-block">
-        <div class="meta-row" id="idRow">
-          <span class="meta-label">ID</span>
-          <span class="meta-value mono" id="meetingId">—</span>
-          <button class="copy-btn" id="copyIdBtn" title="Copy meeting ID">⎘</button>
-        </div>
-        <div class="meta-row" id="hostRow" style="display:none">
-          <span class="meta-label">Host</span>
-          <span class="meta-value" id="hostName"></span>
-        </div>
-        <div class="members-header" id="membersHeader">
-          <span class="members-label">Participants</span>
-          <span class="members-count" id="membersCount">0</span>
-          <span class="members-arrow" id="membersArrow">▶</span>
-        </div>
-        <div class="members-list" id="membersList"></div>
+      <button class="btn-rescan" id="btnRescan">
+        <span>↻</span> Re-scan Current Email
+      </button>
+      <div class="scan-note" id="scanNote">
+        Scanner active on: <span class="scan-hostname" id="scanHostname">—</span>
       </div>
     </div>
+  </div>
 
-    <div class="footer">
-      <button class="btn-refresh" id="btnRefresh" title="Refresh participants">
-        <span>↻</span> Refresh
-      </button>
-      <button class="btn-launch" id="btnLaunch">Launch FI MOM</button>
-      <span class="detected-time" id="detectedTime"></span>
+  <!-- TAB: Domains -->
+  <div class="tab-panel" id="tab-domains">
+    <div class="domains-section">
+      <div id="domainList"></div>
+
+      <div class="add-domain-form" id="addDomainForm">
+        <label for="newDomainName">Platform Name</label>
+        <input type="text" id="newDomainName" placeholder="e.g. Jitsi Meet" autocomplete="off">
+        <label for="newDomainRegex">Platform Domain / URL</label>
+        <input type="text" id="newDomainRegex" placeholder="e.g. meet.jit.si" autocomplete="off">
+        <div class="add-domain-hint">
+          Enter the domain or base URL of the meeting platform. The extension will automatically match invites.
+        </div>
+        <button class="btn-add-domain" id="btnAddDomain" disabled>Add Domain</button>
+      </div>
     </div>
   </div>
 

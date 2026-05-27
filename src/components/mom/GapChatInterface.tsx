@@ -59,6 +59,9 @@ export function GapChatInterface() {
   // If the user adds new manual answers, we regenerate with full context on button click.
   // Accessing store state directly so this effect only runs once on mount.
   useEffect(() => {
+    const isClarify = useMOMStore.getState().questions.some(q => q.field === 'clarification')
+    if (isClarify) return // Skip background pre-generation for clarification sessions
+
     if (!gapAnalysis || !isLLMConfigured() || preGenRef.current) return
 
     const { questions: q, transcriptText: tx } = useMOMStore.getState()
@@ -97,38 +100,61 @@ export function GapChatInterface() {
   }
 
   const handleGenerateMOM = async () => {
-    if (!gapAnalysis) return
+    const isClarify = questions.some(q => q.field === 'clarification')
+    if (!isClarify && !gapAnalysis) return
     setGeneratingMOM(true)
     try {
-      // Manual answers: user typed answers not auto-resolved from transcript
-      const hasNewManualAnswers = questions.some(q => q.answer && !q.skipped && !q.resolvedFromTranscript)
-
       let mom: GeneratedMOM
 
-      if (!hasNewManualAnswers && preGenResult.current) {
-        // Best case: pre-gen complete and no new data → instant result
-        mom = preGenResult.current
-      } else if (!hasNewManualAnswers && preGenRef.current) {
-        // Pre-gen still running, no new data → await the remainder (user spent time on questions)
-        setStreamingMessage('Finalising MOM...')
-        mom = await preGenRef.current
-      } else {
-        // User added new manual answers pre-gen didn't have → regenerate with full context (streaming)
+      if (isClarify) {
+        // Compile the clarification questions and answers
         const userAnswers = questions
           .filter(q => q.answer && !q.skipped)
           .map(q => ({ field: q.field, question: q.question, answer: q.answer }))
+        const currentMOM = useMOMStore.getState().generatedMOM
+
         mom = await streamGenerateMOM({
-          meetingTitle: answerForField('meetingTitle', questions) || gapAnalysis.meetingTitle || '',
-          meetingDate: answerForField('meetingDate', questions) || gapAnalysis.meetingDate || '',
-          meetingTime: answerForField('meetingTime', questions) || gapAnalysis.meetingTime || '',
-          mode: answerForField('mode', questions) || gapAnalysis.mode || '',
-          meetingRecording: answerForField('meetingRecording', questions) || gapAnalysis.meetingRecording || '',
-          attendees: gapAnalysis.attendees,
-          agenda: gapAnalysis.agenda,
+          meetingTitle: currentMOM?.metadata.title || '',
+          meetingDate: currentMOM?.metadata.date || '',
+          meetingTime: currentMOM?.metadata.date_time || '',
+          mode: currentMOM?.metadata.mode || '',
+          meetingRecording: currentMOM?.metadata.meeting_recording || '',
+          attendees: currentMOM?.metadata.attendees || [],
+          agenda: currentMOM?.agenda_items || [],
           transcript: transcriptText,
           userAnswers,
           template: getMOMTemplate(selectedTemplateId),
         }, geminiApiKey, setStreamingMessage)
+      } else {
+        if (!gapAnalysis) return
+        // Manual answers: user typed answers not auto-resolved from transcript
+        const hasNewManualAnswers = questions.some(q => q.answer && !q.skipped && !q.resolvedFromTranscript)
+
+        if (!hasNewManualAnswers && preGenResult.current) {
+          // Best case: pre-gen complete and no new data → instant result
+          mom = preGenResult.current
+        } else if (!hasNewManualAnswers && preGenRef.current) {
+          // Pre-gen still running, no new data → await the remainder (user spent time on questions)
+          setStreamingMessage('Finalising MOM...')
+          mom = await preGenRef.current
+        } else {
+          // User added new manual answers pre-gen didn't have → regenerate with full context (streaming)
+          const userAnswers = questions
+            .filter(q => q.answer && !q.skipped)
+            .map(q => ({ field: q.field, question: q.question, answer: q.answer }))
+          mom = await streamGenerateMOM({
+            meetingTitle: answerForField('meetingTitle', questions) || gapAnalysis.meetingTitle || '',
+            meetingDate: answerForField('meetingDate', questions) || gapAnalysis.meetingDate || '',
+            meetingTime: answerForField('meetingTime', questions) || gapAnalysis.meetingTime || '',
+            mode: answerForField('mode', questions) || gapAnalysis.mode || '',
+            meetingRecording: answerForField('meetingRecording', questions) || gapAnalysis.meetingRecording || '',
+            attendees: gapAnalysis.attendees,
+            agenda: gapAnalysis.agenda,
+            transcript: transcriptText,
+            userAnswers,
+            template: getMOMTemplate(selectedTemplateId),
+          }, geminiApiKey, setStreamingMessage)
+        }
       }
 
       setStreamingMessage('')
@@ -178,7 +204,7 @@ export function GapChatInterface() {
                   {message.role === 'user' ? <UserRound className="h-4 w-4" /> : <Bot className="h-4 w-4" />}
                 </div>
                 <div>
-                  {message.role === 'ai' && <div className="mb-1 text-[11px] font-medium text-muted-foreground">FI MOM</div>}
+                  {message.role === 'ai' && <div className="mb-1 text-[11px] font-medium text-muted-foreground">Meeting 360</div>}
                   <div className={`rounded-lg px-3 py-2 text-sm leading-5 ${message.role === 'user' ? 'bg-primary text-primary-foreground' : 'bg-muted text-foreground'}`}>
                     {message.role === 'user'
                       ? message.text
@@ -225,7 +251,7 @@ export function GapChatInterface() {
                 onKeyDown={event => {
                   if (event.key === 'Enter') submitAnswer(answer)
                 }}
-                placeholder={currentQuestion?.asked ? 'Type your answer...' : 'Waiting for FI MOM...'}
+                placeholder={currentQuestion?.asked ? 'Type your answer...' : 'Waiting for Meeting 360...'}
                 disabled={!currentQuestion?.asked}
                 className="h-9 flex-1 rounded-lg border border-border bg-background px-3 text-sm outline-none focus:border-primary disabled:opacity-60"
               />

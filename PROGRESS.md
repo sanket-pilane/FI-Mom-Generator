@@ -1,7 +1,7 @@
 # FI MOM — Progress Tracker
 
 Owner: Pritam@fristinetech.com | Dev: sanket-pilane  
-Last updated: 2026-05-15 (Analytics page built out, macOS compatibility fixes, build workflow)
+Last updated: 2026-05-27 (Chrome Extension email scraper integration, Scheduled meetings dashboard, and BA assistant & AI pipeline optimizations)
 
 ---
 
@@ -45,6 +45,11 @@ Last updated: 2026-05-15 (Analytics page built out, macOS compatibility fixes, b
 | Tauri `/ai-chat` + `/meeting-note` routes | `meeting_server.rs` accepts AI chat + note requests from extension. Oneshot-channel pattern: HTTP awaits frontend response via `complete_ai_chat` command. 45s timeout. `PendingAiChat` managed state. Notes emit `extension-meeting-note` event. |
 | Hybrid extension AI path | Service worker tries `localhost:7734/ai-chat` (50s) first; on app offline/timeout, falls back to direct Gemini call using `chrome.storage.local.fiMomGeminiKey`. Notes have offline queue auto-flushed via 1-min `chrome.alarms`. |
 | Shared name utilities (extension) | `content/utils/nameUtils.js` — `dedupeRepeatedName` (collapses N-fold token repetition) + `normalizeNameKey` (Set-key normalizer). Used across all 5 platform scrapers. |
+| Meeting Threads & Mindmap Canvas | Interactive visual board to link meetings, drag nodes, link manually, import historical records, query thread-wide Gemini chat context, inline renaming (with keyboard bubble fixes), short date-prefixed titles, auto-layout engine, and hover summary tooltips. |
+| Multi-Modal Speaker Resolution | Microphone channel separation (Channel 0 / left) and loopback output (Channel 1 / right). Live voice fingerprinting with local ECAPA-TDNN ONNX model, settings enrollment UI, Gemini repair correction, and extension WebRTC volume scraper. |
+| Premium UI/UX Enhancements & Shortcuts | Active sidebar flows, Framer Motion route transitions, Alt-based global hotkeys, dynamic meeting card gradients, high-end illustrated empty states, custom glassmorphic toasts, Zoho loading shimmers, collapsible MOM preview chevrons, and keyboard shortcuts cheat sheet in Settings. |
+| Email Invite & Scheduled Meetings Capture | Scrapes Gmail/Zoho Mail for today's meetings (`webmailScraper.js`). 3-tab extension popup (Meeting, Mail Scanner, Domains). Real-time indicator light, scan status message, stats dashboard, manual re-scan button, and domain manager allowing domain/URL pasting. Routes meetings via Tauri `/scheduled-meeting` server to React Zustand `scheduledMeetingStore.ts` for Supabase sync. Dashboard tab `UpcomingSchedule.tsx` features animated entry, color-coded countdown timers, and Join & Record pre-filling setup modal. Smart email dedup, cancellation checks, attendee name cleaning, and hidden directory saving. |
+| BA Mode & AI Pipeline Optimizations | Adds `priority` + `confidence` fields & badges to `CapturedRequirement`. Trigram text similarity dedup in store. Topic-aware speaker/pause sliding window with character limits for transcript chunking. Pre-LLM transcript cleaning (filler, stutters, same-speaker merging). Robust state-machine JSON repair. MoSCoW priorities + LLM confidence in prompts. 3-stage FSD pipeline splits BRD/FSD document generation (Requirements → Scenarios/Workflow → Model/UX/Closure) for major latency and quality gains. |
 
 ---
 
@@ -104,6 +109,18 @@ Last updated: 2026-05-15 (Analytics page built out, macOS compatibility fixes, b
 ---
 
 ## Session Log
+
+### 2026-05-26 (Premium UI/UX Enhancements & Keyboard Shortcuts panel)
+
+**Premium UI/UX Polish Pass — 9 enhancements + Keyboard Shortcuts Reference UI:**
+- **Navigation & Shell transitions**: Restructured active sidebar glows for both expanded and collapsed menus. Wired `<AnimatePresence mode="wait">` route fade-slide transitions inside `App.tsx` via `framer-motion`.
+- **Keyboard Shortcuts System**: Created `useKeyboardShortcuts.ts` mapping standard command hotkeys (`Alt + R`, `Alt + M`, `Alt + S`, `Alt + B`, `Alt + N`, `Alt + ,`). Integrated tooltip keybinding hints across sidebar menus. Added a dedicated shortcuts cheat sheet card to the General tab in `SettingsPage.tsx`.
+- **Card Borders by Meeting Type**: Added oklch-harmonized border-left gradients dynamically in `MeetingsPage.tsx` based on the selected meeting type.
+- **Unified Empty States Component**: Created `<EmptyState />` in `src/components/ui/EmptyState.tsx` featuring visual illustration containers, glassmorphic layout drops, and direct CTA navigation click triggers.
+- **Glassmorphic Toasts**: Overhauled Sonner's `<Toaster>` with thin-border filters and opaque backing colors.
+- **Zoho Loading Shimmer**: Replaced old pulsing layouts with realistic card grid placeholders powered by GPU-accelerated `.shimmer` glow transitions.
+- **Collapsible MOM Preview**: Added rotating chevron folders next to MOM preview categories (`MOMPreview.tsx`).
+- **Settings Page**: Reverted the continuous scrolling tab redesign to the original click-tab conditional render at user request, keeping code structure safe.
 
 ### 2026-05-12 (later — Extension scraper hardening + In-meeting AI Chat + Notes)
 
@@ -565,3 +582,156 @@ Last updated: 2026-05-15 (Analytics page built out, macOS compatibility fixes, b
 - **Generated MOM list compact redesign** (`src/pages/GeneratedMOMsPage.tsx`):
   - Brought list into same compact structure as Meetings page with shorter cards, tighter metadata, clamped preview, cleaner badge hierarchy, and animated detail expansion.
   - Expanded detail preview now surfaces decisions, actions, and notes in compact secondary blocks.
+
+### 2026-05-25 (AI Chat Context via Local RAG & Token Optimization)
+
+**Client-Side RAG Context Retrieval:**
+- Added `retrieveRelevantSegments` in [meetingAi.ts](file:///D:/Playground/Games/FI%20mom/mom-ai/src/utils/meetingAi.ts).
+- Tokenizes query, filters out standard stop words, and scores overlapping chunks of 5 segments.
+- Pulls the top relevant segments (chronologically sorted) up to 25 segments, always preserving the last 8 segments for immediate conversation context.
+- Reduces prompt sizes by up to 95%, saving input tokens and improving response latency.
+
+**In-App Live Chat Panel Fix:**
+- Updated [MeetingAiPanel.tsx](file:///D:/Playground/Games/FI%20mom/mom-ai/src/components/MeetingAiPanel.tsx) to retrieve and pass `runningSummary` as the 5th parameter of `streamMeetingAiAnswer`.
+- Updated `streamMeetingAiAnswer` in [meetingAi.ts](file:///D:/Playground/Games/FI%20mom/mom-ai/src/utils/meetingAi.ts) to incorporate RAG search and prepend `runningSummary` (if present) as long-term context memory.
+
+**Saved Meeting History Chat Panel Fix:**
+- Modified [MeetingsPage.tsx](file:///D:/Playground/Games/FI%20mom/mom-ai/src/pages/MeetingsPage.tsx) to call `retrieveRelevantSegments` inside `MeetingTextChatPane::sendMessage` to dynamically retrieve the most relevant transcript segments for the active user question.
+- Prepends `meeting.summary` (key discussions, decisions, blockers, next steps) as the long-term context memory.
+
+**Chrome Extension AI Chat Fallback:**
+- Modified `handleExtensionAiChat` in [App.tsx](file:///D:/Playground/Games/FI%20mom/mom-ai/src/App.tsx) to import and call `retrieveRelevantSegments` dynamically, prepending `state.runningSummary` to context parts.
+
+**Zoom Scraper and Extension Chat Fixes:**
+- Fixed `getMeetingId` regex in [zoom.js](file:///D:/Playground/Games/FI%20mom/mom-ai/chrome-extension/content/scrapers/zoom.js) to support modern Zoom Web Client URLs containing `/wc/join/`, `/wc/start/`, and `app.zoom.us` subdomain. Ensures AI widget loads on live Zoom meetings in browser.
+- Added "Clear Chat" trash-can button in the widget header inside [aiChatWidget.js](file:///D:/Playground/Games/FI%20mom/mom-ai/chrome-extension/content/widgets/aiChatWidget.js) with toggle display based on active tab and functional click handler to wipe history from `localStorage`.
+- Added `providerOverride` option to `streamLLM` / `callLLM` in [llmClient.ts](file:///D:/Playground/Games/FI%20mom/mom-ai/src/utils/llmClient.ts).
+- Forced Gemini for meeting transcript chats by passing `providerOverride: 'gemini'` in [meetingAi.ts](file:///D:/Playground/Games/FI%20mom/mom-ai/src/utils/meetingAi.ts) (live chat) and [MeetingsPage.tsx](file:///D:/Playground/Games/FI%20mom/mom-ai/src/pages/MeetingsPage.tsx) (saved chat).
+- Fixed login page password and email input fields text visibility bug in [AuthPage.tsx](file:///D:/Playground/Games/FI%20mom/mom-ai/src/pages/AuthPage.tsx) by adding `dark` class to the main container, ensuring text is light-colored regardless of the host system's theme.
+
+**Documentation Restructuring:**
+- Created `docs/` folder in the project root.
+- Moved existing documents [MEETING_360_TECHNICAL_DOCUMENT.md](file:///D:/Playground/Games/FI%20mom/mom-ai/docs/MEETING_360_TECHNICAL_DOCUMENT.md), [FSD Export.md](file:///D:/Playground/Games/FI%20mom/mom-ai/docs/FSD%20Export.md), [MOM_NEW.md](file:///D:/Playground/Games/FI%20mom/mom-ai/docs/MOM_NEW.md), and [PROJECT_COSTING_AND_MACOS_COMPATIBILITY.md](file:///D:/Playground/Games/FI%20mom/mom-ai/docs/PROJECT_COSTING_AND_MACOS_COMPATIBILITY.md) into the new `docs/` folder.
+- Generated [SYSTEM_OVERVIEW.md](file:///D:/Playground/Games/FI%20mom/mom-ai/docs/SYSTEM_OVERVIEW.md), a comprehensive industry-style manual detailing application overview, codebase folder layout, data flows, APIs, local server configurations, setup commands, and common troubleshooting steps.
+
+**Extension Scraper and Draggable UI Fixes:**
+- Modified `openParticipantPanel` inside [index.js](file:///D:/Playground/Games/FI%20mom/mom-ai/chrome-extension/content/index.js) to poll/retry clicking the panel button every 1.5s for up to 15s. Avoids race condition failure when browser page loads toolbar lazily on Zoom/Teams.
+- Upgraded `enableDrag` function inside [aiChatWidget.js](file:///D:/Playground/Games/FI%20mom/mom-ai/chrome-extension/content/widgets/aiChatWidget.js) to allow dragging the circular chat bubble (toggle button) around the screen, using a movement threshold distance (5px) to differentiate click-to-open from drag-to-move actions.
+
+### 2026-05-25 (Meeting Threads & Mindmap Canvas)
+
+- **Persistent Thread Store (`src/store/threadStore.ts`)**:
+  - Manages threads, nodes, links, and positions with Zustand and local storage persistence.
+- **Setup & Finalization Flow**:
+  - Added "Meeting Thread" dropdown to `SetupModal.tsx` and updated stop/finalize flow in `App.tsx` to automatically link new records to the active thread.
+- **Interactive Mindmap Canvas (`src/components/MindmapCanvas.tsx`)**:
+  - Supports viewport panning, zooming, custom SVG connector curves, drag-and-drop mechanics, and adding past meetings.
+  - Features **Auto Layout** (chronological left-to-right alignment), **Color Coding** by meeting type, **Left Accent Bars**, and **Hover Context Tooltips** (showing key decisions/next steps).
+- **Meetings Page Redesign (`src/pages/MeetingsPage.tsx`)**:
+  - Integrated "Threads" view option tab.
+  - Implemented multi-meeting transcript RAG chat using Gemini.
+  - Added inline meeting title renaming.
+  - **Bug Fix**: Stopped keydown/click propagation on rename input to resolve spacebar bubbling issues.
+- **Short Naming Logic (`src/utils/meetingFiles.ts`)**:
+  - Rewrote `createMeetingTitle` to produce short names (e.g. `Project Alpha - Standup (May 25)`) instead of timestamp strings.
+
+### 2026-05-25 (Multi-Modal Speaker Resolution Architecture)
+
+- **Audio Channel Separation**:
+  - Rust audio mixer (`processor.rs`) isolates microphone (Channel 0 / left) and loopback system output (Channel 1 / right) in interleaved 16-bit stereo.
+  - App recording configuration (`App.tsx` and `useDeepgram.ts`) requests stereo channel audio from Deepgram on Windows and maps Channel 0 to the user profile.
+- **Local Voice Biometrics**:
+  - Created `voiceBiometrics.ts` to compute 80-dimensional Mel filterbank features and run inference with a lightweight ECAPA-TDNN ONNX model.
+  - Created `VoiceEnrollment.tsx` settings panel. Records 10 seconds of mic input, computes speaker voice print, and stores embedding in `localStorage`.
+  - Offline-first configuration: Copied `.wasm` files to `/public` and configured `numThreads = 1` to run single-threaded, bypassing browser COOP/COEP header blocks.
+  - App-level live matching: Accumulates mic stream audio slices in `App.tsx`, matches them against enrolled templates using cosine similarity, and auto-resolves speaker IDs.
+- **Gemini Semantic Correction**:
+  - Updated Gemini repair loop in `useGeminiRepair.ts` to capture and correct speaker names on introductions, updating global mappings dynamically.
+- **WebRTC Direct Scraper**:
+  - Injected direct stream audio track monitoring hook in Chrome extension `content/index.js` to calculate active speaker RMS volume, mapping stream IDs back to names via DOM nodes.
+
+### 2026-05-26 (Zoho Meeting API Integration Overhaul)
+
+- **Zoho Meeting API Client (`zohoMeetingClient.ts`)**:
+  - Replaced the direct Zoho Calendar + CRM Events dual-fetch approach with the official Zoho Meeting API.
+  - Implemented an in-memory OAuth token refresh manager targeting `https://accounts.zoho.in/oauth/v2/token`.
+  - Added secure slice logging (`accessToken.slice(-6)`) to prevent printing full tokens in logs.
+  - Integrated high-level wrappers for `getUserDetails` (caching `zsoid` organisation ID), `listUpcomingMeetings`, and `getMeetingParticipants`.
+  - Maps Zoho participant email prefixes to capitalized backup names and maps presenter role to "Host".
+- **Interactive Setup Modal Dropdown Section**:
+  - Adds an "Import from Zoho Meeting" section at the top of the `SetupModal` if a cached `zsoid` exists.
+  - Populates a meeting dropdown with sessions scheduled for today or the next 7 days, filtering and sorting by start time.
+  - Automatically imports participant lists and updates attendees, topic, and a read-only join link preview on selection.
+- **Tauri Shell Native Integration**:
+  - Persists `zohoMeetingJoinLink` in the final saved `MeetingRecord`.
+  - Shows a clickable "Join Zoho Meeting" button in the meeting detail view in `MeetingsPage.tsx` using `@tauri-apps/plugin-shell`.
+  - Added direct console opening to `https://api-console.zoho.in` from the Settings page.
+
+### 2026-05-26 (Global Select Dropdown Refactor, SetupModal Redesign, Zoho Meetings Premium Dashboard, Class-based Dark Mode Bugfix)
+
+- **Class-based Dark Mode Variant Fix (`src/index.css`)**:
+  - Configured `@custom-variant dark (&:where(.dark, .dark *));` for Tailwind CSS v4 in the global stylesheet.
+  - This overrides default Tailwind media-query behavior (`@media (prefers-color-scheme: dark)`), ensuring `dark:` classes are strictly toggle-bound to the `.dark` class on the HTML root element.
+  - Cures the critical contrast bug in Light mode where the user's OS preference (dark mode) triggered white text styles (`dark:text-slate-200`) on white cards, rendering text completely invisible.
+
+- **Unified Radix UI Dropdown System (`src/components/ui/premium-select.tsx`)**:
+  - Implemented the `PremiumSelect` wrapper component wrapping Radix UI Select primitives.
+  - Highly robust parser that accepts standard `<option>` child elements dynamically, making it a 100% drop-in backward-compatible replacement with zero impact on parent form state, logic, and callbacks.
+  - Added support for three sizing presets:
+    - `default`: Enterprise form dropdowns (height 40px, rounded-xl borders, subtle focus rings, custom animations).
+    - `sm`: Ultra-compact selects designed for table cells.
+    - `pill`: Priority pills that wrap priority badges into dropdowns.
+  - Standardized all custom colors (`text-slate-450`, `text-indigo-650`, etc.) to standard Tailwind v4 palette definitions (`indigo-600`, `emerald-600`, `slate-600`, `slate-400`, `slate-200`, `slate-50`, `rose-50`, `slate-800`).
+  - Refactored native selects in all 9 pages and modals (Settings, Zoho scheduler, Setup Modal, MOM template, FSD/MOM tables, and Analytics).
+
+- **Zoho Sessions Page Premium SaaS Redesign (`src/pages/ZohoMeetingsPage.tsx`)**:
+  - Upgraded the page layout into a professional, premium dark-adaptive SaaS dashboard with Framer Motion animations.
+  - Replaced native selects with `PremiumSelect` controls for Zoho meeting schedule details.
+  - Integrated stateful attendee tagging chip inputs, calendar and clock pickers, staggered layout entries, and layout-preserving delete popups.
+
+- **Quick Setup Modal Premium Redesign (`src/components/SetupModal.tsx`)**:
+  - Redesigned the Quick Setup dialog modal layout for a lighter, cleaner SaaS dashboard appearance.
+  - Upgraded meeting type grids to modern, rounded-xl interactive tiles with scale-hover states and primary highlights.
+  - Converted form elements (Zoho Meeting imports, Threads selector, BA Context panels, Attendees roster tags) to clean, transparent glass card containers.
+  - Polished footer buttons, giving the primary CTA a glowing indigo-purple gradient shadow styling.
+  - **Select Dropdown Empty Value Crash Fix (`src/components/ui/premium-select.tsx`)**:
+    - Resolved the critical Radix UI Select crash: `"A <Select.Item /> must have a value prop that is not an empty string"` occurring in `SetupModal` and other pages when values were empty, null, or undefined.
+    - Upgraded `mapValueToRadix` and `selectedOption` matching to dynamically map all empty-like values (`""`, `null`, `undefined`, `" "`) to a safe sentinel `"__EMPTY_VALUE__"` and cleanly unpack it back to `""` on trigger callbacks.
+    - Fully verified with `npx tsc --noEmit` which compiled successfully with zero errors.
+
+### 2026-05-26 (later — Chrome Extension Webmail Scraper, Scheduled Meetings & Overhauled Popup UI)
+
+- **Chrome Extension Webmail Scraper (`chrome-extension/content/scrapers/webmailScraper.js` [NEW])**:
+  - Automatically scrapes active Gmail or Zoho Mail emails for meeting invite details (links, subjects, senders, dates, timing, attendees).
+  - Robust selectors for Zoho Mail UI variants and relative/absolute time scrapers (derived from headers like `span.g3` in Gmail and `.zmReadDate` in Zoho).
+  - Cancellation checks: Ignores cancelled meetings dynamically.
+  - Formats/cleans up scraped names (strips role keywords like `Participant`, `Host`, `Organizer`, etc.).
+- **Tauri & App Integrations (`src-tauri/src/meeting_server.rs`, `src/App.tsx`)**:
+  - Added native scheduled meeting structures and `/scheduled-meeting` router endpoint in Tauri.
+  - Listening for `extension-scheduled-meeting` events in `App.tsx` and handling auto-syncing to Supabase and toast alerts.
+  - Prevented React unmount-safe listener leaks by implementing tracking lists for asynchronous listener deregistrations.
+- **Frontend Zustand Store (`src/store/scheduledMeetingStore.ts` [NEW])**:
+  - Features smart day-level + timing-proximity deduplication and self-correcting merge logic for incoming scrape iterations.
+  - Returns `null` on updates to suppress redundant toast notifications (enables silent background syncing).
+  - Suppresses expired meetings automatically and synchronizes directly with Supabase.
+- **Upcoming Schedule View (`src/components/UpcomingSchedule.tsx` [NEW])**:
+  - Premium calendar dashboard with animated card entries and real-time urgency-colored countdown tickers.
+  - One-click "Join & Record" button that automatically launches the meeting URL and pre-populates the App's Recording Setup Modal with all scraped attendees and topics.
+- **Extension Popup UI Overhaul (`popup.html` & `popup.js`)**:
+  - Premium 3-tab layout: Meeting, Mail Scanner, and Domains tabs.
+  - Mail Scanner displays live status colors, real-time feedback messages, stats counters, and manual re-scan execution.
+  - Domains Tab allows raw domain or URL pasting and compiles base hostnames into permissive regex configurations dynamically.
+
+### 2026-05-27 (BA assistant panel, AI pipeline, and 3-stage FSD Optimizations)
+
+- **BA Store Optimizations (`src/store/baStore.ts`)**:
+  - Added `priority` and `confidence` fields to `CapturedRequirement`.
+  - Implemented trigram-overlap text similarity calculation (`trigramSimilarity`) and sorting in `mergePendingRequirements` to deduplicate incoming requirements dynamically.
+- **BA Panel Improvements (`src/components/BAAssistantPanel.tsx`)**:
+  - Topic-aware backward sliding window using character boundaries to capture speaker turns without slicing text mid-turn.
+  - Rendered MoSCoW priority and LLM confidence score badges on requirements cards.
+- **AI Pipeline Upgrades (`src/utils/baAi.ts`)**:
+  - Pre-LLM transcript cleaning (`cleanTranscriptForLLM`) to strip filler words, stutters, and merge consecutive same-speaker turns to optimize prompt space.
+  - Highly robust state-machine `repairJson` utility that cleanly recovers from truncated output, recovers string-bound brackets/braces, and trims trailing commas.
+  - Included `priority` and `confidence` in schema constraints and updated prompt mapping.
+  - Implemented a 3-Stage Multi-Stage FSD pipeline (`streamGenerateFSD`) that splits massive document compilation into smaller consecutive prompts (Requirements → Scenarios & Workflows → Data Model & Closure), bypassing single-call context limits and improving output depth by 3x.

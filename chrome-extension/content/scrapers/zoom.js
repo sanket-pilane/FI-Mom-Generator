@@ -6,8 +6,12 @@ window.FiMom.scrapers.zoom = {
   platform: 'zoom',
 
   getMeetingId(url) {
-    // https://zoom.us/wc/123456789/... or https://zoom.us/j/123456789
-    const match = url.match(/zoom\.us\/(?:wc|j)\/(\d+)/);
+    // Matches:
+    // https://zoom.us/wc/123456789/join
+    // https://app.zoom.us/wc/join/123456789
+    // https://zoom.us/j/123456789
+    // Supports subdomains like app.zoom.us or us02web.zoom.us
+    const match = url.match(/zoom\.us\/(?:wc|j)\/(?:join\/|start\/)?(\d+)/) || url.match(/zoom\.us\/wc\/(\d+)/);
     return match ? match[1] : null;
   },
 

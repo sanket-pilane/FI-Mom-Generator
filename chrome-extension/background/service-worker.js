@@ -7,6 +7,7 @@ const APP_ACTIVE_SPEAKER_URL = `${APP_BASE}/active-speaker`;
 const APP_LAUNCH_URL = `${APP_BASE}/launch`;
 const APP_AI_CHAT_URL = `${APP_BASE}/ai-chat`;
 const APP_MEETING_NOTE_URL = `${APP_BASE}/meeting-note`;
+const APP_SCHEDULED_MEETING_URL = `${APP_BASE}/scheduled-meeting`;
 const AI_CHAT_TIMEOUT_MS = 50000;
 const NOTE_TIMEOUT_MS = 5000;
 const APP_CUSTOM_SCHEME = 'fi-mom://launch';
@@ -26,8 +27,8 @@ const MEETING_URL_PATTERNS = [
   /^https:\/\/meet\.google\.com\//,
   /^https:\/\/zoom\.us\/(wc|j|s)\//,
   /^https:\/\/app\.zoom\.us\/(wc|j|s)\//,
-  /^https:\/\/meeting\.zoho\.(com|in)\//,
-  /^https:\/\/zohomeetings\.com\//,
+  /^https:\/\/(?:[a-z0-9-]+\.)?meeting\.zoho\.(com|in)\//,
+  /^https:\/\/(?:[a-z0-9-]+\.)?zohomeetings?\.(com|in)\//,
   /^https:\/\/teams\.(microsoft|live)\.com\//,
   /^https:\/\/[^/]+\.webex\.com\/meet\//,
 ];
@@ -234,7 +235,9 @@ chrome.webNavigation.onCompleted.addListener(
       { hostEquals: 'app.zoom.us', pathContains: '/s/' },
       { hostEquals: 'meeting.zoho.com' },
       { hostEquals: 'meeting.zoho.in' },
-      { hostEquals: 'zohomeetings.com' },
+      { hostSuffix: 'zohomeeting.com' },
+      { hostSuffix: 'zohomeeting.in' },
+      { hostSuffix: 'zohomeetings.com' },
       { hostEquals: 'teams.microsoft.com' },
       { hostEquals: 'teams.live.com' },
       { hostContains: '.webex.com', pathContains: '/meet' },
@@ -317,6 +320,16 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       .then(result => sendResponse({ ok: true, ...result }))
       .catch(err => sendResponse({ ok: false, error: err?.message || String(err) }));
     return true;
+  }
+
+  if (message.type === 'SCHEDULED_MEETING_DETECTED') {
+    postScheduledMeetingToApp(message.payload);
+    return;
+  }
+
+  if (message.type === 'EMAIL_SCAN_STATUS') {
+    chrome.storage.session.set({ fiMomScanStatus: message.status });
+    return;
   }
 
   if (!sender.tab) return;
@@ -425,6 +438,26 @@ async function postActiveSpeakerToApp(payload) {
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
   } catch {
     // Best-effort hint only. Meeting detection retry handles app launch/connect.
+  }
+}
+
+async function postScheduledMeetingToApp(payload) {
+  try {
+    const controller = new AbortController();
+    const tid = setTimeout(() => controller.abort(), POST_TIMEOUT_MS);
+
+    const response = await fetch(APP_SCHEDULED_MEETING_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+      signal: controller.signal,
+    });
+
+    clearTimeout(tid);
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    console.log('[FI-MOM] Scheduled meeting sent to app:', payload.title);
+  } catch (err) {
+    console.warn('[FI-MOM] Scheduled meeting relay failed:', err?.message || err);
   }
 }
 

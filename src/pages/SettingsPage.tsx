@@ -1,18 +1,23 @@
 import { type ReactNode, useEffect, useState } from 'react'
 import { toast } from 'sonner'
-import { Bot, Check, CheckCircle2, ExternalLink, Eye, EyeOff, Loader2, Mic2, MonitorCog, Palette, Plug, RefreshCw, Settings, Sheet, XCircle } from 'lucide-react'
+import { Bot, Check, CheckCircle2, ExternalLink, Eye, EyeOff, Keyboard, Loader2, Mic2, MonitorCog, Palette, Plug, RefreshCw, Settings, Sheet, XCircle, Video, Users, Trash2, Edit2, PlusCircle } from 'lucide-react'
 import { testConnection } from '../utils/integrations/sheetsAdapter'
+import { testConnection as testZohoConnection, clearTokenCache, type ZohoUser } from '../utils/zohoMeetingClient'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
 import { Badge } from '@/components/ui/badge'
+import { PremiumSelect } from '../components/ui/premium-select'
 import { Separator } from '@/components/ui/separator'
-import { useSettingsStore, type AppTheme, type LLMProvider } from '../store/settingsStore'
+import { useSettingsStore, type AppTheme, type LLMProvider, type SavedParticipant } from '../store/settingsStore'
 import { normalizeApiKeyInput } from '../utils/apiKeys'
+import VoiceEnrollment from '../components/VoiceEnrollment'
+import { useAuthStore } from '../store/authStore'
 
-type SettingsTab = 'general' | 'ai' | 'audio' | 'meeting' | 'integrations' | 'appearance'
+
+type SettingsTab = 'general' | 'ai' | 'audio' | 'meeting' | 'integrations' | 'appearance' | 'directory'
 
 interface RuntimeDiagnostics {
   webview2_found: boolean
@@ -29,9 +34,11 @@ const tabs: Array<{ id: SettingsTab; label: string; icon: typeof Settings }> = [
   { id: 'ai', label: 'AI', icon: Bot },
   { id: 'audio', label: 'Audio', icon: Mic2 },
   { id: 'meeting', label: 'Meeting', icon: MonitorCog },
+  { id: 'directory', label: 'Directory', icon: Users },
   { id: 'integrations', label: 'Integrations', icon: Plug },
   { id: 'appearance', label: 'Appearance', icon: Palette },
 ]
+
 
 const themes: Array<{ value: AppTheme; label: string; description: string }> = [
   { value: 'light', label: 'Light', description: 'Clean daytime workspace' },
@@ -54,6 +61,98 @@ export default function SettingsPage() {
   const [localDgKey, setLocalDgKey] = useState(settings.deepgramApiKey)
   const [diagnostics, setDiagnostics] = useState<RuntimeDiagnostics | null>(null)
   const [diagnosticsLoading, setDiagnosticsLoading] = useState(false)
+
+  // My Profile state
+  const auth = useAuthStore()
+  const [profileName, setProfileName] = useState(settings.userProfile?.name || '')
+  const [profileEmail, setProfileEmail] = useState(settings.userProfile?.email || '')
+
+  // Sync profile details if store updates
+  useEffect(() => {
+    setProfileName(settings.userProfile?.name || '')
+    setProfileEmail(settings.userProfile?.email || '')
+  }, [settings.userProfile])
+
+  // Sync from Auth Store if profile is empty
+  useEffect(() => {
+    if (!settings.userProfile?.name && auth.user?.user_metadata?.full_name) {
+      const name = auth.user.user_metadata.full_name
+      const email = auth.user.email || settings.userProfile?.email || ''
+      settings.updateSettings({ userProfile: { name, email } })
+    }
+  }, [auth.user, settings])
+
+  // Saved Participants state
+  const [newPartName, setNewPartName] = useState('')
+  const [newPartRole, setNewPartRole] = useState('')
+  const [newPartEmail, setNewPartEmail] = useState('')
+
+  // Editing state for saved participants
+  const [editingId, setEditingId] = useState<string | null>(null)
+  const [editingName, setEditingName] = useState('')
+  const [editingRole, setEditingRole] = useState('')
+  const [editingEmail, setEditingEmail] = useState('')
+
+  const handleAddParticipant = () => {
+    if (!newPartName.trim()) {
+      toast.error('Name is required')
+      return
+    }
+    if (newPartEmail.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(newPartEmail.trim())) {
+      toast.error('Please enter a valid email address')
+      return
+    }
+    const newParticipant: SavedParticipant = {
+      id: crypto.randomUUID(),
+      name: newPartName.trim(),
+      role: newPartRole.trim(),
+      email: newPartEmail.trim(),
+    }
+    settings.updateSettings({
+      savedParticipants: [...(settings.savedParticipants || []), newParticipant]
+    })
+    setNewPartName('')
+    setNewPartRole('')
+    setNewPartEmail('')
+    toast.success('Participant added successfully')
+  }
+
+  const handleDeleteParticipant = (id: string) => {
+    settings.updateSettings({
+      savedParticipants: (settings.savedParticipants || []).filter(p => p.id !== id)
+    })
+    toast.success('Participant deleted')
+  }
+
+  const handleStartEdit = (p: SavedParticipant) => {
+    setEditingId(p.id)
+    setEditingName(p.name)
+    setEditingRole(p.role)
+    setEditingEmail(p.email)
+  }
+
+  const handleCancelEdit = () => {
+    setEditingId(null)
+  }
+
+  const handleSaveEdit = (id: string) => {
+    if (!editingName.trim()) {
+      toast.error('Name is required')
+      return
+    }
+    if (editingEmail.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(editingEmail.trim())) {
+      toast.error('Please enter a valid email address')
+      return
+    }
+    settings.updateSettings({
+      savedParticipants: (settings.savedParticipants || []).map(p =>
+        p.id === id ? { ...p, name: editingName.trim(), role: editingRole.trim(), email: editingEmail.trim() } : p
+      )
+    })
+    setEditingId(null)
+    toast.success('Participant updated')
+  }
+
 
   const handleSave = () => {
     settings.updateSettings({
@@ -126,34 +225,67 @@ export default function SettingsPage() {
 
         <div className="mt-8 space-y-8 pb-10">
           {activeTab === 'general' && (
-            <Card className="premium-glass">
-              <CardHeader className="pb-4">
-                <CardTitle className="text-lg tracking-tight">General</CardTitle>
-                <CardDescription>App behavior that applies to every meeting.</CardDescription>
-              </CardHeader>
-              <CardContent className="space-y-6">
-                <div className="flex items-center justify-between gap-4 rounded-xl border border-border/40 bg-card/30 p-4 transition-colors hover:bg-card/60">
-                  <div>
-                    <Label className="text-base cursor-pointer" onClick={() => settings.updateSettings({ autoStart: !settings.autoStart })}>Auto-start on meeting detection</Label>
-                    <p className="text-sm text-muted-foreground/80 mt-1">Open setup dialog when Zoom or Teams is detected.</p>
+            <div className="space-y-6">
+              <Card className="premium-glass">
+                <CardHeader className="pb-4">
+                  <CardTitle className="text-lg tracking-tight">General</CardTitle>
+                  <CardDescription>App behavior that applies to every meeting.</CardDescription>
+                </CardHeader>
+                <CardContent className="space-y-6">
+                  <div className="flex items-center justify-between gap-4 rounded-xl border border-border/40 bg-card/30 p-4 transition-colors hover:bg-card/60">
+                    <div>
+                      <Label className="text-base cursor-pointer" onClick={() => settings.updateSettings({ autoStart: !settings.autoStart })}>Auto-start on meeting detection</Label>
+                      <p className="text-sm text-muted-foreground/80 mt-1">Open setup dialog when Zoom or Teams is detected.</p>
+                    </div>
+                    <Switch checked={settings.autoStart} onCheckedChange={v => settings.updateSettings({ autoStart: v })} className="data-[state=checked]:bg-primary shadow-soft" />
                   </div>
-                  <Switch checked={settings.autoStart} onCheckedChange={v => settings.updateSettings({ autoStart: v })} className="data-[state=checked]:bg-primary shadow-soft" />
-                </div>
-              <div className="space-y-1.5">
-                <Label>Language</Label>
-                <select
-                  value={settings.language}
-                  onChange={e => settings.updateSettings({ language: e.target.value })}
-                  className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
-                >
-                  <option value="en-IN">English (Indian)</option>
-                  <option value="multi">Hinglish / Auto-detect</option>
-                  <option value="en">English (US/UK)</option>
-                </select>
-              </div>
-            </CardContent>
-          </Card>
-        )}
+                  <div className="space-y-1.5">
+                    <Label>Language</Label>
+                    <PremiumSelect
+                      value={settings.language}
+                      onChange={e => settings.updateSettings({ language: e.target.value })}
+                    >
+                      <option value="en-IN">English (Indian)</option>
+                      <option value="multi">Hinglish / Auto-detect</option>
+                      <option value="en">English (US/UK)</option>
+                    </PremiumSelect>
+                  </div>
+                </CardContent>
+              </Card>
+
+              <Card className="premium-glass">
+                <CardHeader className="pb-4">
+                  <CardTitle className="text-lg tracking-tight flex items-center gap-2">
+                    <Keyboard className="h-5 w-5 text-primary" /> Keyboard Shortcuts
+                  </CardTitle>
+                  <CardDescription>Global hotkeys to control recording, menus, and views from anywhere.</CardDescription>
+                </CardHeader>
+                <CardContent>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    {[
+                      { keys: ['Alt', 'R'], desc: 'Start / Stop recording' },
+                      { keys: ['Alt', 'M'], desc: 'Toggle microphone mute' },
+                      { keys: ['Alt', 'S'], desc: 'Toggle system audio mute' },
+                      { keys: ['Alt', 'B'], desc: 'Toggle sidebar menu' },
+                      { keys: ['Alt', 'N'], desc: 'Open setup / New meeting' },
+                      { keys: ['Alt', ','], desc: 'Navigate to settings' },
+                    ].map(shortcut => (
+                      <div key={shortcut.desc} className="flex items-center justify-between p-3 rounded-xl border border-border/40 bg-card/30">
+                        <span className="text-sm font-medium text-foreground/90">{shortcut.desc}</span>
+                        <div className="flex gap-1.5">
+                          {shortcut.keys.map(k => (
+                            <kbd key={k} className="pointer-events-none inline-flex h-5 select-none items-center gap-1 rounded border border-border/70 bg-muted px-1.5 font-mono text-[10px] font-semibold text-muted-foreground shadow-sm">
+                              {k}
+                            </kbd>
+                          ))}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </CardContent>
+              </Card>
+            </div>
+          )}
 
         {activeTab === 'ai' && (
           <Card className="premium-glass">
@@ -302,82 +434,85 @@ export default function SettingsPage() {
         )}
 
         {activeTab === 'audio' && (
-          <Card className="premium-glass">
-            <CardHeader className="pb-4">
-              <CardTitle className="text-lg tracking-tight">Audio</CardTitle>
-              <CardDescription>Transcription stream and confidence controls.</CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-6">
-              <SecretInput
-                label="Deepgram API Key"
-                placeholder="dg_..."
-                value={localDgKey}
-                visible={showDg}
-                onToggle={() => setShowDg(!showDg)}
-                onChange={setLocalDgKey}
-                onBlur={() => settings.updateSettings({
-                  deepgramApiKey: normalizeApiKeyInput(localDgKey, ['VITE_DEEPGRAM_API_KEY', 'DEEPGRAM_API_KEY'])
-                })}
-              />
-              <Separator />
-              <div className="space-y-3 rounded-lg border border-border bg-background p-3">
-                <div className="flex items-center justify-between gap-3">
-                  <div>
-                    <Label>Runtime requirements</Label>
-                    <p className="text-xs text-muted-foreground">Checks the installed machine for audio access and WebView2.</p>
-                  </div>
-                  <Button variant="outline" size="sm" onClick={loadDiagnostics} disabled={diagnosticsLoading}>
-                    <RefreshCw className={`h-3.5 w-3.5 ${diagnosticsLoading ? 'animate-spin' : ''}`} />
-                    Check
-                  </Button>
-                </div>
-
-                {diagnostics ? (
-                  <div className="space-y-2 text-sm">
-                    <DiagnosticRow
-                      ok={diagnostics.webview2_found}
-                      label="WebView2 runtime"
-                      detail={diagnostics.webview2_path || 'Not found in common install paths'}
-                    />
-                    <DiagnosticRow
-                      ok={diagnostics.microphone_found}
-                      label="Microphone"
-                      detail={diagnostics.microphone_name || 'No default microphone detected'}
-                    />
-                    <DiagnosticRow
-                      ok={diagnostics.output_device_count > 0}
-                      label="Speaker/system audio"
-                      detail={`${diagnostics.output_device_count} output device(s) detected`}
-                    />
-                    {diagnostics.output_devices.length > 0 && (
-                      <div className="max-h-24 overflow-y-auto rounded-md border border-border bg-card p-2 text-xs text-muted-foreground">
-                        {diagnostics.output_devices.map(device => (
-                          <div key={device} className="truncate">{device}</div>
-                        ))}
-                      </div>
-                    )}
-                    <p className="text-xs text-muted-foreground">{diagnostics.microphone_note}</p>
-                  </div>
-                ) : (
-                  <p className="text-xs text-muted-foreground">Run the check on the installed app to verify machine access.</p>
-                )}
-              </div>
-              <Separator />
-              <div className="space-y-1.5">
-                <Label>Confidence threshold: {settings.confidenceThreshold}</Label>
-                <input
-                  type="range"
-                  min="0.5"
-                  max="1"
-                  step="0.05"
-                  value={settings.confidenceThreshold}
-                  onChange={e => settings.updateSettings({ confidenceThreshold: parseFloat(e.target.value) })}
-                  className="w-full"
+          <div className="space-y-6">
+            <Card className="premium-glass">
+              <CardHeader className="pb-4">
+                <CardTitle className="text-lg tracking-tight">Audio</CardTitle>
+                <CardDescription>Transcription stream and confidence controls.</CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-6">
+                <SecretInput
+                  label="Deepgram API Key"
+                  placeholder="dg_..."
+                  value={localDgKey}
+                  visible={showDg}
+                  onToggle={() => setShowDg(!showDg)}
+                  onChange={setLocalDgKey}
+                  onBlur={() => settings.updateSettings({
+                    deepgramApiKey: normalizeApiKeyInput(localDgKey, ['VITE_DEEPGRAM_API_KEY', 'DEEPGRAM_API_KEY'])
+                  })}
                 />
-                <p className="text-xs text-muted-foreground">Words below this score are flagged in the transcript.</p>
-              </div>
-            </CardContent>
-          </Card>
+                <Separator />
+                <div className="space-y-3 rounded-lg border border-border bg-background p-3">
+                  <div className="flex items-center justify-between gap-3">
+                    <div>
+                      <Label>Runtime requirements</Label>
+                      <p className="text-xs text-muted-foreground">Checks the installed machine for audio access and WebView2.</p>
+                    </div>
+                    <Button variant="outline" size="sm" onClick={loadDiagnostics} disabled={diagnosticsLoading}>
+                      <RefreshCw className={`h-3.5 w-3.5 ${diagnosticsLoading ? 'animate-spin' : ''}`} />
+                      Check
+                    </Button>
+                  </div>
+
+                  {diagnostics ? (
+                    <div className="space-y-2 text-sm">
+                      <DiagnosticRow
+                        ok={diagnostics.webview2_found}
+                        label="WebView2 runtime"
+                        detail={diagnostics.webview2_path || 'Not found in common install paths'}
+                      />
+                      <DiagnosticRow
+                        ok={diagnostics.microphone_found}
+                        label="Microphone"
+                        detail={diagnostics.microphone_name || 'No default microphone detected'}
+                      />
+                      <DiagnosticRow
+                        ok={diagnostics.output_device_count > 0}
+                        label="Speaker/system audio"
+                        detail={`${diagnostics.output_device_count} output device(s) detected`}
+                      />
+                      {diagnostics.output_devices.length > 0 && (
+                        <div className="max-h-24 overflow-y-auto rounded-md border border-border bg-card p-2 text-xs text-muted-foreground">
+                          {diagnostics.output_devices.map(device => (
+                            <div key={device} className="truncate">{device}</div>
+                          ))}
+                        </div>
+                      )}
+                      <p className="text-xs text-muted-foreground">{diagnostics.microphone_note}</p>
+                    </div>
+                  ) : (
+                    <p className="text-xs text-muted-foreground">Run the check on the installed app to verify machine access.</p>
+                  )}
+                </div>
+                <Separator />
+                <div className="space-y-1.5">
+                  <Label>Confidence threshold: {settings.confidenceThreshold}</Label>
+                  <input
+                    type="range"
+                    min="0.5"
+                    max="1"
+                    step="0.05"
+                    value={settings.confidenceThreshold}
+                    onChange={e => settings.updateSettings({ confidenceThreshold: parseFloat(e.target.value) })}
+                    className="w-full"
+                  />
+                  <p className="text-xs text-muted-foreground">Words below this score are flagged in the transcript.</p>
+                </div>
+              </CardContent>
+            </Card>
+            <VoiceEnrollment />
+          </div>
         )}
 
         {activeTab === 'meeting' && (
@@ -423,9 +558,10 @@ export default function SettingsPage() {
         {activeTab === 'integrations' && (
           <div className="grid gap-6">
             <SheetsIntegrationCard />
-            <Card className="premium-glass">
+            <ZohoMeetingIntegrationCard />
+            <Card className="border-border/30 bg-muted/10 opacity-70">
               <CardHeader className="pb-4">
-                <CardTitle className="text-lg tracking-tight">Coming Soon</CardTitle>
+                <CardTitle className="text-base font-semibold text-foreground">Roadmap</CardTitle>
                 <CardDescription>More integrations on the roadmap.</CardDescription>
               </CardHeader>
               <CardContent className="grid gap-4 sm:grid-cols-2">
@@ -436,6 +572,208 @@ export default function SettingsPage() {
                     <p className="mt-1 pl-2 text-xs text-muted-foreground">Planned.</p>
                   </div>
                 ))}
+              </CardContent>
+            </Card>
+          </div>
+        )}
+
+        {activeTab === 'directory' && (
+          <div className="space-y-6">
+            <Card className="premium-glass">
+              <CardHeader className="pb-4">
+                <CardTitle className="text-lg tracking-tight flex items-center gap-2">
+                  <Users className="h-5 w-5 text-primary" /> My Profile
+                </CardTitle>
+                <CardDescription>
+                  Your details are automatically injected as the Host/Presenter when setting up meetings.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="profile-name">Full Name</Label>
+                    <Input
+                      id="profile-name"
+                      placeholder="e.g. John Doe"
+                      value={profileName}
+                      onChange={e => {
+                        setProfileName(e.target.value)
+                        settings.updateSettings({ userProfile: { name: e.target.value, email: profileEmail } })
+                      }}
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="profile-email">Email Address</Label>
+                    <Input
+                      id="profile-email"
+                      type="email"
+                      placeholder="e.g. john@company.com"
+                      value={profileEmail}
+                      onChange={e => {
+                        setProfileEmail(e.target.value)
+                        settings.updateSettings({ userProfile: { name: profileName, email: e.target.value } })
+                      }}
+                    />
+                  </div>
+                </div>
+              </CardContent>
+            </Card>
+
+            <Card className="premium-glass">
+              <CardHeader className="pb-4">
+                <CardTitle className="text-lg tracking-tight">Saved Participants</CardTitle>
+                <CardDescription>
+                  Keep a list of regular meeting attendees. They will appear as autocomplete options during meeting setup.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-6">
+                <div className="flex flex-col gap-3 rounded-xl border border-border/40 bg-card/25 p-4 sm:flex-row sm:items-end">
+                  <div className="flex-1 space-y-1.5">
+                    <Label htmlFor="part-name">Name</Label>
+                    <Input
+                      id="part-name"
+                      placeholder="e.g. Sanket Pilane"
+                      value={newPartName}
+                      onChange={e => setNewPartName(e.target.value)}
+                    />
+                  </div>
+                  <div className="w-full sm:w-36 space-y-1.5">
+                    <Label htmlFor="part-role">Role</Label>
+                    <Input
+                      id="part-role"
+                      placeholder="e.g. Developer"
+                      value={newPartRole}
+                      onChange={e => setNewPartRole(e.target.value)}
+                    />
+                  </div>
+                  <div className="flex-1 space-y-1.5">
+                    <Label htmlFor="part-email">Email</Label>
+                    <Input
+                      id="part-email"
+                      type="email"
+                      placeholder="e.g. sanket@domain.com"
+                      value={newPartEmail}
+                      onChange={e => setNewPartEmail(e.target.value)}
+                    />
+                  </div>
+                  <Button
+                    onClick={handleAddParticipant}
+                    className="h-10 shrink-0 gap-1 sm:w-auto"
+                  >
+                    <PlusCircle className="h-4 w-4" /> Add
+                  </Button>
+                </div>
+
+                <div className="rounded-xl border border-border/40 overflow-hidden bg-background/30">
+                  <div className="max-h-96 overflow-y-auto">
+                    {(!settings.savedParticipants || settings.savedParticipants.filter(p => !p.hidden).length === 0) ? (
+                      <div className="p-8 text-center text-sm text-muted-foreground">
+                        No saved participants yet. Add some above.
+                      </div>
+                    ) : (
+                      <table className="w-full border-collapse text-left text-sm">
+                        <thead>
+                          <tr className="border-b border-border/40 bg-muted/30">
+                            <th className="p-3 font-semibold text-foreground/80">Name</th>
+                            <th className="p-3 font-semibold text-foreground/80">Role</th>
+                            <th className="p-3 font-semibold text-foreground/80">Email</th>
+                            <th className="p-3 text-right font-semibold text-foreground/80">Actions</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-border/30">
+                          {settings.savedParticipants.filter(p => !p.hidden).map(p => (
+                            <tr key={p.id} className="hover:bg-card/25 transition-colors">
+                              <td className="p-3 font-medium text-foreground/90">
+                                {editingId === p.id ? (
+                                  <Input
+                                    size={30}
+                                    value={editingName}
+                                    onChange={e => setEditingName(e.target.value)}
+                                    className="h-8 max-w-[200px]"
+                                  />
+                                ) : (
+                                  p.name
+                                )}
+                              </td>
+                              <td className="p-3">
+                                {editingId === p.id ? (
+                                  <Input
+                                    value={editingRole}
+                                    onChange={e => setEditingRole(e.target.value)}
+                                    className="h-8 max-w-[120px]"
+                                  />
+                                ) : (
+                                  p.role ? (
+                                    <Badge variant="secondary" className="font-normal rounded-md">
+                                      {p.role}
+                                    </Badge>
+                                  ) : (
+                                    <span className="text-muted-foreground/50">—</span>
+                                  )
+                                )}
+                              </td>
+                              <td className="p-3 text-muted-foreground">
+                                {editingId === p.id ? (
+                                  <Input
+                                    type="email"
+                                    value={editingEmail}
+                                    onChange={e => setEditingEmail(e.target.value)}
+                                    className="h-8 max-w-[200px]"
+                                  />
+                                ) : (
+                                  p.email || <span className="text-muted-foreground/30">No Email</span>
+                                )}
+                              </td>
+                              <td className="p-3 text-right">
+                                {editingId === p.id ? (
+                                  <div className="flex justify-end gap-1.5">
+                                    <Button
+                                      size="sm"
+                                      variant="default"
+                                      onClick={() => handleSaveEdit(p.id)}
+                                      className="h-8 px-2.5"
+                                    >
+                                      Save
+                                    </Button>
+                                    <Button
+                                      size="sm"
+                                      variant="outline"
+                                      onClick={handleCancelEdit}
+                                      className="h-8 px-2.5"
+                                    >
+                                      Cancel
+                                    </Button>
+                                  </div>
+                                ) : (
+                                  <div className="flex justify-end gap-1">
+                                    <Button
+                                      size="icon"
+                                      variant="ghost"
+                                      onClick={() => handleStartEdit(p)}
+                                      className="h-8 w-8 hover:bg-muted"
+                                      title="Edit"
+                                    >
+                                      <Edit2 className="h-3.5 w-3.5" />
+                                    </Button>
+                                    <Button
+                                      size="icon"
+                                      variant="ghost"
+                                      onClick={() => handleDeleteParticipant(p.id)}
+                                      className="h-8 w-8 text-destructive hover:bg-destructive/5 hover:text-destructive"
+                                      title="Delete"
+                                    >
+                                      <Trash2 className="h-3.5 w-3.5" />
+                                    </Button>
+                                  </div>
+                                )}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    )}
+                  </div>
+                </div>
               </CardContent>
             </Card>
           </div>
@@ -821,3 +1159,230 @@ function ProviderPanel({
     </div>
   )
 }
+
+function ZohoMeetingIntegrationCard() {
+  const { zohoClientId, zohoClientSecret, zohoRefreshToken, zohoZsoid, updateSettings } = useSettingsStore()
+  const [testing, setTesting] = useState(false)
+  const [showSecret, setShowSecret] = useState(false)
+  const [showRefresh, setShowRefresh] = useState(false)
+  const [showSetup, setShowSetup] = useState(false)
+  const [testResult, setTestResult] = useState<{ ok: boolean; user?: ZohoUser; error?: string } | null>(null)
+
+  const handleConnectAndTest = async () => {
+    if (!zohoClientId.trim() || !zohoClientSecret.trim() || !zohoRefreshToken.trim()) {
+      toast.error('Fill in Client ID, Client Secret, and Refresh Token first.')
+      return
+    }
+    setTesting(true)
+    setTestResult(null)
+    try {
+      const result = await testZohoConnection()
+      setTesting(false)
+      setTestResult(result)
+      if (result.ok && result.user) {
+        toast.success('Connected to Zoho Meeting!', {
+          description: `Discovered Organisation ID: ${result.user.zsoid}`,
+        })
+      } else {
+        toast.error('Connection failed', {
+          description: result.error || 'Check details and try again',
+        })
+      }
+    } catch (err) {
+      setTesting(false)
+      const errorMsg = err instanceof Error ? err.message : String(err)
+      setTestResult({ ok: false, error: errorMsg })
+      toast.error('Connection failed', { description: errorMsg })
+    }
+  }
+
+  const handleDisconnect = () => {
+    updateSettings({
+      zohoRefreshToken: '',
+      zohoZsoid: '',
+    })
+    clearTokenCache()
+    setTestResult(null)
+    toast.info('Disconnected from Zoho Meeting')
+  }
+
+  const openZohoConsole = async () => {
+    try {
+      const { open: openUrl } = await import('@tauri-apps/plugin-shell')
+      await openUrl('https://api-console.zoho.in')
+    } catch (err) {
+      console.error('Failed to open URL in browser:', err)
+      window.open('https://api-console.zoho.in', '_blank')
+    }
+  }
+
+  const isConnected = !!zohoZsoid
+
+  return (
+    <Card className="premium-glass">
+      <CardHeader className="pb-4">
+        <div className="flex items-start justify-between gap-4">
+          <div className="flex items-start gap-3">
+            <div className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${
+              isConnected
+                ? 'bg-blue-500/10 text-blue-600 dark:bg-blue-500/20 dark:text-blue-400'
+                : 'bg-muted text-muted-foreground'
+            }`}>
+              <Video className="h-5 w-5" />
+            </div>
+            <div>
+              <div className="flex items-center gap-2">
+                <CardTitle className="text-lg tracking-tight">Zoho Meeting</CardTitle>
+                <div className="flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[10px] font-semibold bg-background border border-border">
+                  <span className={`h-1.5 w-1.5 rounded-full ${isConnected ? 'bg-emerald-500 animate-pulse' : 'bg-red-500'}`} />
+                  {isConnected ? 'Connected' : 'Not connected'}
+                </div>
+              </div>
+              <CardDescription>
+                Import scheduled meetings and participant lists directly from your Zoho Meeting organisation.
+              </CardDescription>
+            </div>
+          </div>
+        </div>
+      </CardHeader>
+
+      <CardContent className="grid gap-4">
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div className="grid gap-1.5">
+            <Label htmlFor="zoho-client-id">Client ID</Label>
+            <Input
+              id="zoho-client-id"
+              value={zohoClientId}
+              onChange={e => updateSettings({ zohoClientId: e.target.value })}
+              placeholder="1000.XXXX..."
+              spellCheck={false}
+            />
+          </div>
+
+          <div className="grid gap-1.5">
+            <Label htmlFor="zoho-client-secret">Client Secret</Label>
+            <div className="flex gap-2">
+              <Input
+                id="zoho-client-secret"
+                type={showSecret ? 'text' : 'password'}
+                value={zohoClientSecret}
+                onChange={e => updateSettings({ zohoClientSecret: e.target.value })}
+                placeholder="••••••••••••••••"
+                spellCheck={false}
+                className="flex-1"
+              />
+              <Button variant="outline" size="icon" onClick={() => setShowSecret(s => !s)} className="shrink-0">
+                {showSecret ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+              </Button>
+            </div>
+          </div>
+        </div>
+
+        <div className="grid gap-1.5">
+          <Label htmlFor="zoho-refresh-token">OAuth Refresh Token</Label>
+          <div className="flex gap-2">
+            <Input
+              id="zoho-refresh-token"
+              type={showRefresh ? 'text' : 'password'}
+              value={zohoRefreshToken}
+              onChange={e => updateSettings({ zohoRefreshToken: e.target.value })}
+              placeholder="1000.XXXX..."
+              spellCheck={false}
+              className="flex-1"
+            />
+            <Button variant="outline" size="icon" onClick={() => setShowRefresh(s => !s)} className="shrink-0">
+              {showRefresh ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+            </Button>
+          </div>
+        </div>
+
+
+        <div className="flex flex-col gap-2">
+          <button
+            type="button"
+            onClick={() => setShowSetup(open => !open)}
+            className="self-start text-xs text-primary hover:underline font-semibold"
+          >
+            {showSetup ? 'Hide setup steps' : 'How to get your credentials? (6 steps)'}
+          </button>
+
+          {showSetup && (
+            <div className="rounded-lg border border-border bg-background p-3.5 text-xs leading-relaxed text-muted-foreground">
+              <ol className="list-decimal space-y-2 pl-4">
+                <li>
+                  Open the Zoho API Console by clicking the button below or going to{' '}
+                  <a href="https://api-console.zoho.in" target="_blank" rel="noreferrer" className="text-primary hover:underline">
+                    api-console.zoho.in
+                  </a>.
+                </li>
+                <li>Click <strong>Add Client</strong> and select <strong>Server-based Applications</strong>.</li>
+                <li>Enter client name, homepage URL (e.g. <code>http://localhost</code>), and redirect URI (e.g. <code>https://httpbin.org/get</code>). Click <strong>Create</strong>.</li>
+                <li>Copy the generated <strong>Client ID</strong> and <strong>Client Secret</strong> into the fields above.</li>
+                <li>
+                  Switch to the <strong>Self-Client</strong> tab. Enter scope <code>ZohoMeeting.meeting.READ</code>, select the duration, and click <strong>Generate Code</strong>.
+                </li>
+                <li>
+                  Exchange the generated authorization code for a refresh token by sending a POST request to:
+                  <pre className="mt-1.5 overflow-x-auto rounded border border-border bg-muted/60 p-2 font-mono text-[10px] text-foreground">
+                    POST https://accounts.zoho.in/oauth/v2/token
+                  </pre>
+                  with parameters:
+                  <div className="mt-1 pl-2 font-mono text-[10px] text-foreground">
+                    • <code>code</code>: [generated_code]<br />
+                    • <code>client_id</code>: [your_client_id]<br />
+                    • <code>client_secret</code>: [your_client_secret]<br />
+                    • <code>redirect_uri</code>: [your_redirect_uri]<br />
+                    • <code>grant_type</code>: authorization_code
+                  </div>
+                  Copy the returned <code>refresh_token</code> value into the Refresh Token field above.
+                </li>
+              </ol>
+
+              <div className="mt-3">
+                <Button variant="outline" size="sm" onClick={openZohoConsole} className="gap-1.5 text-xs">
+                  <ExternalLink className="h-3.5 w-3.5" />
+                  Open Zoho API Console
+                </Button>
+              </div>
+            </div>
+          )}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 pt-2">
+          <Button onClick={handleConnectAndTest} disabled={testing} className="gap-1.5">
+            {testing && <Loader2 className="h-4 w-4 animate-spin" />}
+            Connect & Test
+          </Button>
+          {isConnected && (
+            <Button variant="outline" onClick={handleDisconnect} className="text-destructive hover:bg-destructive/5 hover:text-destructive">
+              Disconnect
+            </Button>
+          )}
+        </div>
+
+        {testResult && (
+          <div className={`rounded-xl border p-4 text-xs ${
+            testResult.ok
+              ? 'border-emerald-500/20 bg-emerald-500/5 text-emerald-600 dark:text-emerald-400'
+              : 'border-destructive/20 bg-destructive/5 text-destructive'
+          }`}>
+            {testResult.ok && testResult.user ? (
+              <div className="space-y-1">
+                <div className="font-semibold text-foreground">Connection Successful!</div>
+                <div>Connected as: <span className="font-medium text-foreground">{testResult.user.displayName}</span></div>
+                <div>Primary email: <span className="font-medium text-foreground">{testResult.user.primaryEmail}</span></div>
+                <div>Organisation ID: <span className="font-mono text-foreground">{testResult.user.zsoid}</span></div>
+              </div>
+            ) : (
+              <div className="space-y-1">
+                <div className="font-semibold">Connection Failed</div>
+                <div>{testResult.error || 'An error occurred while connecting to Zoho.'}</div>
+              </div>
+            )}
+          </div>
+        )}
+      </CardContent>
+    </Card>
+  )
+}
+

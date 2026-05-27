@@ -18,6 +18,19 @@ const DEFAULT_SHEETS_INTEGRATION: SheetsIntegrationConfig = {
   hmacSecret: '',
 }
 
+export interface SavedParticipant {
+  id: string
+  name: string
+  role: string
+  email: string
+  hidden?: boolean
+}
+
+export interface UserProfile {
+  name: string
+  email: string
+}
+
 interface SettingsState {
   deepgramApiKey: string
   geminiApiKey: string
@@ -35,6 +48,13 @@ interface SettingsState {
   language: string
   theme: AppTheme
   sheetsIntegration: SheetsIntegrationConfig
+  zohoClientId: string
+  zohoClientSecret: string
+  zohoRefreshToken: string
+  zohoZsoid: string
+  zohoZuid: string
+  savedParticipants: SavedParticipant[]
+  userProfile: UserProfile
   updateSettings: (patch: Partial<SettingsState>) => void
   updateSheetsIntegration: (patch: Partial<SheetsIntegrationConfig>) => void
 }
@@ -58,6 +78,13 @@ export const useSettingsStore = create<SettingsState>()(
       language: 'en-IN',
       theme: 'dark',
       sheetsIntegration: DEFAULT_SHEETS_INTEGRATION,
+      zohoClientId: '',
+      zohoClientSecret: '',
+      zohoRefreshToken: '',
+      zohoZsoid: '',
+      zohoZuid: '',
+      savedParticipants: [],
+      userProfile: { name: '', email: '' },
       updateSettings: (patch) => set(patch),
       updateSheetsIntegration: (patch) => set(state => ({
         sheetsIntegration: { ...state.sheetsIntegration, ...patch },
@@ -65,7 +92,7 @@ export const useSettingsStore = create<SettingsState>()(
     }),
     {
       name: 'mom-ai-settings',
-      version: 4,
+      version: 9,
       migrate: (persistedState: unknown, version: number) => {
         const state = persistedState as Record<string, unknown> | null
         if (!state) return state as never
@@ -89,6 +116,22 @@ export const useSettingsStore = create<SettingsState>()(
         // v4: add dedicated Gemini Live model for voice sessions
         if (version < 4 && !state.geminiLiveModel) {
           state.geminiLiveModel = 'gemini-2.5-flash-native-audio-preview-12-2025'
+        }
+        // v7: add Zoho Meeting integration fields
+        if (version < 7) {
+          state.zohoClientId = ''
+          state.zohoClientSecret = ''
+          state.zohoRefreshToken = ''
+          state.zohoZsoid = ''
+        }
+        // v8: add zohoZuid field
+        if (version < 8) {
+          state.zohoZuid = ''
+        }
+        // v9: add savedParticipants and userProfile
+        if (version < 9) {
+          state.savedParticipants = []
+          state.userProfile = { name: '', email: '' }
         }
         return state as never
       },

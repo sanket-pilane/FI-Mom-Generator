@@ -79,3 +79,15 @@ window.FiMom.saveMeetingNote = function saveMeetingNote(payload) {
     }
   });
 };
+
+window.FiMom.sendScheduledMeeting = function sendScheduledMeeting(payload) {
+  if (!isContextAlive()) return;
+  try {
+    chrome.runtime.sendMessage({ type: 'SCHEDULED_MEETING_DETECTED', payload });
+  } catch (err) {
+    if (!err?.message?.includes('Extension context invalidated')) {
+      console.error('[FI-MOM] sendScheduledMeeting failed:', err);
+    }
+  }
+};
+

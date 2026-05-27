@@ -247,7 +247,7 @@ export function buildMOMGenerationPrompt(data: MOMGenerationPromptData): string 
 }
 
 export function buildPreMeetingBriefPrompt(input: string) {
-  return `You are FI MOM's pre-meeting preparation assistant.
+  return `You are Meeting 360's pre-meeting preparation assistant.
 
 The user pasted a previous MOM, previous meeting notes, or upcoming agenda.
 

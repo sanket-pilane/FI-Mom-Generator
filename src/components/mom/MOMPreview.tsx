@@ -1,6 +1,7 @@
-import { CalendarClock, CheckCircle2, ClipboardCheck, Clipboard, FileText, ListChecks, Loader2, Mail, Pencil, RotateCcw, Sheet, ShieldAlert, Sparkles } from 'lucide-react'
+import { CalendarClock, CheckCircle2, ChevronDown, ClipboardCheck, Clipboard, FileText, ListChecks, Loader2, Mail, Pencil, RotateCcw, Sheet, ShieldAlert, Sparkles } from 'lucide-react'
 import { useState, type ComponentType } from 'react'
 import { Button } from '@/components/ui/button'
+import { PremiumSelect } from '../ui/premium-select'
 import { useMOMStore } from '../../store/momStore'
 import { useSettingsStore } from '../../store/settingsStore'
 import { useTranscriptStore } from '../../store/transcriptStore'
@@ -16,11 +17,17 @@ export function MOMPreview({ onStartNewMOM }: Props) {
   const generatedMOM = useMOMStore(s => s.generatedMOM)
   const updateGeneratedMOM = useMOMStore(s => s.updateGeneratedMOM)
   const resetMOM = useMOMStore(s => s.resetMOM)
+  const importClarificationQuestions = useMOMStore(s => s.importClarificationQuestions)
   const transcriptText = useMOMStore(s => s.transcriptText)
   const sheetsEnabled = useSettingsStore(s => s.sheetsIntegration.enabled)
   const notes = useTranscriptStore(s => s.notes)
   const [pushingSheets, setPushingSheets] = useState(false)
   const [notice, setNotice] = useState('')
+  const [collapsedSections, setCollapsedSections] = useState<Record<string, boolean>>({})
+
+  const toggleSection = (section: string) => {
+    setCollapsedSections(prev => ({ ...prev, [section]: !prev[section] }))
+  }
 
   if (!generatedMOM) {
     return (
@@ -93,11 +100,12 @@ export function MOMPreview({ onStartNewMOM }: Props) {
     }
   }
 
+
   const handleEmailMOM = () => {
     const meta = generatedMOM.metadata
     const subject = encodeURIComponent(`Minutes of Meeting: ${meta.title || 'Untitled'}`)
     const supabaseUrl = import.meta.env.VITE_SUPABASE_URL || 'https://your-supabase-project.supabase.co'
-    const bodyText = `Hi team,\n\nPlease find the Minutes of Meeting for "${meta.title || 'Untitled'}" below.\n\nExecutive Summary:\n${generatedMOM.executive_summary || 'N/A'}\n\nAction Items:\n${generatedMOM.action_items.map(a => `- ${a.task} (Owner: ${a.owner || 'Unassigned'}, Due: ${a.due_date || 'N/A'})`).join('\n')}\n\nView the full document:\n${supabaseUrl}/rest/v1/mom_ai_meetings?title=eq.${encodeURIComponent(meta.title || 'Untitled')}\n\nBest regards,\nFI MOM AI`
+    const bodyText = `Hi team,\n\nPlease find the Minutes of Meeting for "${meta.title || 'Untitled'}" below.\n\nExecutive Summary:\n${generatedMOM.executive_summary || 'N/A'}\n\nAction Items:\n${generatedMOM.action_items.map(a => `- ${a.task} (Owner: ${a.owner || 'Unassigned'}, Due: ${a.due_date || 'N/A'})`).join('\n')}\n\nView the full document:\n${supabaseUrl}/rest/v1/mom_ai_meetings?title=eq.${encodeURIComponent(meta.title || 'Untitled')}\n\nBest regards,\nMeeting 360`
     window.open(`https://mail.google.com/mail/?view=cm&fs=1&su=${subject}&body=${encodeURIComponent(bodyText)}`, '_blank')
   }
 
@@ -135,6 +143,7 @@ export function MOMPreview({ onStartNewMOM }: Props) {
               Sheets
             </Button>
           )}
+
           <Button variant="ghost" onClick={startNew}>
             <RotateCcw className="h-4 w-4" />
             New MOM
@@ -174,86 +183,110 @@ export function MOMPreview({ onStartNewMOM }: Props) {
           {/* Executive Summary */}
           {generatedMOM.executive_summary && (
             <>
-              <SectionTitle title="Executive Summary" icon={Sparkles} />
-              <div className="rounded-lg border border-border p-3">
-                <EditableArea
-                  className="text-sm leading-6"
-                  value={generatedMOM.executive_summary}
-                  onChange={value => setMom({ executive_summary: value })}
-                />
-              </div>
+              <SectionTitle
+                title="Executive Summary"
+                icon={Sparkles}
+                collapsible
+                collapsed={collapsedSections['exec']}
+                onToggle={() => toggleSection('exec')}
+              />
+              {!collapsedSections['exec'] && (
+                <div className="rounded-lg border border-border p-3">
+                  <EditableArea
+                    className="text-sm leading-6"
+                    value={generatedMOM.executive_summary}
+                    onChange={value => setMom({ executive_summary: value })}
+                  />
+                </div>
+              )}
             </>
           )}
 
           {/* Key Discussions */}
           {generatedMOM.key_discussions.length > 0 && (
             <>
-              <SectionTitle title="Key Discussions" icon={ListChecks} />
-              <div className="space-y-3">
-                {generatedMOM.key_discussions.map((d, index) => (
-                  <div key={`discussion-${index}`} className="rounded-xl border border-border bg-card p-3">
-                    <EditableText
-                      className="text-sm font-semibold"
-                      value={d.topic}
-                      onChange={value => updateDiscussion(generatedMOM, updateGeneratedMOM, index, { topic: value })}
-                    />
-                    <EditableArea
-                      className="mt-1.5 pl-3 text-sm leading-6 text-foreground/80"
-                      value={d.summary}
-                      onChange={value => updateDiscussion(generatedMOM, updateGeneratedMOM, index, { summary: value })}
-                    />
-                    {d.outcome && (
-                      <EditableArea
-                        className="mt-1.5 pl-3 text-xs italic text-muted-foreground"
-                        value={`Outcome: ${d.outcome}`}
-                        onChange={value => updateDiscussion(generatedMOM, updateGeneratedMOM, index, { outcome: value.replace(/^Outcome:\s*/i, '') })}
+              <SectionTitle
+                title="Key Discussions"
+                icon={ListChecks}
+                collapsible
+                collapsed={collapsedSections['discussions']}
+                onToggle={() => toggleSection('discussions')}
+              />
+              {!collapsedSections['discussions'] && (
+                <div className="space-y-3">
+                  {generatedMOM.key_discussions.map((d, index) => (
+                    <div key={`discussion-${index}`} className="rounded-xl border border-border bg-card p-3">
+                      <EditableText
+                        className="text-sm font-semibold"
+                        value={d.topic}
+                        onChange={value => updateDiscussion(generatedMOM, updateGeneratedMOM, index, { topic: value })}
                       />
-                    )}
-                  </div>
-                ))}
-              </div>
+                      <EditableArea
+                        className="mt-1.5 pl-3 text-sm leading-6 text-foreground/80"
+                        value={d.summary}
+                        onChange={value => updateDiscussion(generatedMOM, updateGeneratedMOM, index, { summary: value })}
+                      />
+                      {d.outcome && (
+                        <EditableArea
+                          className="mt-1.5 pl-3 text-xs italic text-muted-foreground"
+                          value={`Outcome: ${d.outcome}`}
+                          onChange={value => updateDiscussion(generatedMOM, updateGeneratedMOM, index, { outcome: value.replace(/^Outcome:\s*/i, '') })}
+                        />
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
             </>
           )}
 
           {/* Decisions — authoritative cards */}
           {generatedMOM.decisions.length > 0 && (
             <>
-              <SectionTitle title="Decisions" icon={CheckCircle2} />
-              <div className="space-y-2">
-                {generatedMOM.decisions.map((d, index) => (
-                  <div key={`decision-${index}`} className="rounded-xl border border-emerald-500/20 bg-emerald-50/40 p-3 dark:bg-emerald-950/20">
-                    <div className="flex items-start gap-2.5">
-                      <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-500" />
-                      <div className="min-w-0 flex-1 space-y-1.5">
-                        <EditableArea
-                          className="text-sm font-medium leading-5"
-                          value={d.decision}
-                          onChange={value => updateDecision(generatedMOM, updateGeneratedMOM, index, { decision: value })}
-                        />
-                        {d.decided_by && (
-                          <div className="flex flex-wrap items-center gap-1">
-                            <span className="text-[11px] text-muted-foreground">Decided by:</span>
-                            <span className="inline-flex items-center rounded-full bg-primary/10 px-2 py-0.5 text-[11px] font-semibold text-primary">
-                              <EditableText
-                                value={d.decided_by}
-                                onChange={value => updateDecision(generatedMOM, updateGeneratedMOM, index, { decided_by: value })}
-                                className="text-[11px] font-semibold"
-                              />
-                            </span>
-                          </div>
-                        )}
-                        {d.rationale && (
+              <SectionTitle
+                title="Decisions"
+                icon={CheckCircle2}
+                collapsible
+                collapsed={collapsedSections['decisions']}
+                onToggle={() => toggleSection('decisions')}
+              />
+              {!collapsedSections['decisions'] && (
+                <div className="space-y-2">
+                  {generatedMOM.decisions.map((d, index) => (
+                    <div key={`decision-${index}`} className="rounded-xl border border-emerald-500/20 bg-emerald-50/40 p-3 dark:bg-emerald-950/20">
+                      <div className="flex items-start gap-2.5">
+                        <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-500" />
+                        <div className="min-w-0 flex-1 space-y-1.5">
                           <EditableArea
-                            className="text-xs leading-5 text-muted-foreground"
-                            value={d.rationale}
-                            onChange={value => updateDecision(generatedMOM, updateGeneratedMOM, index, { rationale: value })}
+                            className="text-sm font-medium leading-5"
+                            value={d.decision}
+                            onChange={value => updateDecision(generatedMOM, updateGeneratedMOM, index, { decision: value })}
                           />
-                        )}
+                          {d.decided_by && (
+                            <div className="flex flex-wrap items-center gap-1">
+                              <span className="text-[11px] text-muted-foreground">Decided by:</span>
+                              <span className="inline-flex items-center rounded-full bg-primary/10 px-2 py-0.5 text-[11px] font-semibold text-primary">
+                                <EditableText
+                                  value={d.decided_by}
+                                  onChange={value => updateDecision(generatedMOM, updateGeneratedMOM, index, { decided_by: value })}
+                                  className="text-[11px] font-semibold"
+                                />
+                              </span>
+                            </div>
+                          )}
+                          {d.rationale && (
+                            <EditableArea
+                              className="text-xs leading-5 text-muted-foreground"
+                              value={d.rationale}
+                              onChange={value => updateDecision(generatedMOM, updateGeneratedMOM, index, { rationale: value })}
+                            />
+                          )}
+                        </div>
                       </div>
                     </div>
-                  </div>
-                ))}
-              </div>
+                  ))}
+                </div>
+              )}
             </>
           )}
 
@@ -265,52 +298,70 @@ export function MOMPreview({ onStartNewMOM }: Props) {
               items={indexed}
               mom={generatedMOM}
               update={updateGeneratedMOM}
+              collapsed={collapsedSections[group]}
+              onToggle={() => toggleSection(group)}
             />
           ))}
 
           {/* Risks & Concerns */}
           {generatedMOM.risks_and_concerns.length > 0 && (
             <>
-              <SectionTitle title="Risks & Concerns" icon={ShieldAlert} />
-              <div className="space-y-2 text-sm">
-                {generatedMOM.risks_and_concerns.map((r, index) => (
-                  <div key={`risk-${index}`} className="rounded-xl border border-border p-3">
-                    <EditableArea
-                      className="font-medium"
-                      value={r.risk}
-                      onChange={value => updateRisk(generatedMOM, updateGeneratedMOM, index, { risk: value })}
-                    />
-                    {r.raised_by && (
-                      <EditableText
-                        className="mt-1 text-xs text-muted-foreground"
-                        value={`Raised by: ${r.raised_by}`}
-                        onChange={value => updateRisk(generatedMOM, updateGeneratedMOM, index, { raised_by: value.replace(/^Raised by:\s*/i, '') })}
-                      />
-                    )}
-                    {r.impact && (
+              <SectionTitle
+                title="Risks & Concerns"
+                icon={ShieldAlert}
+                collapsible
+                collapsed={collapsedSections['risks']}
+                onToggle={() => toggleSection('risks')}
+              />
+              {!collapsedSections['risks'] && (
+                <div className="space-y-2 text-sm">
+                  {generatedMOM.risks_and_concerns.map((r, index) => (
+                    <div key={`risk-${index}`} className="rounded-xl border border-border p-3">
                       <EditableArea
-                        className="mt-1 text-xs italic text-muted-foreground"
-                        value={`Impact: ${r.impact}`}
-                        onChange={value => updateRisk(generatedMOM, updateGeneratedMOM, index, { impact: value.replace(/^Impact:\s*/i, '') })}
+                        className="font-medium"
+                        value={r.risk}
+                        onChange={value => updateRisk(generatedMOM, updateGeneratedMOM, index, { risk: value })}
                       />
-                    )}
-                  </div>
-                ))}
-              </div>
+                      {r.raised_by && (
+                        <EditableText
+                          className="mt-1 text-xs text-muted-foreground"
+                          value={`Raised by: ${r.raised_by}`}
+                          onChange={value => updateRisk(generatedMOM, updateGeneratedMOM, index, { raised_by: value.replace(/^Raised by:\s*/i, '') })}
+                        />
+                      )}
+                      {r.impact && (
+                        <EditableArea
+                          className="mt-1 text-xs italic text-muted-foreground"
+                          value={`Impact: ${r.impact}`}
+                          onChange={value => updateRisk(generatedMOM, updateGeneratedMOM, index, { impact: value.replace(/^Impact:\s*/i, '') })}
+                        />
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
             </>
           )}
 
           {/* Next Steps */}
           {generatedMOM.next_steps && (
             <>
-              <SectionTitle title="Next Steps" icon={CalendarClock} />
-              <div className="rounded-lg border border-border p-3">
-                <EditableArea
-                  className="text-sm leading-6"
-                  value={generatedMOM.next_steps}
-                  onChange={value => setMom({ next_steps: value })}
-                />
-              </div>
+              <SectionTitle
+                title="Next Steps"
+                icon={CalendarClock}
+                collapsible
+                collapsed={collapsedSections['nextSteps']}
+                onToggle={() => toggleSection('nextSteps')}
+              />
+              {!collapsedSections['nextSteps'] && (
+                <div className="rounded-lg border border-border p-3">
+                  <EditableArea
+                    className="text-sm leading-6"
+                    value={generatedMOM.next_steps}
+                    onChange={value => setMom({ next_steps: value })}
+                  />
+                </div>
+              )}
             </>
           )}
 
@@ -328,9 +379,19 @@ export function MOMPreview({ onStartNewMOM }: Props) {
             <div className="mt-5 rounded-lg border border-amber-400/40 bg-amber-50 p-4 dark:bg-amber-950/30">
               {generatedMOM.clarification_questions.length > 0 && (
                 <>
-                  <p className="text-xs font-semibold text-amber-700 dark:text-amber-400">
-                    AI needs clarification on {generatedMOM.clarification_questions.length} point{generatedMOM.clarification_questions.length !== 1 ? 's' : ''} — navigate to "Add Context" to answer:
-                  </p>
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <p className="text-xs font-semibold text-amber-700 dark:text-amber-400">
+                      AI needs clarification on {generatedMOM.clarification_questions.length} point{generatedMOM.clarification_questions.length !== 1 ? 's' : ''}:
+                    </p>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => importClarificationQuestions(generatedMOM.clarification_questions.map(q => q.question))}
+                      className="h-7 text-xs border-amber-500/40 text-amber-700 hover:bg-amber-100 bg-amber-50/50"
+                    >
+                      Answer Clarification Questions
+                    </Button>
+                  </div>
                   <ul className="mt-2 space-y-1">
                     {generatedMOM.clarification_questions.map((q, i) => (
                       <li key={i} className="text-xs text-amber-700 dark:text-amber-300">
@@ -356,10 +417,11 @@ export function MOMPreview({ onStartNewMOM }: Props) {
           )}
 
           <div className="mt-3 text-center text-xs text-muted-foreground">
-            Generated by FI MOM | Page 1 of 1
+            Generated by Meeting 360 | Page 1 of 1
           </div>
         </div>
       </div>
+
     </section>
   )
 }
@@ -380,12 +442,32 @@ function DetailRow({ label, value, onChange }: { label: string; value: string; o
   )
 }
 
-function SectionTitle({ title, icon: Icon }: { title: string; icon?: ComponentType<{ className?: string }> }) {
+function SectionTitle({
+  title,
+  icon: Icon,
+  collapsible,
+  collapsed,
+  onToggle
+}: {
+  title: string
+  icon?: ComponentType<{ className?: string }>
+  collapsible?: boolean
+  collapsed?: boolean
+  onToggle?: () => void
+}) {
   return (
-    <h3 className="mt-6 flex items-center gap-2 rounded-sm bg-[#1F4E79] px-4 py-2.5 text-[11px] font-bold uppercase tracking-[0.1em] text-white">
-      {Icon && <Icon className="h-3.5 w-3.5 shrink-0 opacity-90" />}
-      <span>{title}</span>
-    </h3>
+    <div
+      onClick={collapsible ? onToggle : undefined}
+      className={`mt-6 flex items-center justify-between gap-2 rounded-xl bg-primary/8 border border-primary/15 px-4 py-2.5 text-[11px] font-bold uppercase tracking-[0.1em] text-primary select-none transition-all ${collapsible ? 'cursor-pointer hover:bg-primary/12' : ''}`}
+    >
+      <div className="flex items-center gap-2">
+        {Icon && <Icon className="h-3.5 w-3.5 shrink-0 opacity-90" />}
+        <span>{title}</span>
+      </div>
+      {collapsible && onToggle && (
+        <ChevronDown className={`h-4 w-4 shrink-0 transition-transform duration-200 ${collapsed ? '-rotate-90 text-primary/50' : 'text-primary'}`} />
+      )}
+    </div>
   )
 }
 
@@ -398,67 +480,72 @@ function EditableArea({ value, onChange, className = '' }: { value: string; onCh
 }
 
 function ActionSection({
-  title, items, mom, update,
+  title, items, mom, update, collapsed, onToggle,
 }: {
   title: string
   items: { item: MOMActionItem; index: number }[]
   mom: GeneratedMOM
   update: (mom: GeneratedMOM) => void
+  collapsed?: boolean
+  onToggle?: () => void
 }) {
   if (!items.length) return null
   return (
     <>
-      <SectionTitle title={title} icon={ClipboardCheck} />
-      <div className="grid gap-2 sm:grid-cols-2">
-        {items.map(({ item, index }) => (
-          <div key={index} className="space-y-2 rounded-xl border border-border bg-card p-3">
-            {/* Serial + task + priority */}
-            <div className="flex items-start gap-2">
-              <span className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[10px] font-bold text-white ${priorityBg(item.priority)}`}>
-                {item.serial}
-              </span>
-              <EditableText
-                className="min-w-0 flex-1 text-sm font-semibold leading-5"
-                value={item.task}
-                onChange={value => updateActionAt(mom, update, index, { task: value })}
-              />
-              <select
-                className={`ml-1 shrink-0 cursor-pointer appearance-none rounded-full border px-2 py-0.5 text-[10px] font-semibold outline-none ${priorityPillClass(item.priority)}`}
-                value={item.priority}
-                onChange={event => updateActionAt(mom, update, index, { priority: event.target.value as MOMActionItem['priority'] })}
-                title="Change priority"
-              >
-                <option>High</option>
-                <option>Medium</option>
-                <option>Low</option>
-              </select>
-            </div>
-            {/* Owner + due date chips */}
-            <div className="flex flex-wrap gap-1.5 pl-7">
-              <div className="flex items-center gap-1 rounded-full bg-primary/10 px-2 py-0.5">
-                <span className="flex h-3.5 w-3.5 items-center justify-center rounded-full bg-primary text-[8px] font-bold text-primary-foreground">
-                  {(item.owner || '?')[0].toUpperCase()}
+      <SectionTitle title={title} icon={ClipboardCheck} collapsible collapsed={collapsed} onToggle={onToggle} />
+      {!collapsed && (
+        <div className="grid gap-2 sm:grid-cols-2">
+          {items.map(({ item, index }) => (
+            <div key={index} className="space-y-2 rounded-xl border border-border bg-card p-3">
+              {/* Serial + task + priority */}
+              <div className="flex items-start gap-2">
+                <span className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[10px] font-bold text-white ${priorityBg(item.priority)}`}>
+                  {item.serial}
                 </span>
                 <EditableText
-                  value={item.owner}
-                  onChange={value => updateActionAt(mom, update, index, { owner: value })}
-                  className="w-auto max-w-[120px] min-w-[40px] text-[11px] font-medium text-primary"
+                  className="min-w-0 flex-1 text-sm font-semibold leading-5"
+                  value={item.task}
+                  onChange={value => updateActionAt(mom, update, index, { task: value })}
                 />
+                <PremiumSelect
+                  size="pill"
+                  className={`ml-1 shrink-0 ${priorityPillClass(item.priority)}`}
+                  value={item.priority}
+                  onChange={event => updateActionAt(mom, update, index, { priority: event.target.value as MOMActionItem['priority'] })}
+                  title="Change priority"
+                >
+                  <option>High</option>
+                  <option>Medium</option>
+                  <option>Low</option>
+                </PremiumSelect>
               </div>
-              {item.due_date && (
-                <div className="flex items-center gap-1 rounded-full border border-border/50 bg-muted/60 px-2 py-0.5">
-                  <CalendarClock className="h-2.5 w-2.5 shrink-0 text-muted-foreground" />
+              {/* Owner + due date chips */}
+              <div className="flex flex-wrap gap-1.5 pl-7">
+                <div className="flex items-center gap-1 rounded-full bg-primary/10 px-2 py-0.5">
+                  <span className="flex h-3.5 w-3.5 items-center justify-center rounded-full bg-primary text-[8px] font-bold text-primary-foreground">
+                    {(item.owner || '?')[0].toUpperCase()}
+                  </span>
                   <EditableText
-                    value={item.due_date}
-                    onChange={value => updateActionAt(mom, update, index, { due_date: value })}
-                    className="w-auto max-w-[120px] min-w-[50px] text-[11px] text-muted-foreground"
+                    value={item.owner}
+                    onChange={value => updateActionAt(mom, update, index, { owner: value })}
+                    className="w-auto max-w-[120px] min-w-[40px] text-[11px] font-medium text-primary"
                   />
                 </div>
-              )}
+                {item.due_date && (
+                  <div className="flex items-center gap-1 rounded-full border border-border/50 bg-muted/60 px-2 py-0.5">
+                    <CalendarClock className="h-2.5 w-2.5 shrink-0 text-muted-foreground" />
+                    <EditableText
+                      value={item.due_date}
+                      onChange={value => updateActionAt(mom, update, index, { due_date: value })}
+                      className="w-auto max-w-[120px] min-w-[50px] text-[11px] text-muted-foreground"
+                    />
+                  </div>
+                )}
+              </div>
             </div>
-          </div>
-        ))}
-      </div>
+          ))}
+        </div>
+      )}
     </>
   )
 }

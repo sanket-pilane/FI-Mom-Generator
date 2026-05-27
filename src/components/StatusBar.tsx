@@ -84,7 +84,7 @@ export function StatusBar({
           <Mic2 className="h-4 w-4" />
         </div>
         <div className="min-w-0">
-          <div className="panel-title text-base font-semibold leading-tight text-foreground">FI MOM</div>
+          <div className="panel-title text-base font-semibold leading-tight text-foreground">Meeting 360</div>
           <div className="text-xs text-muted-foreground">Live meeting transcript</div>
         </div>
         {isRecording && (
@@ -134,11 +134,11 @@ export function StatusBar({
             className="surface-subtle inline-flex h-9 items-center gap-2 rounded-xl px-3 text-xs font-medium text-foreground"
             title={`${audioLevels.outputs} speaker output device(s) monitored`}
           >
-            <span className={micMuted || audioLevels.mic_muted ? 'text-destructive' : undefined}>
-              Mic {micMuted || audioLevels.mic_muted ? 'Muted' : formatLevel(audioLevels.mic)}
+            <span className={micMuted ? 'text-destructive' : audioLevels.mic_muted ? 'text-muted-foreground/60' : 'text-emerald-500'}>
+              Mic {micMuted ? 'Muted' : audioLevels.mic_muted ? 'Silent' : formatLevel(audioLevels.mic)}
             </span>
-            <span className={systemMuted || audioLevels.system_muted ? 'text-destructive' : audioLevels.system > 0.003 ? 'text-emerald-600' : 'text-destructive'}>
-              System {systemMuted || audioLevels.system_muted ? 'Muted' : formatLevel(audioLevels.system)}
+            <span className={systemMuted ? 'text-destructive' : audioLevels.system_muted ? 'text-muted-foreground/60' : 'text-emerald-500'}>
+              System {systemMuted ? 'Muted' : audioLevels.system_muted ? 'Silent' : formatLevel(audioLevels.system)}
             </span>
           </span>
         )}
