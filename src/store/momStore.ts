@@ -96,6 +96,7 @@ interface MOMState {
   setGenerationError: (message: string) => void
   setGeneratedMOM: (mom: GeneratedMOM) => void
   updateGeneratedMOM: (mom: GeneratedMOM) => void
+  importClarificationQuestions: (questionsList: string[]) => void
   resetMOM: () => void
 }
 
@@ -275,6 +276,36 @@ export const useMOMStore = create<MOMState>()(
   }),
 
   updateGeneratedMOM: (mom) => set({ generatedMOM: mom }),
+
+  importClarificationQuestions: (questionsList) => {
+    const questions = questionsList.map((q, index) => ({
+      id: `clarify-${index}`,
+      field: 'clarification',
+      question: q,
+      quickReplies: [],
+      allowSkip: true,
+      answer: '',
+      skipped: false,
+      asked: false,
+      resolvedFromTranscript: '',
+    }))
+    
+    set({
+      questions,
+      currentQuestionIndex: 0,
+      chatHistory: [
+        {
+          id: crypto.randomUUID(),
+          role: 'ai',
+          text: `The generated MOM has some clarification questions. Let's answer them to refine the document.`,
+          createdAt: Date.now()
+        }
+      ],
+      chatComplete: false,
+      currentStep: 'gaps',
+      maxStepIndex: Math.max(get().maxStepIndex, 1),
+    })
+  },
 
   resetMOM: () => set({
     currentStep: 'review',

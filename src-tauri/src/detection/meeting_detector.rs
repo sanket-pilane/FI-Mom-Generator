@@ -91,8 +91,13 @@ pub fn get_current_meeting() -> Option<MeetingInfo> {
 
 pub fn start_detection_loop(app: tauri::AppHandle) {
     std::thread::spawn(move || {
+        use tauri::Manager;
         let mut last_detected: Option<Platform> = None;
         loop {
+            if app.webview_windows().is_empty() {
+                log::info!("No active windows detected. Stopping meeting detection loop thread.");
+                break;
+            }
             std::thread::sleep(std::time::Duration::from_secs(5));
             let processes = get_running_processes();
             let current = detect_meeting(processes);

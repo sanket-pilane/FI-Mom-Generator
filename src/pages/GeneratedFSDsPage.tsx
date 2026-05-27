@@ -477,12 +477,12 @@ export default function GeneratedFSDsPage() {
   }
 
   const handleRefreshCloud = async () => {
-    if (!isCloudFSDsConfigured()) { notify('Supabase FSD sync not configured.'); return }
+    if (!isCloudFSDsConfigured()) { notify('Supabase BRD sync not configured.'); return }
     setIsRefreshing(true)
     try {
       const records = await fetchCloudFSDs()
       upsertFSDs(records)
-      notify(`Loaded ${records.length} FSDs from cloud.`)
+      notify(`Loaded ${records.length} BRDs from cloud.`)
     } catch (err) {
       notify(err instanceof Error ? err.message : String(err))
     } finally {
@@ -515,7 +515,7 @@ export default function GeneratedFSDsPage() {
       {/* Folder sidebar */}
       <div className="flex w-52 shrink-0 flex-col border-r border-border/50 bg-card/20">
         <div className="shrink-0 px-4 py-3 border-b border-border/40">
-          <h2 className="text-sm font-semibold text-foreground">Generated FSDs</h2>
+          <h2 className="text-sm font-semibold text-foreground">Generated BRDs</h2>
           <p className="text-[11px] text-muted-foreground">{fsds.length} document{fsds.length !== 1 ? 's' : ''}</p>
         </div>
 
@@ -528,7 +528,7 @@ export default function GeneratedFSDsPage() {
               className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs transition-colors ${selectedFolder === null ? 'bg-primary/15 text-primary' : 'text-muted-foreground hover:bg-muted/30 hover:text-foreground'}`}
             >
               <BookOpen className="h-3.5 w-3.5 shrink-0" />
-              <span className="flex-1 font-medium">All FSDs</span>
+              <span className="flex-1 font-medium">All BRDs</span>
               <span className="rounded-full bg-muted/30 px-1.5 py-0.5 text-[10px] tabular-nums">{fsds.length}</span>
             </button>
 
@@ -590,7 +590,7 @@ export default function GeneratedFSDsPage() {
                           </button>
                           <button
                             type="button"
-                            title="Delete folder (ungroup FSDs)"
+                            title="Delete folder (ungroup BRDs)"
                             onClick={e => { e.stopPropagation(); deleteFolderAndUngroup(folder); if (selectedFolder === folder) setSelectedFolder(null) }}
                             className="rounded p-0.5 text-muted-foreground/60 hover:bg-destructive/20 hover:text-destructive"
                           >
@@ -651,7 +651,7 @@ export default function GeneratedFSDsPage() {
           {/* List header */}
           <div className="flex shrink-0 items-center justify-between border-b border-border/50 px-4 py-3">
             <h3 className="text-sm font-medium text-foreground">
-              {selectedFolder === null ? 'All FSDs' : selectedFolder === '__uncategorized__' ? 'Uncategorized' : selectedFolder}
+              {selectedFolder === null ? 'All BRDs' : selectedFolder === '__uncategorized__' ? 'Uncategorized' : selectedFolder}
               <span className="ml-2 text-xs text-muted-foreground">({filteredFsds.length})</span>
             </h3>
             {message && <span className="text-xs text-muted-foreground">{message}</span>}
@@ -661,8 +661,8 @@ export default function GeneratedFSDsPage() {
             <div className="p-6">
               <EmptyState
                 icon={BookOpen}
-                title="No FSDs here"
-                description={selectedFolder ? 'This folder is currently empty.' : 'Generate a Functional Specification Document (FSD) from a Requirement Gathering capture session.'}
+                title="No BRDs here"
+                description={selectedFolder ? 'This folder is currently empty.' : 'Generate a Business Requirements Document (BRD) from a Requirement Gathering capture session.'}
               />
             </div>
           ) : (
@@ -730,7 +730,7 @@ export default function GeneratedFSDsPage() {
                       </div>
                       <button
                         type="button"
-                        title="Delete FSD"
+                        title="Delete BRD"
                         onClick={e => { e.stopPropagation(); if (confirm(`Delete "${record.title}"?`)) { deleteFSD(record.id); if (selectedId === record.id) setSelectedId(null) } }}
                         className="rounded p-1 text-muted-foreground hover:bg-destructive/20 hover:text-destructive"
                       >

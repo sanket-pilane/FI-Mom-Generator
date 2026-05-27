@@ -42,16 +42,24 @@ const STOP_WORDS = new Set([
 export function retrieveRelevantSegments(
   segments: TranscriptSegment[],
   query: string,
-  maxResults = 25
+  _maxResults = 25
 ): TranscriptSegment[] {
+  // Adaptive Context: if small/medium transcript (< 800 segments), return all segments
+  if (segments.length < 800) {
+    return segments
+  }
+
+  // Large transcript (> 800 segments): retrieve up to 150 segments
+  const limit = 150
+
   const queryTokens = query
     .toLowerCase()
     .replace(/[^\w\s]/g, '')
     .split(/\s+/)
     .filter(t => t.length > 1 && !STOP_WORDS.has(t))
 
-  if (queryTokens.length === 0 || segments.length <= 15) {
-    return segments.slice(-20)
+  if (queryTokens.length === 0) {
+    return segments.slice(-limit)
   }
 
   const chunkSize = 5
@@ -82,15 +90,15 @@ export function retrieveRelevantSegments(
 
   const selectedSegments = new Set<TranscriptSegment>()
   
-  // Always include the last 8 segments to maintain immediate context
-  const lastSegments = segments.slice(-8)
+  // Always include the last 15 segments to maintain immediate context
+  const lastSegments = segments.slice(-15)
   lastSegments.forEach(s => selectedSegments.add(s))
 
   for (const item of scoredChunks) {
-    if (selectedSegments.size >= maxResults) break
+    if (selectedSegments.size >= limit) break
     const chunk = segments.slice(item.startIndex, item.startIndex + chunkSize)
     chunk.forEach(s => {
-      if (selectedSegments.size < maxResults) {
+      if (selectedSegments.size < limit) {
         selectedSegments.add(s)
       }
     })
@@ -148,7 +156,7 @@ export async function askMeetingAi(segments: TranscriptSegment[], question: stri
 
 Answer the user's question using only the transcript and meeting context below.
 Accuracy rules:
-- If the transcript does not contain the answer, say it was not mentioned.
+- If the transcript does not contain the answer, say "I could not find a reference to that in the provided transcript context."
 - Include speaker names and timestamps when useful.
 - Resolve references using attendee roles and domain terms.
 - Keep the answer concise, formal, and specific.
@@ -179,13 +187,20 @@ export async function streamMeetingAiAnswer(
   _geminiApiKey: string,
   onDelta: (text: string) => void,
   runningSummary?: string,
+  chatHistory: string[] = []
 ) {
   const cleanQuestion = question.trim()
   if (!cleanQuestion) return ''
   if (segments.length === 0) return 'No transcript is available yet.'
   if (!isLLMConfigured()) throw new Error('No AI provider configured. Add an API key in Settings → AI to use AI Meeting Chat.')
 
-  const truncated = retrieveRelevantSegments(segments, cleanQuestion, 25)
+  // Expand retrieval query with last 3 turns of chat history if available
+  let retrievalQuery = cleanQuestion
+  if (chatHistory && chatHistory.length > 0) {
+    retrievalQuery = `${cleanQuestion} ${chatHistory.slice(-3).join(' ')}`
+  }
+
+  const truncated = retrieveRelevantSegments(segments, retrievalQuery, 25)
   const wasTruncated = truncated.length < segments.length
   const trimNote = wasTruncated
     ? `[Showing relevant excerpts from ${segments.length} total transcript segments]\n`
@@ -194,7 +209,7 @@ export async function streamMeetingAiAnswer(
   const systemInstruction = `You are an AI assistant analyzing a live meeting transcript.
 Answer the user's question based ONLY on the provided transcript segments.
 Be concise, accurate, and specific. Cite speaker names and timestamps when relevant.
-If the answer is not in the segments, say "This was not discussed in the meeting."
+If the answer is not in the segments, say "I could not find a reference to that in the provided transcript context."
 Do not hallucinate or add information not present in the segments.`
 
   const summaryContext = runningSummary && runningSummary.trim()
@@ -461,3 +476,52 @@ Do not hallucinate or add information not present in the segments.`
 
   return streamLLM(prompt, { temperature: 0.1, maxOutputTokens: 3072, systemInstruction, providerOverride: 'gemini' }, onDelta)
 }
+
+export async function resolveSpeakersViaLLM(
+  segments: Array<{ id: string; speakerName: string; text: string }>,
+  attendees: Array<{ name: string; role: string; email?: string }>
+): Promise<Record<string, string>> {
+  if (segments.length === 0 || attendees.length === 0) return {}
+  if (!isLLMConfigured()) return {}
+
+  const transcriptText = segments
+    .map(s => `Segment ID: ${s.id} | Speaker: ${s.speakerName} | Text: ${s.text}`)
+    .join('\n')
+
+  const attendeesText = attendees
+    .map(a => `- Name: ${a.name}, Role: ${a.role || 'Attendee'}, Email: ${a.email || 'N/A'}`)
+    .join('\n')
+
+  const prompt = `You are an expert meeting assistant analyzing a transcript to resolve unknown speaker identities (e.g. "Speaker 0", "Speaker 1", etc.) to real names from the attendee list.
+
+Here is the list of known attendees:
+${attendeesText}
+
+Here is the transcript:
+${transcriptText}
+
+Instructions:
+1. Examine conversational clues in the transcript (e.g. greetings like "Hi Amit", responses, task assignments, self-introductions, etc.) to figure out which Speaker ID corresponds to which attendee name.
+2. Return a JSON object mapping the exact current speaker labels (as they appear in the transcript, e.g. "Speaker 0", "Speaker 1") to their resolved real names from the attendee list.
+3. Only map speakers when you are confident based on context.
+4. Do not invent names; only use names from the known attendee list.
+5. Return ONLY a valid JSON object in the following format, with no explanation or markdown wrappers:
+{
+  "Speaker 0": "Pritam",
+  "Speaker 1": "Amit"
+}
+
+JSON:`
+
+  try {
+    const response = await callLLM(prompt, { temperature: 0.1, maxOutputTokens: 2048, jsonMode: true })
+    const jsonBlock = response.match(/\{[\s\S]*\}/)?.[0]
+    if (jsonBlock) {
+      return JSON.parse(jsonBlock)
+    }
+  } catch (err) {
+    console.error('[FI-MOM] Speaker resolution via LLM failed:', err)
+  }
+  return {}
+}
+

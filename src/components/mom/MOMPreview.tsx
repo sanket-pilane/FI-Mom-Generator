@@ -17,6 +17,7 @@ export function MOMPreview({ onStartNewMOM }: Props) {
   const generatedMOM = useMOMStore(s => s.generatedMOM)
   const updateGeneratedMOM = useMOMStore(s => s.updateGeneratedMOM)
   const resetMOM = useMOMStore(s => s.resetMOM)
+  const importClarificationQuestions = useMOMStore(s => s.importClarificationQuestions)
   const transcriptText = useMOMStore(s => s.transcriptText)
   const sheetsEnabled = useSettingsStore(s => s.sheetsIntegration.enabled)
   const notes = useTranscriptStore(s => s.notes)
@@ -378,9 +379,19 @@ export function MOMPreview({ onStartNewMOM }: Props) {
             <div className="mt-5 rounded-lg border border-amber-400/40 bg-amber-50 p-4 dark:bg-amber-950/30">
               {generatedMOM.clarification_questions.length > 0 && (
                 <>
-                  <p className="text-xs font-semibold text-amber-700 dark:text-amber-400">
-                    AI needs clarification on {generatedMOM.clarification_questions.length} point{generatedMOM.clarification_questions.length !== 1 ? 's' : ''} — navigate to "Add Context" to answer:
-                  </p>
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <p className="text-xs font-semibold text-amber-700 dark:text-amber-400">
+                      AI needs clarification on {generatedMOM.clarification_questions.length} point{generatedMOM.clarification_questions.length !== 1 ? 's' : ''}:
+                    </p>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => importClarificationQuestions(generatedMOM.clarification_questions.map(q => q.question))}
+                      className="h-7 text-xs border-amber-500/40 text-amber-700 hover:bg-amber-100 bg-amber-50/50"
+                    >
+                      Answer Clarification Questions
+                    </Button>
+                  </div>
                   <ul className="mt-2 space-y-1">
                     {generatedMOM.clarification_questions.map((q, i) => (
                       <li key={i} className="text-xs text-amber-700 dark:text-amber-300">

@@ -12,12 +12,15 @@ import { useThreadStore } from '../store/threadStore'
 import type { MeetingType } from '../store/transcriptStore'
 import type { BAContext } from '../store/baStore'
 import { listUpcomingMeetings, getMeetingParticipants, type ZohoSession, parseZohoDate } from '../utils/zohoMeetingClient'
+import { useAuthStore } from '../store/authStore'
+
 interface Props {
   open: boolean
   onOpenChange: (v: boolean) => void
   onStart: (data: any) => void
-  initialAttendees?: Array<{ name: string; role?: string }>
+  initialAttendees?: Array<{ name: string; role?: string; email?: string }>
 }
+
 
 interface MeetingTypeOption {
   id: MeetingType
@@ -66,12 +69,17 @@ export function SetupModal({ open, onOpenChange, onStart, initialAttendees = [] 
   const { threads, activeThreadId, setActiveThreadId } = useThreadStore()
   const [meetingType, setMeetingType] = useState<MeetingType>('general')
   const [baContext, setBAContext] = useState<BAContext>(EMPTY_BA_CONTEXT)
-  const [attendees, setAttendees] = useState(settings.defaultAttendees)
+  const [attendees, setAttendees] = useState<Array<{ name: string; role: string; email?: string }>>([])
   const [topic, setTopic] = useState('')
   const [extraTerms, setExtraTerms] = useState(settings.domainTerms.join(', '))
   const [newName, setNewName] = useState('')
   const [newRole, setNewRole] = useState('')
+  const [selectedEmail, setSelectedEmail] = useState('')
   const [selectedThreadId, setSelectedThreadId] = useState<string | null>(null)
+
+  // Autocomplete states
+  const [suggestions, setSuggestions] = useState<typeof settings.savedParticipants>([])
+  const [showSuggestions, setShowSuggestions] = useState(false)
 
   // Zoho Meeting states
   const [zohoMeetings, setZohoMeetings] = useState<ZohoSession[]>([])
@@ -115,7 +123,9 @@ export function SetupModal({ open, onOpenChange, onStart, initialAttendees = [] 
       setJoinLink('')
       setParticipantsCount(null)
       setTopic('')
-      setAttendees(settings.defaultAttendees)
+      
+      // Reset to default attendees (with user profile auto-injection)
+      initializeAttendeesList()
       return
     }
 
@@ -129,12 +139,55 @@ export function SetupModal({ open, onOpenChange, onStart, initialAttendees = [] 
 
     try {
       const participants = await getMeetingParticipants(settings.zohoZsoid, key)
-      const mapped = participants.map(p => ({
-        name: p.name,
-        role: p.role === 'presenter' ? 'Host' : 'Participant',
-      }))
-      setAttendees(mapped)
-      setParticipantsCount(mapped.length)
+      const mapped = participants.map(p => {
+        const email = p.email?.trim() || ''
+        let role = p.role === 'presenter' ? 'Host' : 'Participant'
+
+        // Cross-reference with Directory
+        if (settings.savedParticipants) {
+          const matched = settings.savedParticipants.find(
+            sp => (email && sp.email?.toLowerCase() === email.toLowerCase()) || sp.name.toLowerCase() === p.name.toLowerCase()
+          )
+          if (matched) {
+            role = matched.role || role
+          }
+        }
+        return {
+          name: p.name,
+          role,
+          email,
+        }
+      })
+
+      // Inject user profile as host if not present
+      let profileName = settings.userProfile?.name || ''
+      let profileEmail = settings.userProfile?.email || ''
+
+      const authUser = useAuthStore.getState().user
+      if (authUser) {
+        if (!profileName && authUser.user_metadata?.full_name) profileName = authUser.user_metadata.full_name
+        if (!profileEmail && authUser.email) profileEmail = authUser.email
+      }
+
+      const finalAttendees = [...mapped]
+      if (profileName) {
+        const profileIndex = finalAttendees.findIndex(
+          a => a.name.toLowerCase() === profileName.toLowerCase() || (profileEmail && a.email?.toLowerCase() === profileEmail.toLowerCase())
+        )
+        if (profileIndex > -1) {
+          finalAttendees[profileIndex].email = profileEmail
+          finalAttendees[profileIndex].role = finalAttendees[profileIndex].role || 'Host'
+        } else {
+          finalAttendees.unshift({
+            name: profileName,
+            role: 'Host',
+            email: profileEmail,
+          })
+        }
+      }
+
+      setAttendees(finalAttendees)
+      setParticipantsCount(finalAttendees.length)
     } catch (err) {
       console.error('[FI-MOM Zoho] Failed to fetch participants for meeting:', key, err)
     } finally {
@@ -148,36 +201,183 @@ export function SetupModal({ open, onOpenChange, onStart, initialAttendees = [] 
     }
   }, [open, activeThreadId])
 
+  const initializeAttendeesList = () => {
+    // 1. Get profile (either from AuthStore or Settings fallback)
+    let profileName = settings.userProfile?.name || ''
+    let profileEmail = settings.userProfile?.email || ''
+
+    const authUser = useAuthStore.getState().user
+    if (authUser) {
+      if (!profileName && authUser.user_metadata?.full_name) {
+        profileName = authUser.user_metadata.full_name
+      }
+      if (!profileEmail && authUser.email) {
+        profileEmail = authUser.email
+      }
+    }
+
+    // 2. Base list of attendees from settings.defaultAttendees
+    const baseAttendees = (settings.defaultAttendees || []).map(a => ({
+      name: a.name,
+      role: a.role,
+      email: '',
+    }))
+
+    // 3. Match emails from Directory for default attendees if possible
+    baseAttendees.forEach(ba => {
+      const matched = settings.savedParticipants?.find(sp => sp.name.toLowerCase() === ba.name.toLowerCase())
+      if (matched) {
+        ba.email = matched.email
+      }
+    })
+
+    // 4. Inject profile as first attendee if name is available
+    const finalAttendees = [...baseAttendees]
+    if (profileName) {
+      // Check if profile is already in list
+      const profileIndex = finalAttendees.findIndex(
+        a => a.name.toLowerCase() === profileName.toLowerCase() || (profileEmail && a.email?.toLowerCase() === profileEmail.toLowerCase())
+      )
+      if (profileIndex > -1) {
+        // If found, ensure email and set role to Host
+        finalAttendees[profileIndex].email = profileEmail
+        finalAttendees[profileIndex].role = finalAttendees[profileIndex].role || 'Host'
+      } else {
+        // Add profile as first attendee
+        finalAttendees.unshift({
+          name: profileName,
+          role: 'Host',
+          email: profileEmail,
+        })
+      }
+    }
+    setAttendees(finalAttendees)
+  }
+
   useEffect(() => {
     if (open) {
       setTopic('')
-      setAttendees(settings.defaultAttendees)
+      
+      // 1. Get profile (either from AuthStore or Settings fallback)
+      let profileName = settings.userProfile?.name || ''
+      let profileEmail = settings.userProfile?.email || ''
+
+      const authUser = useAuthStore.getState().user
+      if (authUser) {
+        if (!profileName && authUser.user_metadata?.full_name) {
+          profileName = authUser.user_metadata.full_name
+        }
+        if (!profileEmail && authUser.email) {
+          profileEmail = authUser.email
+        }
+      }
+
+      // 2. Base list of attendees from settings.defaultAttendees
+      const baseAttendees = (settings.defaultAttendees || []).map(a => ({
+        name: a.name,
+        role: a.role,
+        email: '',
+      }))
+
+      // 3. Match emails from Directory for default attendees if possible
+      baseAttendees.forEach(ba => {
+        const matched = settings.savedParticipants?.find(sp => sp.name.toLowerCase() === ba.name.toLowerCase())
+        if (matched) {
+          ba.email = matched.email
+        }
+      })
+
+      // 4. Inject profile as first attendee if name is available
+      const finalAttendees = [...baseAttendees]
+      if (profileName) {
+        const profileIndex = finalAttendees.findIndex(
+          a => a.name.toLowerCase() === profileName.toLowerCase() || (profileEmail && a.email?.toLowerCase() === profileEmail.toLowerCase())
+        )
+        if (profileIndex > -1) {
+          finalAttendees[profileIndex].email = profileEmail
+          finalAttendees[profileIndex].role = finalAttendees[profileIndex].role || 'Host'
+        } else {
+          finalAttendees.unshift({
+            name: profileName,
+            role: 'Host',
+            email: profileEmail,
+          })
+        }
+      }
+
+      // 5. Inject initialAttendees (once when opening)
+      if (initialAttendees && initialAttendees.length > 0) {
+        const incoming = initialAttendees.map(attendee => {
+          const email = attendee.email?.trim() || ''
+          let role = attendee.role?.trim() || ''
+          const name = attendee.name.trim()
+
+          if (settings.savedParticipants) {
+            const matched = settings.savedParticipants.find(
+              sp => (email && sp.email?.toLowerCase() === email.toLowerCase()) || sp.name.toLowerCase() === name.toLowerCase()
+            )
+            if (matched) {
+              if (!role) role = matched.role
+              if (matched.email && !email) attendee.email = matched.email
+            }
+          }
+          return { name, role: role || 'Participant', email }
+        })
+
+        const seen = new Set(finalAttendees.map(c => c.name.toLowerCase()))
+        incoming.forEach(inc => {
+          if (!seen.has(inc.name.toLowerCase())) {
+            finalAttendees.push(inc)
+            seen.add(inc.name.toLowerCase())
+          }
+        })
+      }
+
+      setAttendees(finalAttendees)
     }
-  }, [open, settings.defaultAttendees])
-
-  useEffect(() => {
-    if (!open || initialAttendees.length === 0) return
-
-    const existing = new Set(attendees.map(attendee => attendee.name.toLowerCase()))
-    const incoming = initialAttendees
-      .map(attendee => ({ name: attendee.name.trim(), role: attendee.role?.trim() || '' }))
-      .filter(attendee => attendee.name && !existing.has(attendee.name.toLowerCase()))
-
-    if (incoming.length > 0) {
-      setAttendees(current => [...current, ...incoming])
-    }
-  }, [open, initialAttendees, attendees])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open])
 
   // Reset BA context when switching away from requirement_gathering
   useEffect(() => {
     if (meetingType !== 'requirement_gathering') setBAContext(EMPTY_BA_CONTEXT)
   }, [meetingType])
 
+  const handleNameChange = (val: string) => {
+    setNewName(val)
+    if (val.trim().length > 0) {
+      const filtered = (settings.savedParticipants || []).filter(
+        p => p.name.toLowerCase().includes(val.toLowerCase())
+      )
+      setSuggestions(filtered)
+      setShowSuggestions(filtered.length > 0)
+    } else {
+      setSuggestions([])
+      setShowSuggestions(false)
+    }
+  }
+
+  const handleSelectSuggestion = (p: typeof settings.savedParticipants[0]) => {
+    setNewName(p.name)
+    setNewRole(p.role)
+    setSelectedEmail(p.email)
+    setShowSuggestions(false)
+  }
+
   const addAttendee = () => {
     if (newName.trim()) {
-      setAttendees([...attendees, { name: newName.trim(), role: newRole.trim() }])
+      let email = selectedEmail.trim()
+      if (!email) {
+        const matched = settings.savedParticipants?.find(sp => sp.name.toLowerCase() === newName.trim().toLowerCase())
+        if (matched) {
+          email = matched.email
+        }
+      }
+      setAttendees([...attendees, { name: newName.trim(), role: newRole.trim(), email }])
       setNewName('')
       setNewRole('')
+      setSelectedEmail('')
+      setShowSuggestions(false)
     }
   }
 
@@ -363,14 +563,44 @@ export function SetupModal({ open, onOpenChange, onStart, initialAttendees = [] 
           {/* Attendees */}
           <div className="space-y-1.5">
             <Label className="text-[9px] font-medium text-muted-foreground uppercase tracking-wider">Attendees</Label>
-            <div className="flex gap-1.5">
-              <Input
-                placeholder="Name"
-                value={newName}
-                onChange={e => setNewName(e.target.value)}
-                onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); addAttendee() } }}
-                className="flex-1 h-7 text-[11px] rounded-md"
-              />
+            <div className="flex gap-1.5 items-end">
+              <div className="flex-1 relative">
+                <Input
+                  placeholder="Name"
+                  value={newName}
+                  onChange={e => handleNameChange(e.target.value)}
+                  onFocus={() => {
+                    if (newName.trim().length > 0 && suggestions.length > 0) {
+                      setShowSuggestions(true)
+                    }
+                  }}
+                  onBlur={() => {
+                    setTimeout(() => setShowSuggestions(false), 200)
+                  }}
+                  onKeyDown={e => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault()
+                      addAttendee()
+                    }
+                  }}
+                  className="w-full h-7 text-[11px] rounded-md"
+                />
+                {showSuggestions && (
+                  <div className="absolute z-[100] left-0 right-0 mt-1 max-h-32 overflow-y-auto rounded-md border border-border bg-popover text-popover-foreground shadow-md p-1">
+                    {suggestions.map(p => (
+                      <button
+                        key={p.id}
+                        type="button"
+                        onClick={() => handleSelectSuggestion(p)}
+                        className="w-full text-left px-2 py-1.5 text-[11px] rounded-sm hover:bg-accent hover:text-accent-foreground transition-colors flex justify-between items-center"
+                      >
+                        <span className="font-medium text-foreground">{p.name}</span>
+                        {p.role && <span className="text-[9px] text-muted-foreground">{p.role}</span>}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
               <Input
                 placeholder="Role"
                 value={newRole}

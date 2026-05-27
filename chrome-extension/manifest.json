@@ -10,10 +10,15 @@
     "https://app.zoom.us/*",
     "https://meeting.zoho.com/*",
     "https://meeting.zoho.in/*",
+    "https://*.zohomeeting.com/*",
+    "https://*.zohomeeting.in/*",
     "https://zohomeetings.com/*",
     "https://teams.microsoft.com/*",
     "https://teams.live.com/*",
     "https://*.webex.com/*",
+    "https://mail.google.com/*",
+    "https://mail.zoho.com/*",
+    "https://mail.zoho.in/*",
     "http://localhost:7734/*"
   ],
   "background": {
@@ -32,6 +37,8 @@
         "https://app.zoom.us/s/*",
         "https://meeting.zoho.com/*",
         "https://meeting.zoho.in/*",
+        "https://*.zohomeeting.com/*",
+        "https://*.zohomeeting.in/*",
         "https://zohomeetings.com/*",
         "https://teams.microsoft.com/*",
         "https://teams.live.com/*",
@@ -50,7 +57,21 @@
         "content/widgets/aiChatWidget.js",
         "content/index.js"
       ],
-      "run_at": "document_idle"
+      "run_at": "document_idle",
+      "all_frames": true
+    },
+    {
+      "matches": [
+        "https://mail.google.com/*",
+        "https://mail.zoho.com/*",
+        "https://mail.zoho.in/*"
+      ],
+      "js": [
+        "content/utils/sender.js",
+        "content/scrapers/webmailScraper.js"
+      ],
+      "run_at": "document_idle",
+      "all_frames": true
     }
   ],
   "icons": {

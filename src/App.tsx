@@ -26,7 +26,9 @@ const ZohoMeetingsPage = lazy(() => import('./pages/ZohoMeetingsPage'))
 import { SetupModal } from './components/SetupModal'
 import { MeetingDetectedBanner } from './components/MeetingDetectedBanner'
 import { MeetingDetectedModal, type MeetingDetectedPayload } from './components/MeetingDetectedModal'
-import { BarChart3, BookOpen, ClipboardList, FileText, Folder, LayoutTemplate, ListChecks, ListTodo, LogOut, Settings, Sparkles, Video } from 'lucide-react'
+import { UpcomingSchedule } from './components/UpcomingSchedule'
+import { useScheduledMeetingStore, type ScheduledMeeting } from './store/scheduledMeetingStore'
+import { BarChart3, BookOpen, CalendarClock, ClipboardList, FileText, Folder, LayoutTemplate, ListChecks, ListTodo, LogOut, Settings, Sparkles, Video } from 'lucide-react'
 import { buildLocalSummary } from './utils/meetingAi'
 import { createMeetingFileName, createMeetingTitle, formatMeetingRecord, saveMeetingFile } from './utils/meetingFiles'
 import { saveMeetingToCloud } from './utils/cloudMeetings'
@@ -38,7 +40,17 @@ import { useTaskNotifications } from './hooks/useTaskNotifications'
 import { useKeyboardShortcuts } from './hooks/useKeyboardShortcuts'
 import { extractEmbedding, cosineSimilarity } from './utils/voiceBiometrics'
 
-type View = 'transcript' | 'mom' | 'generatedMoms' | 'generatedFSDs' | 'brief' | 'templates' | 'tasks' | 'settings' | 'analytics' | 'meetings' | 'insights' | 'zohoMeetings'
+type View = 'transcript' | 'mom' | 'generatedMoms' | 'generatedFSDs' | 'brief' | 'templates' | 'tasks' | 'settings' | 'analytics' | 'meetings' | 'insights' | 'zohoMeetings' | 'schedule'
+
+interface ScheduledMeetingPayload {
+  title: string
+  description?: string
+  startTime: string
+  meetingLink: string
+  platform: string
+  organizer?: string
+  attendees: Array<{ name: string; email?: string }>
+}
 
 interface ActiveSpeakerPayload {
   platform: string
@@ -67,11 +79,12 @@ const navItems = [
   { id: 'transcript' as const, label: 'Transcript', icon: FileText, shortcut: 'Alt + R' },
   { id: 'mom' as const, label: 'MOM', icon: ClipboardList },
   { id: 'generatedMoms' as const, label: 'Generated MOMs', icon: ListChecks },
-  { id: 'generatedFSDs' as const, label: 'Generated FSDs', icon: BookOpen },
+  { id: 'generatedFSDs' as const, label: 'Generated BRDs', icon: BookOpen },
   { id: 'brief' as const, label: 'Brief', icon: Sparkles },
   { id: 'templates' as const, label: 'Templates', icon: LayoutTemplate },
   { id: 'tasks' as const, label: 'Tasks', icon: ListTodo },
   { id: 'meetings' as const, label: 'Meetings', icon: Folder },
+  { id: 'schedule' as const, label: 'Schedule', icon: CalendarClock },
   { id: 'zohoMeetings' as const, label: 'Zoho Meetings', icon: Video },
   { id: 'analytics' as const, label: 'Analytics', icon: BarChart3 },
 
@@ -86,7 +99,7 @@ export default function App() {
 
   const [detectedMeeting, setDetectedMeeting] = useState<{ platform: string, window_title: string } | undefined>()
   const [extensionMeeting, setExtensionMeeting] = useState<MeetingDetectedPayload | null>(null)
-  const [extensionAttendees, setExtensionAttendees] = useState<Array<{ name: string; role: string }>>([])
+  const [extensionAttendees, setExtensionAttendees] = useState<Array<{ name: string; role: string; email?: string }>>([])
   const [micMuted, setMicMuted] = useState(false)
   const [systemMuted, setSystemMuted] = useState(false)
   const dismissedMeetingIds = useRef<Set<string>>(new Set())
@@ -209,6 +222,13 @@ export default function App() {
   useEffect(() => {
     // Run background cleanups
     useTaskStore.getState().cleanupOldTasks()
+    
+    // Initialize background sync engine
+    import('./utils/syncEngine').then(({ initializeSyncEngine }) => {
+      initializeSyncEngine()
+    }).catch(err => {
+      console.error('Failed to load sync engine:', err)
+    })
   }, [])
 
   useEffect(() => {
@@ -241,6 +261,12 @@ export default function App() {
           channelZeroSpeakerIdRef.current = event.speakerId
           const assignedName = biometricMatchedNameRef.current || useAuthStore.getState().user?.user_metadata?.full_name || useTranscriptStore.getState().meetingAttendees[0]?.name || 'Host'
           speakerMapper.assignName(event.speakerId, assignedName)
+        } else if (event.channelIndex === 1) {
+          const hostName = biometricMatchedNameRef.current || useAuthStore.getState().user?.user_metadata?.full_name || useTranscriptStore.getState().meetingAttendees[0]?.name || 'Host'
+          const resolvedName = speakerMapper.resolve(event.speakerId)
+          if (event.speakerId === channelZeroSpeakerIdRef.current || resolvedName === hostName) {
+            speakerMapper.assignName(event.speakerId, `Speaker ${event.speakerId}`)
+          }
         }
 
         addSegment({
@@ -264,30 +290,36 @@ export default function App() {
 
   // Listen for Tauri meeting events (only in Tauri mode)
   useEffect(() => {
-    let unlistenDetected: (() => void) | undefined
-    let unlistenEnded: (() => void) | undefined
-    let unlistenAudioError: (() => void) | undefined
-    let unlistenExtension: (() => void) | undefined
-    let unlistenActiveSpeaker: (() => void) | undefined
-    let unlistenAiChat: (() => void) | undefined
-    let unlistenNote: (() => void) | undefined
+    let isUnmounted = false
+    const activeUnlistens: (() => void)[] = []
 
     Promise.all([
       import('@tauri-apps/api/core'),
       import('@tauri-apps/api/event'),
     ]).then(([{ isTauri, invoke }, { listen }]) => {
-      if (!isTauri()) return
-      listen<{ platform: string, process_name: string, is_dedicated_app: boolean }>('meeting-detected', (e) => {
+      if (isUnmounted || !isTauri()) return
+
+      const addListener = <T,>(event: string, handler: (e: { payload: T }) => void) => {
+        listen<T>(event, handler).then(fn => {
+          if (isUnmounted) {
+            fn()
+          } else {
+            activeUnlistens.push(fn)
+          }
+        })
+      }
+
+      addListener<{ platform: string, process_name: string, is_dedicated_app: boolean }>('meeting-detected', (e) => {
         setDetectedMeeting({ platform: e.payload.platform, window_title: e.payload.process_name })
         if (settings.autoStart && e.payload.is_dedicated_app) setSetupOpen(true)
-      }).then(fn => { unlistenDetected = fn })
+      })
 
-      listen('meeting-ended', () => {
+      addListener<void>('meeting-ended', () => {
         setDetectedMeeting(undefined)
         handleStopRecording()
-      }).then(fn => { unlistenEnded = fn })
+      })
 
-      listen<string>('audio-capture-error', (e) => {
+      addListener<string>('audio-capture-error', (e) => {
         stopRepairLoop()
         setRecording(false)
         setInterim('')
@@ -295,9 +327,9 @@ export default function App() {
         setSystemMuted(false)
         activeSpeakerRef.current = null
         toast.error('Audio capture failed', { description: e.payload })
-      }).then(fn => { unlistenAudioError = fn })
+      })
 
-      listen<MeetingDetectedPayload>('extension-meeting-detected', (e) => {
+      addListener<MeetingDetectedPayload>('extension-meeting-detected', (e) => {
         const dismissed = dismissedMeetingIds.current.has(e.payload.meetingId)
         const members = e.payload.members ?? []
         const cleaned = sanitizeExtensionAttendees(members)
@@ -308,15 +340,15 @@ export default function App() {
         if (!dismissed) {
           setExtensionMeeting(e.payload)
         }
-      }).then(fn => { unlistenExtension = fn })
+      })
 
-      listen<ActiveSpeakerPayload>('extension-active-speaker', (e) => {
+      addListener<ActiveSpeakerPayload>('extension-active-speaker', (e) => {
         const name = normalizeActiveSpeakerName(e.payload.speakerName)
         if (!name) return
         activeSpeakerRef.current = { name, receivedAt: Date.now() }
-      }).then(fn => { unlistenActiveSpeaker = fn })
+      })
 
-      listen<AiChatRequestEvent>('extension-ai-chat-request', async (e) => {
+      addListener<AiChatRequestEvent>('extension-ai-chat-request', async (e) => {
         const { requestId, prompt, useTranscriptContext } = e.payload
         try {
           const answer = await handleExtensionAiChat(prompt, useTranscriptContext)
@@ -325,25 +357,104 @@ export default function App() {
           const message = err instanceof Error ? err.message : String(err)
           await invoke('complete_ai_chat', { requestId, answer: null, error: message }).catch(() => { })
         }
-      }).then(fn => { unlistenAiChat = fn })
+      })
 
-      listen<MeetingNoteEvent>('extension-meeting-note', (e) => {
+      addListener<MeetingNoteEvent>('extension-meeting-note', (e) => {
         const text = (e.payload.text ?? '').trim()
         if (!text) return
         useTranscriptStore.getState().addNote(text, 'extension')
-      }).then(fn => { unlistenNote = fn })
+      })
+
+      addListener<ScheduledMeetingPayload>('extension-scheduled-meeting', (e) => {
+        const payload = e.payload
+        const added = useScheduledMeetingStore.getState().addMeeting({
+          title: payload.title,
+          description: payload.description,
+          startTime: payload.startTime,
+          meetingLink: payload.meetingLink,
+          platform: payload.platform,
+          organizer: payload.organizer,
+          attendees: payload.attendees || [],
+        })
+
+        // Quietly auto-save new scanned attendees to settings directory
+        if (payload.attendees && payload.attendees.length > 0) {
+          const settingsStore = useSettingsStore.getState()
+          const current = [...(settingsStore.savedParticipants || [])]
+          let updated = false
+
+          payload.attendees.forEach(att => {
+            let email = (att.email || '').trim().toLowerCase()
+            let name = (att.name || '').trim()
+
+            // Extract name prefix before @ if name is email-like or empty
+            if (name.includes('@')) {
+              if (!email) email = name.toLowerCase()
+              const prefix = name.split('@')[0]
+              name = prefix
+                .replace(/[\._-]/g, ' ')
+                .split(/\s+/)
+                .map(w => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase())
+                .join(' ')
+            } else if (!name && email) {
+              const prefix = email.split('@')[0]
+              name = prefix
+                .replace(/[\._-]/g, ' ')
+                .split(/\s+/)
+                .map(w => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase())
+                .join(' ')
+            }
+
+            if (!name) return
+
+            // Clean up role labels from name just in case
+            name = name.replace(/\s+(?:Participant|Organizer|Host|Presenter|Attendee|Guest)\b/gi, '').trim()
+
+            // Check if attendee name or email already exists in directory (case-insensitive)
+            const exists = current.some(p => 
+              (email && p.email?.toLowerCase().trim() === email.toLowerCase().trim()) || 
+              p.name.toLowerCase().trim() === name.toLowerCase().trim()
+            )
+
+            if (!exists) {
+              current.push({
+                id: crypto.randomUUID(),
+                name,
+                role: 'Participant', // Default role
+                email,
+                hidden: true // Auto-saved is hidden from the main list in settings
+              })
+              updated = true
+            }
+          })
+
+          if (updated) {
+            settingsStore.updateSettings({ savedParticipants: current })
+          }
+        }
+
+        if (added) {
+          toast.success('Meeting detected', { description: payload.title })
+          const userId = useAuthStore.getState().user?.id
+          if (userId) {
+            useScheduledMeetingStore.getState().syncToSupabase(userId).catch(() => {})
+          }
+        }
+      })
 
       // Handle cold launch via fi-mom:// deep link (app was not running when extension triggered)
-      // Extension's retry alarm will POST /meeting-detected once server is up → modal shows normally
       import('@tauri-apps/plugin-deep-link').then(({ onOpenUrl }) => {
+        if (isUnmounted) return
         onOpenUrl((_urls: string[]) => {
-          // Window is already visible (app just launched). Meeting modal will appear
-          // once the extension's retry alarm fires and hits /meeting-detected.
+          // deep link received
         })
       }).catch(() => { /* deep-link plugin unavailable in dev browser mode */ })
     })
 
-    return () => { unlistenDetected?.(); unlistenEnded?.(); unlistenAudioError?.(); unlistenExtension?.(); unlistenActiveSpeaker?.(); unlistenAiChat?.(); unlistenNote?.() }
+    return () => {
+      isUnmounted = true
+      activeUnlistens.forEach(fn => fn())
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [settings.autoStart])
 
@@ -415,7 +526,9 @@ export default function App() {
   }, [settings, connect, disconnect, startCapture, startRepairLoop, stopRepairLoop, clearAll, setMeetingContext, setRecording])
 
   const handleStopRecording = useCallback(async () => {
-    const wasRecording = useTranscriptStore.getState().isRecording
+    const transcriptState = useTranscriptStore.getState()
+    const wasRecording = transcriptState.isRecording
+    const startedAt = transcriptState.meetingStartTime
 
     // Always stop streams first (no new segments come in after this)
     await stopCapture()
@@ -432,17 +545,16 @@ export default function App() {
     if (!wasRecording) return
 
     const endedAt = Date.now()
-    const startedAt = useTranscriptStore.getState().meetingStartTime
 
     // Final AI repair pass — translates/cleans any segments the live loop didn't get to.
     // Wrapped in try/catch so a Gemini failure doesn't block meeting save.
     try {
-      const transcriptState = useTranscriptStore.getState()
+      const currentTranscriptState = useTranscriptStore.getState()
       await finalizeRepair({
         geminiApiKey: settings.geminiApiKey,
-        domainContext: transcriptState.meetingDomainContext,
-        domainTerms: transcriptState.meetingDomainTerms,
-        speakerNames: transcriptState.meetingAttendees.map(a => a.name),
+        domainContext: currentTranscriptState.meetingDomainContext,
+        domainTerms: currentTranscriptState.meetingDomainTerms,
+        speakerNames: currentTranscriptState.meetingAttendees.map(a => a.name),
         languageMode: settings.language,
       })
       useTranscriptStore.getState().setFullyRepaired(true)
@@ -476,7 +588,10 @@ export default function App() {
       platform: detectedMeeting?.platform ?? 'Unknown',
       cloudSyncStatus: 'pending' as const,
       summary,
-      segments: snapshot.segments.map(segment => ({ ...segment, words: [...segment.words] })),
+      segments: snapshot.segments.map(segment => ({
+        ...segment,
+        words: segment.words ? [...segment.words] : [],
+      })),
       interimText: snapshot.interimText,
       speakers: Array.from(new Set(snapshot.segments.map(segment => segment.speakerName))),
       notes: snapshot.notes.map(n => ({ ...n })),
@@ -738,6 +853,23 @@ export default function App() {
                       }}
                     />
                   )}
+                  {view === 'schedule' && (
+                    <UpcomingSchedule
+                      onJoinAndRecord={(meeting: ScheduledMeeting) => {
+                        // Pre-fill extension attendees from scheduled meeting
+                        const cleaned = meeting.attendees
+                          .filter(a => a.name)
+                          .map(a => ({ name: a.name, role: '', email: a.email }))
+                        if (cleaned.length > 0) {
+                          setExtensionAttendees(cleaned)
+                        }
+                        // Open the meeting link
+                        window.open(meeting.meetingLink, '_blank')
+                        // Open setup modal
+                        setSetupOpen(true)
+                      }}
+                    />
+                  )}
                   {view === 'zohoMeetings' && <ZohoMeetingsPage />}
 
                   {view === 'analytics' && <AnalyticsPage />}
@@ -902,17 +1034,30 @@ async function handleExtensionAiChat(prompt: string, useTranscriptContext: boole
   })
 }
 
-function sanitizeExtensionAttendees(members: Array<{ name: string }>): Array<{ name: string; role: string }> {
+function sanitizeExtensionAttendees(members: Array<{ name: string; email?: string | null }>): Array<{ name: string; role: string; email?: string }> {
   const seen = new Set<string>()
-  const result: Array<{ name: string; role: string }> = []
+  const result: Array<{ name: string; role: string; email?: string }> = []
   for (const m of members) {
-    if (!m?.name) continue
-    const cleaned = dedupeRepeatedTokens(String(m.name)).trim()
+    if (!m?.name && !m?.email) continue
+    let email = m.email?.trim() || ''
+    let name = m.name?.trim() || ''
+    
+    // Derive name from email if missing
+    if (!name && email) {
+      const prefix = email.split('@')[0]
+      name = prefix
+        .replace(/[\._-]/g, ' ')
+        .split(/\s+/)
+        .map(w => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase())
+        .join(' ')
+    }
+    
+    const cleaned = dedupeRepeatedTokens(String(name)).trim()
     if (!isPlausibleAttendeeName(cleaned)) continue
     const key = cleaned.toLowerCase()
     if (seen.has(key)) continue
     seen.add(key)
-    result.push({ name: cleaned, role: '' })
+    result.push({ name: cleaned, role: '', email })
   }
   return result
 }

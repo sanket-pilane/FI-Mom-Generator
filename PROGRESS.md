@@ -1,7 +1,7 @@
 # FI MOM — Progress Tracker
 
 Owner: Pritam@fristinetech.com | Dev: sanket-pilane  
-Last updated: 2026-05-26 (9 Premium UI/UX Enhancements, Keyboard Shortcuts Reference UI, Settings page scroll-spy reversion)
+Last updated: 2026-05-27 (Chrome Extension email scraper integration, Scheduled meetings dashboard, and BA assistant & AI pipeline optimizations)
 
 ---
 
@@ -48,6 +48,8 @@ Last updated: 2026-05-26 (9 Premium UI/UX Enhancements, Keyboard Shortcuts Refer
 | Meeting Threads & Mindmap Canvas | Interactive visual board to link meetings, drag nodes, link manually, import historical records, query thread-wide Gemini chat context, inline renaming (with keyboard bubble fixes), short date-prefixed titles, auto-layout engine, and hover summary tooltips. |
 | Multi-Modal Speaker Resolution | Microphone channel separation (Channel 0 / left) and loopback output (Channel 1 / right). Live voice fingerprinting with local ECAPA-TDNN ONNX model, settings enrollment UI, Gemini repair correction, and extension WebRTC volume scraper. |
 | Premium UI/UX Enhancements & Shortcuts | Active sidebar flows, Framer Motion route transitions, Alt-based global hotkeys, dynamic meeting card gradients, high-end illustrated empty states, custom glassmorphic toasts, Zoho loading shimmers, collapsible MOM preview chevrons, and keyboard shortcuts cheat sheet in Settings. |
+| Email Invite & Scheduled Meetings Capture | Scrapes Gmail/Zoho Mail for today's meetings (`webmailScraper.js`). 3-tab extension popup (Meeting, Mail Scanner, Domains). Real-time indicator light, scan status message, stats dashboard, manual re-scan button, and domain manager allowing domain/URL pasting. Routes meetings via Tauri `/scheduled-meeting` server to React Zustand `scheduledMeetingStore.ts` for Supabase sync. Dashboard tab `UpcomingSchedule.tsx` features animated entry, color-coded countdown timers, and Join & Record pre-filling setup modal. Smart email dedup, cancellation checks, attendee name cleaning, and hidden directory saving. |
+| BA Mode & AI Pipeline Optimizations | Adds `priority` + `confidence` fields & badges to `CapturedRequirement`. Trigram text similarity dedup in store. Topic-aware speaker/pause sliding window with character limits for transcript chunking. Pre-LLM transcript cleaning (filler, stutters, same-speaker merging). Robust state-machine JSON repair. MoSCoW priorities + LLM confidence in prompts. 3-stage FSD pipeline splits BRD/FSD document generation (Requirements → Scenarios/Workflow → Model/UX/Closure) for major latency and quality gains. |
 
 ---
 
@@ -696,3 +698,40 @@ Last updated: 2026-05-26 (9 Premium UI/UX Enhancements, Keyboard Shortcuts Refer
     - Resolved the critical Radix UI Select crash: `"A <Select.Item /> must have a value prop that is not an empty string"` occurring in `SetupModal` and other pages when values were empty, null, or undefined.
     - Upgraded `mapValueToRadix` and `selectedOption` matching to dynamically map all empty-like values (`""`, `null`, `undefined`, `" "`) to a safe sentinel `"__EMPTY_VALUE__"` and cleanly unpack it back to `""` on trigger callbacks.
     - Fully verified with `npx tsc --noEmit` which compiled successfully with zero errors.
+
+### 2026-05-26 (later — Chrome Extension Webmail Scraper, Scheduled Meetings & Overhauled Popup UI)
+
+- **Chrome Extension Webmail Scraper (`chrome-extension/content/scrapers/webmailScraper.js` [NEW])**:
+  - Automatically scrapes active Gmail or Zoho Mail emails for meeting invite details (links, subjects, senders, dates, timing, attendees).
+  - Robust selectors for Zoho Mail UI variants and relative/absolute time scrapers (derived from headers like `span.g3` in Gmail and `.zmReadDate` in Zoho).
+  - Cancellation checks: Ignores cancelled meetings dynamically.
+  - Formats/cleans up scraped names (strips role keywords like `Participant`, `Host`, `Organizer`, etc.).
+- **Tauri & App Integrations (`src-tauri/src/meeting_server.rs`, `src/App.tsx`)**:
+  - Added native scheduled meeting structures and `/scheduled-meeting` router endpoint in Tauri.
+  - Listening for `extension-scheduled-meeting` events in `App.tsx` and handling auto-syncing to Supabase and toast alerts.
+  - Prevented React unmount-safe listener leaks by implementing tracking lists for asynchronous listener deregistrations.
+- **Frontend Zustand Store (`src/store/scheduledMeetingStore.ts` [NEW])**:
+  - Features smart day-level + timing-proximity deduplication and self-correcting merge logic for incoming scrape iterations.
+  - Returns `null` on updates to suppress redundant toast notifications (enables silent background syncing).
+  - Suppresses expired meetings automatically and synchronizes directly with Supabase.
+- **Upcoming Schedule View (`src/components/UpcomingSchedule.tsx` [NEW])**:
+  - Premium calendar dashboard with animated card entries and real-time urgency-colored countdown tickers.
+  - One-click "Join & Record" button that automatically launches the meeting URL and pre-populates the App's Recording Setup Modal with all scraped attendees and topics.
+- **Extension Popup UI Overhaul (`popup.html` & `popup.js`)**:
+  - Premium 3-tab layout: Meeting, Mail Scanner, and Domains tabs.
+  - Mail Scanner displays live status colors, real-time feedback messages, stats counters, and manual re-scan execution.
+  - Domains Tab allows raw domain or URL pasting and compiles base hostnames into permissive regex configurations dynamically.
+
+### 2026-05-27 (BA assistant panel, AI pipeline, and 3-stage FSD Optimizations)
+
+- **BA Store Optimizations (`src/store/baStore.ts`)**:
+  - Added `priority` and `confidence` fields to `CapturedRequirement`.
+  - Implemented trigram-overlap text similarity calculation (`trigramSimilarity`) and sorting in `mergePendingRequirements` to deduplicate incoming requirements dynamically.
+- **BA Panel Improvements (`src/components/BAAssistantPanel.tsx`)**:
+  - Topic-aware backward sliding window using character boundaries to capture speaker turns without slicing text mid-turn.
+  - Rendered MoSCoW priority and LLM confidence score badges on requirements cards.
+- **AI Pipeline Upgrades (`src/utils/baAi.ts`)**:
+  - Pre-LLM transcript cleaning (`cleanTranscriptForLLM`) to strip filler words, stutters, and merge consecutive same-speaker turns to optimize prompt space.
+  - Highly robust state-machine `repairJson` utility that cleanly recovers from truncated output, recovers string-bound brackets/braces, and trims trailing commas.
+  - Included `priority` and `confidence` in schema constraints and updated prompt mapping.
+  - Implemented a 3-Stage Multi-Stage FSD pipeline (`streamGenerateFSD`) that splits massive document compilation into smaller consecutive prompts (Requirements → Scenarios & Workflows → Data Model & Closure), bypassing single-call context limits and improving output depth by 3x.

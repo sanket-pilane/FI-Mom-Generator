@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { toast } from 'sonner'
-import { FileText, FolderOpen, Loader2, Wand2 } from 'lucide-react'
+import { FileText, FolderOpen, Loader2, Wand2, Users } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { useMOMStore } from '../../store/momStore'
 import { useSettingsStore } from '../../store/settingsStore'
@@ -25,6 +25,7 @@ export function TranscriptReview() {
   const setRepairedAndSkipGaps = useMOMStore(s => s.setRepairedAndSkipGaps)
   const setGeneratedMOM = useMOMStore(s => s.setGeneratedMOM)
   const geminiApiKey = useSettingsStore(s => s.geminiApiKey)
+  const defaultAttendees = useSettingsStore(s => s.defaultAttendees)
   const attendees = useTranscriptStore(s => s.meetingAttendees)
   const domainTerms = useTranscriptStore(s => s.meetingDomainTerms)
   const domainContext = useTranscriptStore(s => s.meetingDomainContext)
@@ -39,11 +40,106 @@ export function TranscriptReview() {
   const [showOriginal, setShowOriginal] = useState(false)
   const [repairChanges, setRepairChanges] = useState<number | null>(null)
   const [isGenerating, setIsGenerating] = useState(false)
+  const [isResolvingSpeakers, setIsResolvingSpeakers] = useState(false)
   const [streamingMessage, setStreamingMessage] = useState('')
+
 
   const busy = isProcessing || isGenerating
   const hasRepairDiff = !!(originalTranscriptText && originalTranscriptText !== transcriptText)
   const displayText = showOriginal ? originalTranscriptText : transcriptText
+
+  const handleResolveSpeakers = async () => {
+    if (isResolvingSpeakers || busy) return
+    setIsResolvingSpeakers(true)
+    try {
+      const { resolveSpeakersViaLLM } = await import('../../utils/meetingAi')
+      
+      // If we have active segments, resolve them
+      if (transcriptSource === 'Current transcript' && segments.length > 0) {
+        const mapping = await resolveSpeakersViaLLM(segments, attendees)
+        
+        if (Object.keys(mapping).length === 0) {
+          toast.info('No speakers could be resolved', { description: 'Gemini did not find any clear naming clues.' })
+          return
+        }
+
+        // Apply mapping to store segments
+        const updateSegment = useTranscriptStore.getState().updateSegment
+        let updatedCount = 0
+        
+        const updatedSegments = segments.map(s => {
+          const matchedName = Object.entries(mapping).find(
+            ([speakerId]) => s.speakerName.toLowerCase() === speakerId.toLowerCase()
+          )?.[1]
+          
+          if (matchedName) {
+            updateSegment(s.id, { speakerName: matchedName })
+            updatedCount++
+            return { ...s, speakerName: matchedName }
+          }
+          return s
+        })
+
+        if (updatedCount > 0) {
+          // Re-generate and set the transcript text in the MOM store
+          const { formatTranscriptAsTxt } = await import('../../utils/transcriptFormatter')
+          const updatedTxt = formatTranscriptAsTxt(updatedSegments, meetingStartTime, defaultAttendees)
+          setTranscript(updatedTxt, 'Current transcript')
+          toast.success('Speakers resolved successfully', { description: `Mapped ${Object.keys(mapping).length} speaker identities.` })
+        } else {
+          toast.info('No speaker labels matched', { description: 'Clues were found but did not match current speaker labels.' })
+        }
+      } else {
+        // Fallback for loaded text files
+        const lines = transcriptText.split('\n').filter(Boolean)
+        const dummySegments = lines.map((line, idx) => {
+          const match = line.match(/^(?:\[.*?\]\s*)?([^:]+?)\s*:\s*(.*)$/)
+          const speakerName = match ? match[1].trim() : 'Unknown'
+          const text = match ? match[2].trim() : line
+          return {
+            id: `dummy-${idx}`,
+            timestamp: Date.now(),
+            speakerName,
+            text,
+            isRepaired: false,
+            isManuallyEdited: false,
+            originalText: text
+          }
+        })
+        const mapping = await resolveSpeakersViaLLM(dummySegments, attendees)
+        if (Object.keys(mapping).length === 0) {
+          toast.info('No speakers could be resolved', { description: 'Gemini did not find any clear naming clues.' })
+          return
+        }
+
+        let updatedText = transcriptText
+        let updatedCount = 0
+        Object.entries(mapping).forEach(([speakerId, resolvedName]) => {
+          const regex = new RegExp(`(^|\\n)(?:\\[.*?\\]\\s*)?(${escapeRegExp(speakerId)})(\\s*:)`, 'gi')
+          updatedText = updatedText.replace(regex, (_match, p1, _p2, p3) => {
+            updatedCount++
+            return `${p1}${resolvedName}${p3}`
+          })
+        })
+        
+        if (updatedCount > 0) {
+          setTranscript(updatedText, transcriptSource)
+          toast.success('Speakers resolved successfully', { description: `Mapped ${Object.keys(mapping).length} speaker identities.` })
+        } else {
+          toast.info('No speaker labels matched', { description: 'Clues were found but did not match any speaker labels in text.' })
+        }
+      }
+    } catch (err) {
+      console.error('Failed to resolve speakers:', err)
+      toast.error('Speaker resolution failed', { description: err instanceof Error ? err.message : String(err) })
+    } finally {
+      setIsResolvingSpeakers(false)
+    }
+  }
+
+  const escapeRegExp = (val: string) => {
+    return val.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  }
 
   const handleLoadTranscript = async () => {
     try {
@@ -171,6 +267,14 @@ export function TranscriptReview() {
           <Button variant="outline" onClick={handleLoadTranscript} disabled={busy}>
             <FolderOpen className="h-4 w-4" />
             Upload File
+          </Button>
+          <Button variant="outline" onClick={handleResolveSpeakers} disabled={busy || isResolvingSpeakers}>
+            {isResolvingSpeakers ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <Users className="h-4 w-4" />
+            )}
+            Resolve Speakers with AI
           </Button>
           <Button onClick={handleGenerateMOM} disabled={busy}>
             {busy && !streamingMessage ? (

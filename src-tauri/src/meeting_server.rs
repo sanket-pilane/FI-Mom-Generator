@@ -57,6 +57,25 @@ pub struct MeetingNotePayload {
     pub timestamp: Option<u64>,
 }
 
+#[derive(Debug, Deserialize, Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct ScheduledMeetingAttendee {
+    pub name: String,
+    pub email: Option<String>,
+}
+
+#[derive(Debug, Deserialize, Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct ScheduledMeetingPayload {
+    pub title: String,
+    pub description: Option<String>,
+    pub start_time: String,
+    pub meeting_link: String,
+    pub platform: String,
+    pub organizer: Option<String>,
+    pub attendees: Vec<ScheduledMeetingAttendee>,
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AiChatRequest {
@@ -173,6 +192,24 @@ async fn handle_meeting_note(
     }
 }
 
+async fn handle_scheduled_meeting(
+    State(state): State<ServerState>,
+    Json(payload): Json<ScheduledMeetingPayload>,
+) -> StatusCode {
+    println!(
+        "[FI-MOM] Scheduled meeting received: {} on {} at {}",
+        payload.title, payload.platform, payload.start_time
+    );
+
+    match state.app.emit("extension-scheduled-meeting", &payload) {
+        Ok(_) => StatusCode::OK,
+        Err(e) => {
+            eprintln!("[FI-MOM] Scheduled meeting emit error: {e}");
+            StatusCode::INTERNAL_SERVER_ERROR
+        }
+    }
+}
+
 async fn handle_ai_chat(
     State(state): State<ServerState>,
     Json(payload): Json<AiChatRequest>,
@@ -240,6 +277,7 @@ pub async fn start_server(app: AppHandle) {
         .route("/meeting-note", post(handle_meeting_note))
         .route("/ai-chat", post(handle_ai_chat))
         .route("/launch", post(handle_launch))
+        .route("/scheduled-meeting", post(handle_scheduled_meeting))
         .layer(cors)
         .with_state(state);
 

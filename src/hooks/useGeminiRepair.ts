@@ -23,7 +23,11 @@ const containsDevanagari = (text: string) => DEVANAGARI_RANGE.test(text)
 
 function buildRepairPrompt(segments: TranscriptSegment[], options: RepairOptions): string {
   const isHinglish = options.languageMode === 'multi'
-  const rawText = segments.map(s => `[${s.speakerName}]: ${s.text}`).join('\n')
+  const inputJson = segments.map(s => ({
+    id: s.id,
+    speakerName: s.speakerName,
+    text: s.text
+  }))
 
   return `You are an expert transcript corrector for Indian business meetings.
 
@@ -32,20 +36,26 @@ Domain context: ${options.domainContext}
 Domain terms to preserve exactly: ${options.domainTerms.join(', ')}
 ${isHinglish ? 'Language mode: Hinglish — speakers switch between Hindi and English mid-sentence. Final transcript must be in English.' : ''}
 
-Raw transcript chunk:
-${rawText}
+You will correct the raw transcript segments provided in JSON format below.
+
+Raw transcript segments JSON:
+${JSON.stringify(inputJson, null, 2)}
 
 Instructions:
-1. Fix misheard Indian names using the participant list above as reference
-2. Fix domain jargon errors, for example "effort sd" to "FSD" if FSD is a domain term
+1. Fix misheard Indian names using the participant list above as reference.
+2. Fix domain jargon errors, for example "effort sd" to "FSD" if FSD is a domain term.
 3. ${isHinglish
       ? 'Translate ALL Hindi text (Devanagari script or Latin script) into professional English. Preserve Hindi proper nouns, person names, and untranslatable business terms exactly as spoken.'
-      : 'Convert Hinglish to clean professional English where meaning is clear'}
-4. Fix obvious ASR errors: repeated words, garbled syllables
-5. Correct speaker label ONLY if transcript has a self-introduction ("I\'m David" etc.)
-6. Do NOT change meaning, add content, or summarize
-7. CRITICAL: Return EXACTLY ${segments.length} lines, one per input line, same format:
-[SpeakerName]: corrected text`
+      : 'Convert Hinglish to clean professional English where meaning is clear.'}
+4. Fix obvious ASR errors: repeated words, garbled syllables.
+5. Correct speaker label ONLY if transcript has a self-introduction ("I\'m David" etc.).
+6. Do NOT change meaning, add content, or summarize.
+7. CRITICAL: Return a JSON array matching the exact same length and segment IDs. Each object MUST contain "id", "speakerName", and "text" keys.
+
+Return ONLY the JSON array matching this schema:
+[
+  { "id": "segment-id", "speakerName": "Name", "text": "Corrected text" }
+]`
 }
 
 async function processRepairBatch(
@@ -60,25 +70,46 @@ async function processRepairBatch(
 
   const { geminiRepairModel, groqRepairModel, llmProvider } = useSettingsStore.getState()
   const repairModel = llmProvider === 'groq' ? groqRepairModel : geminiRepairModel
-  let corrected: string
+  let responseText: string
   try {
-    corrected = await callLLM(prompt, { temperature: 0.1, maxOutputTokens, modelOverride: repairModel || undefined })
+    responseText = await callLLM(prompt, {
+      temperature: 0.1,
+      jsonMode: true,
+      maxOutputTokens,
+      modelOverride: repairModel || undefined
+    })
   } catch {
     return 0
   }
 
-  const lines = corrected.split('\n').filter((line: string) => line.trim())
+  let correctedSegments: Array<{ id: string; speakerName: string; text: string }> = []
+  try {
+    const jsonBlock = responseText.match(/\[[\s\S]*\]/)?.[0]
+    if (jsonBlock) {
+      correctedSegments = JSON.parse(jsonBlock)
+    } else {
+      correctedSegments = JSON.parse(responseText)
+    }
+  } catch (err) {
+    console.error('[FI-MOM] Live repair response was not valid JSON:', err)
+    return 0
+  }
 
-  const linesToApply = Math.min(lines.length, segments.length)
   let changeCount = 0
-  for (let idx = 0; idx < linesToApply; idx++) {
-    const match = lines[idx].match(/^\[(.+?)\]:\s*(.+)$/)
-    if (!match) continue
-    const speakerName = match[1].trim()
-    const repairedText = match[2].trim()
+  const segmentMap = new Map(segments.map(s => [s.id, s]))
 
-    const nameChanged = speakerName !== segments[idx].speakerName
-    const textChanged = repairedText !== segments[idx].text
+  for (const corrected of correctedSegments) {
+    if (!corrected.id) continue
+    const original = segmentMap.get(corrected.id)
+    if (!original) continue
+
+    const speakerName = (corrected.speakerName || '').trim()
+    const repairedText = (corrected.text || '').trim()
+
+    if (!speakerName || !repairedText) continue
+
+    const nameChanged = speakerName !== original.speakerName
+    const textChanged = repairedText !== original.text
 
     if (nameChanged || textChanged) {
       changeCount += 1
@@ -87,14 +118,14 @@ async function processRepairBatch(
         patch.text = repairedText
       }
       if (nameChanged) {
-        const { speakerId } = segments[idx]
+        const { speakerId } = original
         speakerMapper.assignName(speakerId, speakerName)
         patch.speakerName = speakerName
         patch.speakerColor = speakerMapper.getSpeakerColor(speakerId)
       }
-      updateSegment(segments[idx].id, patch)
-    } else if (segments[idx].lowConfidence) {
-      updateSegment(segments[idx].id, { lowConfidence: false })
+      updateSegment(original.id, patch)
+    } else if (original.lowConfidence) {
+      updateSegment(original.id, { lowConfidence: false })
     }
   }
   return changeCount

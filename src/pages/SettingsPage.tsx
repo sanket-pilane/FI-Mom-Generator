@@ -1,6 +1,6 @@
 import { type ReactNode, useEffect, useState } from 'react'
 import { toast } from 'sonner'
-import { Bot, Check, CheckCircle2, ExternalLink, Eye, EyeOff, Keyboard, Loader2, Mic2, MonitorCog, Palette, Plug, RefreshCw, Settings, Sheet, XCircle, Video } from 'lucide-react'
+import { Bot, Check, CheckCircle2, ExternalLink, Eye, EyeOff, Keyboard, Loader2, Mic2, MonitorCog, Palette, Plug, RefreshCw, Settings, Sheet, XCircle, Video, Users, Trash2, Edit2, PlusCircle } from 'lucide-react'
 import { testConnection } from '../utils/integrations/sheetsAdapter'
 import { testConnection as testZohoConnection, clearTokenCache, type ZohoUser } from '../utils/zohoMeetingClient'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
@@ -11,11 +11,13 @@ import { Switch } from '@/components/ui/switch'
 import { Badge } from '@/components/ui/badge'
 import { PremiumSelect } from '../components/ui/premium-select'
 import { Separator } from '@/components/ui/separator'
-import { useSettingsStore, type AppTheme, type LLMProvider } from '../store/settingsStore'
+import { useSettingsStore, type AppTheme, type LLMProvider, type SavedParticipant } from '../store/settingsStore'
 import { normalizeApiKeyInput } from '../utils/apiKeys'
 import VoiceEnrollment from '../components/VoiceEnrollment'
+import { useAuthStore } from '../store/authStore'
 
-type SettingsTab = 'general' | 'ai' | 'audio' | 'meeting' | 'integrations' | 'appearance'
+
+type SettingsTab = 'general' | 'ai' | 'audio' | 'meeting' | 'integrations' | 'appearance' | 'directory'
 
 interface RuntimeDiagnostics {
   webview2_found: boolean
@@ -32,9 +34,11 @@ const tabs: Array<{ id: SettingsTab; label: string; icon: typeof Settings }> = [
   { id: 'ai', label: 'AI', icon: Bot },
   { id: 'audio', label: 'Audio', icon: Mic2 },
   { id: 'meeting', label: 'Meeting', icon: MonitorCog },
+  { id: 'directory', label: 'Directory', icon: Users },
   { id: 'integrations', label: 'Integrations', icon: Plug },
   { id: 'appearance', label: 'Appearance', icon: Palette },
 ]
+
 
 const themes: Array<{ value: AppTheme; label: string; description: string }> = [
   { value: 'light', label: 'Light', description: 'Clean daytime workspace' },
@@ -57,6 +61,98 @@ export default function SettingsPage() {
   const [localDgKey, setLocalDgKey] = useState(settings.deepgramApiKey)
   const [diagnostics, setDiagnostics] = useState<RuntimeDiagnostics | null>(null)
   const [diagnosticsLoading, setDiagnosticsLoading] = useState(false)
+
+  // My Profile state
+  const auth = useAuthStore()
+  const [profileName, setProfileName] = useState(settings.userProfile?.name || '')
+  const [profileEmail, setProfileEmail] = useState(settings.userProfile?.email || '')
+
+  // Sync profile details if store updates
+  useEffect(() => {
+    setProfileName(settings.userProfile?.name || '')
+    setProfileEmail(settings.userProfile?.email || '')
+  }, [settings.userProfile])
+
+  // Sync from Auth Store if profile is empty
+  useEffect(() => {
+    if (!settings.userProfile?.name && auth.user?.user_metadata?.full_name) {
+      const name = auth.user.user_metadata.full_name
+      const email = auth.user.email || settings.userProfile?.email || ''
+      settings.updateSettings({ userProfile: { name, email } })
+    }
+  }, [auth.user, settings])
+
+  // Saved Participants state
+  const [newPartName, setNewPartName] = useState('')
+  const [newPartRole, setNewPartRole] = useState('')
+  const [newPartEmail, setNewPartEmail] = useState('')
+
+  // Editing state for saved participants
+  const [editingId, setEditingId] = useState<string | null>(null)
+  const [editingName, setEditingName] = useState('')
+  const [editingRole, setEditingRole] = useState('')
+  const [editingEmail, setEditingEmail] = useState('')
+
+  const handleAddParticipant = () => {
+    if (!newPartName.trim()) {
+      toast.error('Name is required')
+      return
+    }
+    if (newPartEmail.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(newPartEmail.trim())) {
+      toast.error('Please enter a valid email address')
+      return
+    }
+    const newParticipant: SavedParticipant = {
+      id: crypto.randomUUID(),
+      name: newPartName.trim(),
+      role: newPartRole.trim(),
+      email: newPartEmail.trim(),
+    }
+    settings.updateSettings({
+      savedParticipants: [...(settings.savedParticipants || []), newParticipant]
+    })
+    setNewPartName('')
+    setNewPartRole('')
+    setNewPartEmail('')
+    toast.success('Participant added successfully')
+  }
+
+  const handleDeleteParticipant = (id: string) => {
+    settings.updateSettings({
+      savedParticipants: (settings.savedParticipants || []).filter(p => p.id !== id)
+    })
+    toast.success('Participant deleted')
+  }
+
+  const handleStartEdit = (p: SavedParticipant) => {
+    setEditingId(p.id)
+    setEditingName(p.name)
+    setEditingRole(p.role)
+    setEditingEmail(p.email)
+  }
+
+  const handleCancelEdit = () => {
+    setEditingId(null)
+  }
+
+  const handleSaveEdit = (id: string) => {
+    if (!editingName.trim()) {
+      toast.error('Name is required')
+      return
+    }
+    if (editingEmail.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(editingEmail.trim())) {
+      toast.error('Please enter a valid email address')
+      return
+    }
+    settings.updateSettings({
+      savedParticipants: (settings.savedParticipants || []).map(p =>
+        p.id === id ? { ...p, name: editingName.trim(), role: editingRole.trim(), email: editingEmail.trim() } : p
+      )
+    })
+    setEditingId(null)
+    toast.success('Participant updated')
+  }
+
 
   const handleSave = () => {
     settings.updateSettings({
@@ -476,6 +572,208 @@ export default function SettingsPage() {
                     <p className="mt-1 pl-2 text-xs text-muted-foreground">Planned.</p>
                   </div>
                 ))}
+              </CardContent>
+            </Card>
+          </div>
+        )}
+
+        {activeTab === 'directory' && (
+          <div className="space-y-6">
+            <Card className="premium-glass">
+              <CardHeader className="pb-4">
+                <CardTitle className="text-lg tracking-tight flex items-center gap-2">
+                  <Users className="h-5 w-5 text-primary" /> My Profile
+                </CardTitle>
+                <CardDescription>
+                  Your details are automatically injected as the Host/Presenter when setting up meetings.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="profile-name">Full Name</Label>
+                    <Input
+                      id="profile-name"
+                      placeholder="e.g. John Doe"
+                      value={profileName}
+                      onChange={e => {
+                        setProfileName(e.target.value)
+                        settings.updateSettings({ userProfile: { name: e.target.value, email: profileEmail } })
+                      }}
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="profile-email">Email Address</Label>
+                    <Input
+                      id="profile-email"
+                      type="email"
+                      placeholder="e.g. john@company.com"
+                      value={profileEmail}
+                      onChange={e => {
+                        setProfileEmail(e.target.value)
+                        settings.updateSettings({ userProfile: { name: profileName, email: e.target.value } })
+                      }}
+                    />
+                  </div>
+                </div>
+              </CardContent>
+            </Card>
+
+            <Card className="premium-glass">
+              <CardHeader className="pb-4">
+                <CardTitle className="text-lg tracking-tight">Saved Participants</CardTitle>
+                <CardDescription>
+                  Keep a list of regular meeting attendees. They will appear as autocomplete options during meeting setup.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-6">
+                <div className="flex flex-col gap-3 rounded-xl border border-border/40 bg-card/25 p-4 sm:flex-row sm:items-end">
+                  <div className="flex-1 space-y-1.5">
+                    <Label htmlFor="part-name">Name</Label>
+                    <Input
+                      id="part-name"
+                      placeholder="e.g. Sanket Pilane"
+                      value={newPartName}
+                      onChange={e => setNewPartName(e.target.value)}
+                    />
+                  </div>
+                  <div className="w-full sm:w-36 space-y-1.5">
+                    <Label htmlFor="part-role">Role</Label>
+                    <Input
+                      id="part-role"
+                      placeholder="e.g. Developer"
+                      value={newPartRole}
+                      onChange={e => setNewPartRole(e.target.value)}
+                    />
+                  </div>
+                  <div className="flex-1 space-y-1.5">
+                    <Label htmlFor="part-email">Email</Label>
+                    <Input
+                      id="part-email"
+                      type="email"
+                      placeholder="e.g. sanket@domain.com"
+                      value={newPartEmail}
+                      onChange={e => setNewPartEmail(e.target.value)}
+                    />
+                  </div>
+                  <Button
+                    onClick={handleAddParticipant}
+                    className="h-10 shrink-0 gap-1 sm:w-auto"
+                  >
+                    <PlusCircle className="h-4 w-4" /> Add
+                  </Button>
+                </div>
+
+                <div className="rounded-xl border border-border/40 overflow-hidden bg-background/30">
+                  <div className="max-h-96 overflow-y-auto">
+                    {(!settings.savedParticipants || settings.savedParticipants.filter(p => !p.hidden).length === 0) ? (
+                      <div className="p-8 text-center text-sm text-muted-foreground">
+                        No saved participants yet. Add some above.
+                      </div>
+                    ) : (
+                      <table className="w-full border-collapse text-left text-sm">
+                        <thead>
+                          <tr className="border-b border-border/40 bg-muted/30">
+                            <th className="p-3 font-semibold text-foreground/80">Name</th>
+                            <th className="p-3 font-semibold text-foreground/80">Role</th>
+                            <th className="p-3 font-semibold text-foreground/80">Email</th>
+                            <th className="p-3 text-right font-semibold text-foreground/80">Actions</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-border/30">
+                          {settings.savedParticipants.filter(p => !p.hidden).map(p => (
+                            <tr key={p.id} className="hover:bg-card/25 transition-colors">
+                              <td className="p-3 font-medium text-foreground/90">
+                                {editingId === p.id ? (
+                                  <Input
+                                    size={30}
+                                    value={editingName}
+                                    onChange={e => setEditingName(e.target.value)}
+                                    className="h-8 max-w-[200px]"
+                                  />
+                                ) : (
+                                  p.name
+                                )}
+                              </td>
+                              <td className="p-3">
+                                {editingId === p.id ? (
+                                  <Input
+                                    value={editingRole}
+                                    onChange={e => setEditingRole(e.target.value)}
+                                    className="h-8 max-w-[120px]"
+                                  />
+                                ) : (
+                                  p.role ? (
+                                    <Badge variant="secondary" className="font-normal rounded-md">
+                                      {p.role}
+                                    </Badge>
+                                  ) : (
+                                    <span className="text-muted-foreground/50">—</span>
+                                  )
+                                )}
+                              </td>
+                              <td className="p-3 text-muted-foreground">
+                                {editingId === p.id ? (
+                                  <Input
+                                    type="email"
+                                    value={editingEmail}
+                                    onChange={e => setEditingEmail(e.target.value)}
+                                    className="h-8 max-w-[200px]"
+                                  />
+                                ) : (
+                                  p.email || <span className="text-muted-foreground/30">No Email</span>
+                                )}
+                              </td>
+                              <td className="p-3 text-right">
+                                {editingId === p.id ? (
+                                  <div className="flex justify-end gap-1.5">
+                                    <Button
+                                      size="sm"
+                                      variant="default"
+                                      onClick={() => handleSaveEdit(p.id)}
+                                      className="h-8 px-2.5"
+                                    >
+                                      Save
+                                    </Button>
+                                    <Button
+                                      size="sm"
+                                      variant="outline"
+                                      onClick={handleCancelEdit}
+                                      className="h-8 px-2.5"
+                                    >
+                                      Cancel
+                                    </Button>
+                                  </div>
+                                ) : (
+                                  <div className="flex justify-end gap-1">
+                                    <Button
+                                      size="icon"
+                                      variant="ghost"
+                                      onClick={() => handleStartEdit(p)}
+                                      className="h-8 w-8 hover:bg-muted"
+                                      title="Edit"
+                                    >
+                                      <Edit2 className="h-3.5 w-3.5" />
+                                    </Button>
+                                    <Button
+                                      size="icon"
+                                      variant="ghost"
+                                      onClick={() => handleDeleteParticipant(p.id)}
+                                      className="h-8 w-8 text-destructive hover:bg-destructive/5 hover:text-destructive"
+                                      title="Delete"
+                                    >
+                                      <Trash2 className="h-3.5 w-3.5" />
+                                    </Button>
+                                  </div>
+                                )}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    )}
+                  </div>
+                </div>
               </CardContent>
             </Card>
           </div>
