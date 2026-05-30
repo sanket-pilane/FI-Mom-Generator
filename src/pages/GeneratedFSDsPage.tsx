@@ -515,7 +515,7 @@ export default function GeneratedFSDsPage() {
       {/* Folder sidebar */}
       <div className="flex w-52 shrink-0 flex-col border-r border-border/50 bg-card/20">
         <div className="shrink-0 px-4 py-3 border-b border-border/40">
-          <h2 className="text-sm font-semibold text-foreground">Generated BRDs</h2>
+          <h2 className="text-sm font-semibold text-foreground">BRDs</h2>
           <p className="text-[11px] text-muted-foreground">{fsds.length} document{fsds.length !== 1 ? 's' : ''}</p>
         </div>
 

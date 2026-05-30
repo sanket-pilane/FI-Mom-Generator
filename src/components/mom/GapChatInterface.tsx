@@ -6,6 +6,7 @@ import { useMOMStore } from '../../store/momStore'
 import { useMOMArchiveStore } from '../../store/momArchiveStore'
 import { useSettingsStore } from '../../store/settingsStore'
 import { useMOMTemplateStore } from '../../store/momTemplateStore'
+import { useTranscriptStore } from '../../store/transcriptStore'
 import { generateFinalMOM, streamGenerateMOM } from '../../utils/momAi'
 import { isLLMConfigured } from '../../utils/llmClient'
 import { MarkdownText } from '@/components/ui/MarkdownText'
@@ -34,8 +35,20 @@ export function GapChatInterface() {
   const previousStep = useMOMStore(s => s.previousStep)
   const geminiApiKey = useSettingsStore(s => s.geminiApiKey)
   const selectedTemplateId = useMOMTemplateStore(s => s.selectedTemplateId)
+  const meetingType = useTranscriptStore(s => s.meetingType)
+  const meetingStartTime = useTranscriptStore(s => s.meetingStartTime)
+  const segments = useTranscriptStore(s => s.segments)
+  const transcriptSource = useMOMStore(s => s.transcriptSource)
   const [answer, setAnswer] = useState('')
   const [streamingMessage, setStreamingMessage] = useState('')
+
+  const meetingDurationMinutes = (
+    transcriptSource === 'Current transcript' &&
+    segments.length > 0 &&
+    meetingStartTime != null
+  )
+    ? Math.max(1, Math.round((segments[segments.length - 1].timestamp - meetingStartTime) / 60000))
+    : undefined
   const bottomRef = useRef<HTMLDivElement>(null)
   // Pre-generation refs — background MOM generation starts on mount using auto-resolved data.
   const preGenRef = useRef<Promise<GeneratedMOM> | null>(null)
@@ -79,6 +92,8 @@ export function GapChatInterface() {
       agenda: gapAnalysis.agenda,
       transcript: tx,
       userAnswers,
+      meetingDurationMinutes,
+      meetingType,
       template: getMOMTemplate(selectedTemplateId),
     }, geminiApiKey)
 
@@ -123,6 +138,8 @@ export function GapChatInterface() {
           agenda: currentMOM?.agenda_items || [],
           transcript: transcriptText,
           userAnswers,
+          meetingDurationMinutes,
+          meetingType,
           template: getMOMTemplate(selectedTemplateId),
         }, geminiApiKey, setStreamingMessage)
       } else {
@@ -152,6 +169,8 @@ export function GapChatInterface() {
             agenda: gapAnalysis.agenda,
             transcript: transcriptText,
             userAnswers,
+            meetingDurationMinutes,
+            meetingType,
             template: getMOMTemplate(selectedTemplateId),
           }, geminiApiKey, setStreamingMessage)
         }

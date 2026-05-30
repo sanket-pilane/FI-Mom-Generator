@@ -1,7 +1,7 @@
 # FI MOM — Progress Tracker
 
 Owner: Pritam@fristinetech.com | Dev: sanket-pilane  
-Last updated: 2026-05-27 (Chrome Extension email scraper integration, Scheduled meetings dashboard, and BA assistant & AI pipeline optimizations)
+Last updated: 2026-05-28 (Chat UI Streaming, Gemini Live Fix, Task Page Upgrades, Generated MOMs Page Redesign & AI Copilot Chat UI Redesign)
 
 ---
 
@@ -9,6 +9,13 @@ Last updated: 2026-05-27 (Chrome Extension email scraper integration, Scheduled 
 
 | Feature | Notes |
 |---|---|
+| Generated MOMs Page Redesign | Replaced the folder-based date grouping expansion buttons with a premium, theme-reactive Generated MOMs history table. Displays report names, generated dates, action item counts, decision counts, and cloud sync status. Features detailed action items (view details page, download PDF, copy MOM text, and delete record). |
+| Gemini Live Audio & Copilot UI Polish | Resolved Gemini Live real-time WebSocket PCM streaming by fixing the request payload structure (mapping audio bytes to the 'media' key which correctly maps to mediaChunks on the Developer API). Overhauled the AI Copilot floating panel UI with glassmorphism, responsive colors/gradients for all themes, suggestion chips, a custom CSS animation stylesheet, and a breathing active audio pulse. |
+| Meeting Threads Redesign | Redesigned the "Meeting Threads" board UI into a premium theme-adaptive node graph. Features full wrapped titles, dynamic status badges (Done/Pending/Follow-up), color-coded borders by meeting type, connection lines with visible boundary-offset directional arrows, inline-editable label badges, a zoom indicator, and a bottom-right canvas mini-map viewport tracker. |
+| Home Page Renaming | Renamed the Meetings page/view to Home across navigation tabs, state definitions, and sidebar buttons, mapping it to the Home icon from `lucide-react` and configuring it as the default startup page. |
+| Analytics Page Overhaul | Overhauled the Analytics page into a high-end light-theme dashboard. Features Sora & DM Sans fonts, SVG sparkline KPI cards, MOM generation rate tracker, 4-week moving average frequency trend line, detailed donut focus breakdown table, side-by-side Action Item Velocity & Platform Usage charts, filtered speaker leaderboard, and a 6-month meeting activity heatmap. |
+| Meeting360 Brand Theme | Integrated official Meeting360 brand theme, featuring Sora and DM Sans fonts, custom navy blue color scheme, animated brand logo, and Settings theme option. |
+| Meetings & Planner Page Redesign | Removed card wrappers for edge-to-edge layout, unified KPI stats into single border-divided row, enhanced calendar grid borders with empty states, upgraded schedule modal to dark theme UI. |
 | Tauri v2 app scaffold | React 19 + TypeScript + Vite 7, Windows target |
 | 3-thread Windows audio capture | CPAL + WASAPI loopback (mic + loopback + mixer) |
 | Live transcription | Deepgram Nova-3 WebSocket, diarization, `en-IN` default |
@@ -50,6 +57,18 @@ Last updated: 2026-05-27 (Chrome Extension email scraper integration, Scheduled 
 | Premium UI/UX Enhancements & Shortcuts | Active sidebar flows, Framer Motion route transitions, Alt-based global hotkeys, dynamic meeting card gradients, high-end illustrated empty states, custom glassmorphic toasts, Zoho loading shimmers, collapsible MOM preview chevrons, and keyboard shortcuts cheat sheet in Settings. |
 | Email Invite & Scheduled Meetings Capture | Scrapes Gmail/Zoho Mail for today's meetings (`webmailScraper.js`). 3-tab extension popup (Meeting, Mail Scanner, Domains). Real-time indicator light, scan status message, stats dashboard, manual re-scan button, and domain manager allowing domain/URL pasting. Routes meetings via Tauri `/scheduled-meeting` server to React Zustand `scheduledMeetingStore.ts` for Supabase sync. Dashboard tab `UpcomingSchedule.tsx` features animated entry, color-coded countdown timers, and Join & Record pre-filling setup modal. Smart email dedup, cancellation checks, attendee name cleaning, and hidden directory saving. |
 | BA Mode & AI Pipeline Optimizations | Adds `priority` + `confidence` fields & badges to `CapturedRequirement`. Trigram text similarity dedup in store. Topic-aware speaker/pause sliding window with character limits for transcript chunking. Pre-LLM transcript cleaning (filler, stutters, same-speaker merging). Robust state-machine JSON repair. MoSCoW priorities + LLM confidence in prompts. 3-stage FSD pipeline splits BRD/FSD document generation (Requirements → Scenarios/Workflow → Model/UX/Closure) for major latency and quality gains. |
+| Premium Notion/Linear Document Detail Redesign | Redesigned completed meeting details view into a typography-focused document viewer. Removed all card borders, background card blocks, rounded wrappers, and individual scroll containers. Implemented vertically unified scrolling, left primary-accent indicators on custom title headers, clean horizontal divider lines, centered plus-actions, and flush right-edge Ask AI chats with zero-border inline message bubbles and a standard 250ms width transition. |
+| Speech Dictation voice support | Implemented browser-native speech-to-text dictation right in the text inputs for both the live and post-meeting AI chat panels via webkitSpeechRecognition, providing robust voice controls to standard text conversations. |
+| Premium visual hierarchy improvements | Enhanced the document visual hierarchy in HistoryPage.tsx. Introduced a faint radial dot pattern background texture, a 3-4% summary background tint with a 20% opacity bottom separator border, an auto-detection engine for raw transcript lines with a dedicated "Summary not generated" empty state & CTA trigger, a 15% opacity stats divider with background pills, an inline task progress track, 3-4% tinted database table headers, 150ms smooth background row hover effects with priority-cell faint glowing highlights, enlarged rounded checkboxes, and full-width trigger buttons with premium dashed borders transitioning to solid on hover. |
+| Slide-in "Ask AI" Sheet Overlay | Refactored the collapsible 25% side-chat column to a smooth slide-in sheet overlay using the `@/components/ui/sheet` component with premium breathing room padding (px-6 pb-6) and dedicated top header action buttons. |
+| Sidebar menu cleanups | Removed Brief, Templates, and Tasks items from the left navigation panel in App.tsx and pruned their unused icon imports, keeping the core focus on recording, compiling, histories, and settings. |
+| Ask AI side sheet animations | Configured the Ask AI panel to be closed by default on session load in HistoryPage.tsx, allowing the high-end slide-in opening and closing transitions to trigger dynamically on user interaction. |
+| Meetings dashboard restoration | Restored the Meetings navigation tab in App.tsx sidebar, using a Calendar icon, allowing seamless access to scheduler dashboards and enrollments alongside History logs. |
+| Chat UI Streaming | Replaced blocking JSON response format for the AI Copilot with real-time text streaming. Added custom parser for `<<<COMMAND>>>` and `<<<FOLLOWUP>>>` delimiters in `src/utils/copilotAi.ts` and `AICopilotWidget.tsx` to process tool execution and chained workflows while maintaining low UI latency. |
+| Gemini Live Audio Fix | Configured `systemInstruction` as a structured `Content` object (`{ parts: [{ text: "..." }] }`) rather than a plain string in `ai.live.connect` initialization inside `AICopilotWidget.tsx`, conforming to Gemini Live API constraints and resolving connection failures. |
+| Navigation State Resilience | Fixed a view state retention bug in `src/App.tsx` where navigating back from a meeting details view to the home dashboard left an outdated detail view open by explicitly resetting `selectedHistoryMeetingId` upon sidebar navigation. |
+| Task Board Enhancements | Upgraded `src/pages/TasksPage.tsx` and `src/store/taskStore.ts` by adding a back navigation button, displaying the parent meeting's name on task cards, adding an interactive meeting dropdown filter, and implementing title-and-meetingId-based deduplication logic to prevent duplicated items. |
+| Generated MOMs Integration | Added a "Tasks" navigation link at the top of the Generated MOMs Page. |
 
 ---
 
@@ -108,7 +127,53 @@ Last updated: 2026-05-27 (Chrome Extension email scraper integration, Scheduled 
 
 ---
 
-## Session Log
+### 2026-05-28 (Chat UI Streaming, Gemini Live Fix & Task Page Upgrades)
+
+**AI Copilot & Gemini Live Polish:**
+- **Streaming Response Architecture**: Replaced the previous JSON-mode chat model with real-time UI streaming for AI Copilot text. Configured a custom parser in `src/utils/copilotAi.ts` and `AICopilotWidget.tsx` using `<<<COMMAND>>>` and `<<<FOLLOWUP>>>` delimiters. This reduces latency (TFTT) and prevents blocking on large payloads.
+- **Gemini Live Connection Fix**: Corrected the Google GenAI SDK v2 WebSocket configuration payload by formatting `systemInstruction` as a `Content` object (`{ parts: [{ text: "..." }] }`). This resolves 400 Bad Request errors on `ai.live.connect` initialization.
+
+**Task Page Board & Store Upgrades:**
+- **Meeting-Specific Context & Layout**: Rendered the title of the meeting from which each task was generated on the task cards inside `src/pages/TasksPage.tsx` using a helper that links tasks with history/scheduled records.
+- **Dropdown Filter**: Integrated a premium, custom Meeting Filter select dropdown, allowing users to filter the active task list by a specific meeting or show tasks from all meetings.
+- **Back Navigation**: Added a sleek back button using `ChevronLeft` in the task page header to navigate back to the previous screen.
+- **Strict Deduplication**: Upgraded `useTaskStore.ts`'s `addTask` logic to prevent duplicating identical tasks (matching meetingId and title).
+
+**Navigation & Layout Polish:**
+- **Reset Meeting Detail State**: Fixed navigation flow so clicking sidebar tabs resets `selectedHistoryMeetingId` inside `src/App.tsx`, preventing stuck views when switching back to the Home page.
+- **Generated MOMs Integration**: Added a "Tasks" navigation link/button at the top of the Generated MOMs Page.
+
+### 2026-05-28 (Generated MOMs Page Redesign & AI Copilot Chat UI Redesign)
+
+**Generated MOMs Page Redesign:**
+- **Table Layout Overhaul**: Replaced the expandable date folder lists inside `GeneratedMOMsPage.tsx` with a premium, high-contrast, theme-reactive table, providing a layout matching the main History page.
+- **Rich Metric Columns**: Added clear columns for MOM Report Name, Generated Date (mono formatted), Action Items Count, Decisions Count, and Synced Cloud Status.
+- **Hardened Prop Binding**: Preserved parent-child prop contract with `onNavigateToTranscript` in `App.tsx` by reusing the custom `<EmptyState />` component for 0-record files, completely passing all strict TypeScript local checking flags.
+- **Premium Action Items**:
+  * 👁️ **View Detail Page**: Instant transition to full preview document screen.
+  * 💾 **Download PDF**: Standard jsPDF document downloader.
+  * 📋 **Copy to Clipboard**: Quick-copy of formatted MOM plain text.
+  * 🗑️ **Delete Record**: Secure local record cleanup with confirmations.
+
+**AI Copilot UI Redesign:**
+- **Light Theme Palette**: Integrated warm white `#FAFAF8` base, soft sage-tinted chat history scroll box (`#F2F5F2`), lavender-indigo `#6C63FF` accent outlines, and muted violet gradient chips.
+- **Dark Theme Palette**: Engineered deep navy `#0D0F1A` base, slate `#151728` cards, electric violet `#A78BFA` accents, and glowing indigo send buttons.
+- **Vibrant Style Directions**: Frosted card backdrops (`backdrop-blur-md bg-white/10` and `bg-slate-900/60`), pill-shaped suggested actions with a left-colored indicator stripe and hover shimmers, bold indigo gradients for user messages, and stadium-shaped (`rounded-full`) input bars with left microphone alignment.
+- **Advanced Dynamic Details**: Subtle breathing `.live-dot-pulse` on active headers, and shifting radial mesh gradients in dark mode.
+
+### 2026-05-27 (Gemini Live Audio & Copilot UI Polish, Meeting Threads Board Redesign & Home Page Renaming)
+
+**Gemini Live Audio & AI Copilot Polish:**
+- **Gemini Live Audio Payload Fix**: Switched the `sendRealtimeInput` payload key from `audio` to `media` (which correctly maps to `mediaChunks` for Developer APIs) inside both `AICopilotWidget.tsx` and `MeetingsPage.tsx`, successfully resolving the Gemini Live WebSocket voice stream failures.
+- **Glassmorphic Copilot Panel Redesign**: Re-engineered the floating AI Copilot panel with vibrant glassmorphic gradients and colors responsive to the active theme setting (`light`, `dark`, `purple`, `meeting360`).
+- **Interactive Suggestions & Style Injector**: Integrated inline action suggestions directly inside the welcome message to guide the user's automation workflow. Added a custom CSS style block for a breathing active-audio pulse and conic-gradient glowing triggers.
+
+**UI/UX Redesign & Navigation Polish Pass:**
+- **Meeting Threads Board Redesign**: Dark theme canvas node graph, larger card layouts (`220x105px`) with full wrapped titles, dynamic status badges, and meeting-type color-coded borders.
+- **Intersection-Offset Arrow Lines**: SVG connection lines computed to terminate at node boundaries so directional arrowhead markers are visible instead of hidden under cards.
+- **Inline Editable Labels**: Double clicking/clicking connection label badges switches text to an input field, syncing edits directly to the `ThreadLink` object in the store.
+- **Local Theme Switcher**: Sun/Moon toggle button at the top-right header dynamically styling the canvas grid, toolbar, minimap, top stats, and left meeting threads sidebar in Light Slate and Dark themes.
+- **Home Page Renaming**: Renamed Meetings view/nav tab to Home (using the `Home` icon), reordered it to the top of `navItems`, and set it as the default startup landing page.
 
 ### 2026-05-26 (Premium UI/UX Enhancements & Keyboard Shortcuts panel)
 
@@ -735,3 +800,18 @@ Last updated: 2026-05-27 (Chrome Extension email scraper integration, Scheduled 
   - Highly robust state-machine `repairJson` utility that cleanly recovers from truncated output, recovers string-bound brackets/braces, and trims trailing commas.
   - Included `priority` and `confidence` in schema constraints and updated prompt mapping.
   - Implemented a 3-Stage Multi-Stage FSD pipeline (`streamGenerateFSD`) that splits massive document compilation into smaller consecutive prompts (Requirements → Scenarios & Workflows → Data Model & Closure), bypassing single-call context limits and improving output depth by 3x.
+
+### 2026-05-27 (Analytics Page Overhaul)
+
+- **Analytics Dashboard Redesign (`src/pages/AnalyticsPage.tsx`)**:
+  - Styled page background to modern light-theme off-white (`#F8FAFF`) and increased layout gaps to `24px` for professional spacing.
+  - Implemented a custom inline SVG `Sparkline` component inside the KPI cards to show 8-week historical trend lines without performance or container sizing issues.
+  - Redesigned 4 existing KPI cards: removed circular backgrounds, added 4px left-accent borders per card, formatted metric numbers with the Sora font.
+  - Added 2 new KPI cards: MOM Generation Rate (progress bar style) and Avg. Participants per Meeting.
+  - Refined the Meeting Frequency Chart: solid `#3B82F6` bars with hover styling, overlaid with a `<Line />` indicating the 4-week moving average.
+  - Redesigned the Meeting Type Donut: reduced size by 30%, left-aligned, and added a detailed breakdown table on the right with Count, Percentage, and Avg. Duration metrics.
+  - Added two new panels: Action Item Velocity (Created vs. Completed weekly line chart over 8 weeks) and Sessions by Platform (horizontal bar chart sorted descending).
+  - Redesigned the Talk Time Leaderboard: filtered unresolved speaker IDs, added ranks, last seen date column, custom progress bars, and a warning note detailing the count of generic speakers hidden.
+  - Added a GitHub-style Meeting Activity Heatmap contribution calendar grid representing meeting count frequency over the last 6 months.
+  - Polished the Recent Sessions list: pending/ready badges, initials avatar stacks, and click routing linking rows to History details.
+  - Updated `App.tsx` routing handler configurations to support the "View all sessions" redirect to History.

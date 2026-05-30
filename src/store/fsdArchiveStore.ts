@@ -26,6 +26,7 @@ interface FSDArchiveState {
   addCustomFolder: (name: string) => void
   removeCustomFolder: (name: string) => void
   upsertFSDs: (records: FSDRecord[]) => void
+  clearFsds: () => void
 }
 
 export const useFSDArchiveStore = create<FSDArchiveState>()(
@@ -98,6 +99,8 @@ export const useFSDArchiveStore = create<FSDArchiveState>()(
         })
         return { fsds: Array.from(next.values()).sort((a, b) => b.createdAt - a.createdAt) }
       }),
+
+      clearFsds: () => set({ fsds: [], customFolders: [] }),
     }),
     {
       name: 'fi-generated-fsds',

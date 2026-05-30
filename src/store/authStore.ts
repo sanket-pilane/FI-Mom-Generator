@@ -2,6 +2,16 @@ import { create } from 'zustand'
 import type { User, Session } from '@supabase/supabase-js'
 import { supabase } from '../lib/supabase'
 
+import { useMeetingStore } from './meetingStore'
+import { useMOMArchiveStore } from './momArchiveStore'
+import { useFSDArchiveStore } from './fsdArchiveStore'
+import { useTaskStore } from './taskStore'
+import { useTranscriptStore } from './transcriptStore'
+import { useMOMStore } from './momStore'
+import { useBAStore } from './baStore'
+import { useThreadStore } from './threadStore'
+import { useScheduledMeetingStore } from './scheduledMeetingStore'
+
 const SUPABASE_CONFIGURED = !!(import.meta.env.VITE_SUPABASE_URL && import.meta.env.VITE_SUPABASE_ANON_KEY)
 
 // localStorage keys for all Zustand persist stores — cleared on user change to prevent data bleed
@@ -12,12 +22,31 @@ const DATA_STORE_KEYS = [
   'fi-mom-workflow',
   'fi-mom-generated-moms',
   'fi-mom-ba-session',
+  'fi-generated-fsds',
+  'mom-ai-meeting-threads',
+  'mom-ai-scheduled-meetings',
 ]
 const USER_ID_KEY = 'fi-mom-active-user-id'
 
 function clearDataStores() {
-  DATA_STORE_KEYS.forEach(key => localStorage.removeItem(key))
-  localStorage.removeItem(USER_ID_KEY)
+  // Clear localStorage
+  try {
+    DATA_STORE_KEYS.forEach(key => localStorage.removeItem(key))
+    localStorage.removeItem(USER_ID_KEY)
+  } catch (e) {
+    console.warn('[AuthStore] Failed to clear localStorage:', e)
+  }
+
+  // Clear in-memory state of active Zustand stores to ensure UI updates immediately
+  try { useMeetingStore.getState().clearMeetings() } catch (err) { console.error('Failed to clear meeting store:', err) }
+  try { useMOMArchiveStore.getState().clearMoms() } catch (err) { console.error('Failed to clear MOM archive store:', err) }
+  try { useFSDArchiveStore.getState().clearFsds() } catch (err) { console.error('Failed to clear FSD archive store:', err) }
+  try { useTaskStore.getState().clearTasks() } catch (err) { console.error('Failed to clear task store:', err) }
+  try { useTranscriptStore.getState().clearAll() } catch (err) { console.error('Failed to clear transcript store:', err) }
+  try { useMOMStore.getState().resetMOM() } catch (err) { console.error('Failed to clear MOM store:', err) }
+  try { useBAStore.getState().clearBA() } catch (err) { console.error('Failed to clear BA store:', err) }
+  try { useThreadStore.getState().clearThreads() } catch (err) { console.error('Failed to clear thread store:', err) }
+  try { useScheduledMeetingStore.getState().clearScheduledMeetings() } catch (err) { console.error('Failed to clear scheduled meeting store:', err) }
 }
 
 interface AuthState {
@@ -102,29 +131,46 @@ export const useAuthStore = create<AuthState>((set) => ({
 
     supabase.auth.getSession().then(({ data: { session } }) => {
       const sessionUserId = session?.user?.id
-      const storedUserId = localStorage.getItem(USER_ID_KEY)
+      let storedUserId: string | null = null
+      try {
+        storedUserId = localStorage.getItem(USER_ID_KEY)
+      } catch (e) {
+        console.warn('[AuthStore] Failed to read stored user ID:', e)
+      }
 
       // Different user from last session → wipe local data before mounting stores
       if (sessionUserId && storedUserId && storedUserId !== sessionUserId) {
         clearDataStores()
       }
       if (sessionUserId) {
-        localStorage.setItem(USER_ID_KEY, sessionUserId)
+        try {
+          localStorage.setItem(USER_ID_KEY, sessionUserId)
+        } catch (e) {
+          console.warn('[AuthStore] Failed to save active user ID:', e)
+        }
       }
 
       set({ session, user: session?.user ?? null, initialized: true })
+    }).catch(err => {
+      console.error('[AuthStore] Failed to get session:', err)
+      // Ensure we still boot the app in a fallback state
+      set({ initialized: true })
     })
 
     const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
       const prevUserId = useAuthStore.getState().user?.id
       const newUserId = session?.user?.id
 
-      // User switched mid-session without explicit sign-out
+      // User switched mid-session mid-session without explicit sign-out
       if (newUserId && prevUserId && newUserId !== prevUserId) {
         clearDataStores()
       }
       if (newUserId) {
-        localStorage.setItem(USER_ID_KEY, newUserId)
+        try {
+          localStorage.setItem(USER_ID_KEY, newUserId)
+        } catch (e) {
+          console.warn('[AuthStore] Failed to save active user ID mid-session:', e)
+        }
       }
 
       set({ session, user: session?.user ?? null })

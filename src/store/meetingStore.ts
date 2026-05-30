@@ -20,6 +20,7 @@ export interface MeetingRecord {
   cloudSyncError?: string
   transcriptText?: string
   summary?: MeetingSummary
+  summaryText?: string
   segments: TranscriptSegment[]
   interimText: string
   speakers: string[]
@@ -34,6 +35,7 @@ interface MeetingState {
   upsertMeetings: (records: MeetingRecord[]) => void
   updateMeeting: (id: string, patch: Partial<MeetingRecord>) => void
   deleteMeeting: (id: string) => void
+  clearMeetings: () => void
 }
 
 export const useMeetingStore = create<MeetingState>()(
@@ -83,6 +85,8 @@ export const useMeetingStore = create<MeetingState>()(
       deleteMeeting: (id) => set(state => ({
         meetings: state.meetings.filter(meeting => meeting.id !== id)
       })),
+
+      clearMeetings: () => set({ meetings: [] }),
     }),
     { name: 'mom-ai-meetings' }
   )

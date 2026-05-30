@@ -98,22 +98,23 @@ export function useDeepgram() {
       setIsConnected(true)
       reconnectAttemptsRef.current = 0
 
-      // Flush buffered chunks
+      // Send an immediate KeepAlive to satisfy the initial connection window
+      if (ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({ type: 'KeepAlive' }))
+      }
+
+      // Clear stale buffered chunks to prevent network choke and timestamp collision on Deepgram server
       if (chunkQueueRef.current.length > 0) {
-        console.log(`[FI-MOM Deepgram] Reconnected. Flushing ${chunkQueueRef.current.length} buffered audio chunks.`)
-        chunkQueueRef.current.forEach(chunk => {
-          if (ws.readyState === WebSocket.OPEN) {
-            ws.send(chunk)
-          }
-        })
+        console.log(`[FI-MOM Deepgram] Reconnected. Cleared ${chunkQueueRef.current.length} stale buffered chunks to prevent server collision.`)
         chunkQueueRef.current = []
       }
 
+      // Maintain a strict 3-second KeepAlive interval to prevent any idle timeouts
       keepAliveRef.current = setInterval(() => {
         if (ws.readyState === WebSocket.OPEN) {
           ws.send(JSON.stringify({ type: 'KeepAlive' }))
         }
-      }, 4_000)
+      }, 3_000)
     }
 
     ws.onclose = (event) => {

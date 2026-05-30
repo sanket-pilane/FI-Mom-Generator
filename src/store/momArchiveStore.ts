@@ -17,16 +17,21 @@ export interface GeneratedMOMRecord {
 
 interface MOMArchiveState {
   moms: GeneratedMOMRecord[]
+  selectedMomId: string | null
+  setSelectedMomId: (id: string | null) => void
   addGeneratedMOM: (mom: GeneratedMOM) => GeneratedMOMRecord
   updateGeneratedMOMRecord: (id: string, patch: Partial<GeneratedMOMRecord>) => void
   upsertGeneratedMOMs: (records: GeneratedMOMRecord[]) => void
   deleteGeneratedMOM: (id: string) => void
+  clearMoms: () => void
 }
 
 export const useMOMArchiveStore = create<MOMArchiveState>()(
   persist(
     (set) => ({
       moms: [],
+      selectedMomId: null,
+      setSelectedMomId: (id) => set({ selectedMomId: id }),
 
       addGeneratedMOM: (mom) => {
         const now = Date.now()
@@ -66,6 +71,8 @@ export const useMOMArchiveStore = create<MOMArchiveState>()(
       deleteGeneratedMOM: (id) => set(state => ({
         moms: state.moms.filter(record => record.id !== id),
       })),
+
+      clearMoms: () => set({ moms: [] }),
     }),
     {
       name: 'fi-mom-generated-moms',

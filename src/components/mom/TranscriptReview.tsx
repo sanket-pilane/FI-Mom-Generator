@@ -5,11 +5,7 @@ import { Button } from '@/components/ui/button'
 import { useMOMStore } from '../../store/momStore'
 import { useSettingsStore } from '../../store/settingsStore'
 import { useTranscriptStore } from '../../store/transcriptStore'
-import { useMOMArchiveStore } from '../../store/momArchiveStore'
-import { useMOMTemplateStore } from '../../store/momTemplateStore'
-import { repairTranscriptForMOM, streamGenerateMOM, detectMOMGaps } from '../../utils/momAi'
-import { saveGeneratedMOMToCloud } from '../../utils/cloudMoms'
-import { getMOMTemplate } from '../../utils/momTemplates'
+import { repairTranscriptForMOM, detectMOMGaps, batchLookupGapFields } from '../../utils/momAi'
 import { pickMOMSourceFile } from '../../utils/momFileLoader'
 
 export function TranscriptReview() {
@@ -22,8 +18,7 @@ export function TranscriptReview() {
   const setTranscript = useMOMStore(s => s.setTranscript)
   const setProcessing = useMOMStore(s => s.setProcessing)
   const setProcessingError = useMOMStore(s => s.setProcessingError)
-  const setRepairedAndSkipGaps = useMOMStore(s => s.setRepairedAndSkipGaps)
-  const setGeneratedMOM = useMOMStore(s => s.setGeneratedMOM)
+  const completeLayerOne = useMOMStore(s => s.completeLayerOne)
   const geminiApiKey = useSettingsStore(s => s.geminiApiKey)
   const defaultAttendees = useSettingsStore(s => s.defaultAttendees)
   const attendees = useTranscriptStore(s => s.meetingAttendees)
@@ -32,19 +27,12 @@ export function TranscriptReview() {
   const isFullyRepaired = useTranscriptStore(s => s.isFullyRepaired)
   const segments = useTranscriptStore(s => s.segments)
   const meetingStartTime = useTranscriptStore(s => s.meetingStartTime)
-  const meetingType = useTranscriptStore(s => s.meetingType)
-  const addGeneratedMOM = useMOMArchiveStore(s => s.addGeneratedMOM)
-  const updateGeneratedMOMRecord = useMOMArchiveStore(s => s.updateGeneratedMOMRecord)
-  const selectedTemplateId = useMOMTemplateStore(s => s.selectedTemplateId)
 
   const [showOriginal, setShowOriginal] = useState(false)
   const [repairChanges, setRepairChanges] = useState<number | null>(null)
-  const [isGenerating, setIsGenerating] = useState(false)
   const [isResolvingSpeakers, setIsResolvingSpeakers] = useState(false)
-  const [streamingMessage, setStreamingMessage] = useState('')
 
-
-  const busy = isProcessing || isGenerating
+  const busy = isProcessing
   const hasRepairDiff = !!(originalTranscriptText && originalTranscriptText !== transcriptText)
   const displayText = showOriginal ? originalTranscriptText : transcriptText
 
@@ -165,14 +153,6 @@ export function TranscriptReview() {
         return
       }
 
-      const meetingDurationMinutes = (
-        transcriptSource === 'Current transcript' &&
-        segments.length > 0 &&
-        meetingStartTime != null
-      )
-        ? Math.max(1, Math.round((segments[segments.length - 1].timestamp - meetingStartTime) / 60000))
-        : undefined
-
       const skipRepair = isFullyRepaired && transcriptSource === 'Current transcript'
       let repairedTranscript = transcriptText
 
@@ -190,50 +170,67 @@ export function TranscriptReview() {
       setProcessing('Analyzing meeting metadata...')
       const gapAnalysis = await detectMOMGaps(repairedTranscript, '')
       const mergedAttendees = attendees.length > 0 ? attendees : gapAnalysis.attendees
+      
+      // Proactive metadata defaulting to prevent bothering the user with dates, times, titles, or mode questions
+      const ts = meetingStartTime || Date.now()
+      const dateObj = new Date(ts)
+      
+      const defaultDate = dateObj.toLocaleDateString('en-IN', {
+        day: '2-digit',
+        month: 'long',
+        year: 'numeric',
+      })
+      
+      const startTimeStr = dateObj.toLocaleTimeString('en-US', {
+        hour: 'numeric',
+        minute: '2-digit',
+        hour12: true,
+      })
+      
+      let endTimeObj = new Date(ts + 30 * 60 * 1000) // default 30 mins
+      if (segments && segments.length > 0) {
+        const lastSeg = segments[segments.length - 1]
+        if (lastSeg.timestamp && lastSeg.timestamp > ts) {
+          endTimeObj = new Date(lastSeg.timestamp)
+        }
+      }
+      const endTimeStr = endTimeObj.toLocaleTimeString('en-US', {
+        hour: 'numeric',
+        minute: '2-digit',
+        hour12: true,
+      })
+      
+      const defaultTime = `${startTimeStr} - ${endTimeStr}`
+      const defaultTitle = `Project Sync - ${defaultDate}`
 
-      setRepairedAndSkipGaps(repairedTranscript, gapAnalysis)
-      setIsGenerating(true)
+      const missingSet = new Set(gapAnalysis.missingFields)
+      missingSet.delete('meetingTitle')
+      missingSet.delete('meetingDate')
+      missingSet.delete('meetingTime')
+      missingSet.delete('mode')
 
-      const mom = await streamGenerateMOM(
-        {
-          meetingTitle: gapAnalysis.meetingTitle || '',
-          meetingDate: gapAnalysis.meetingDate || '',
-          meetingTime: gapAnalysis.meetingTime || '',
-          mode: gapAnalysis.mode || '',
-          meetingRecording: gapAnalysis.meetingRecording || '',
-          attendees: mergedAttendees,
-          agenda: gapAnalysis.agenda,
-          transcript: repairedTranscript,
-          userAnswers: [],
-          meetingDurationMinutes,
-          meetingType,
-          template: getMOMTemplate(selectedTemplateId),
-        },
-        geminiApiKey,
-        msg => setStreamingMessage(msg),
-      )
+      const updatedGapAnalysis = { 
+        ...gapAnalysis, 
+        attendees: mergedAttendees,
+        meetingTitle: gapAnalysis.meetingTitle || defaultTitle,
+        meetingDate: gapAnalysis.meetingDate || defaultDate,
+        meetingTime: gapAnalysis.meetingTime || defaultTime,
+        mode: gapAnalysis.mode || 'Online',
+        missingFields: Array.from(missingSet),
+      }
 
-      setIsGenerating(false)
-      setStreamingMessage('')
+      // Build questions from gaps to auto-resolve
+      const { buildQuestionsFromGaps } = await import('../../store/momStore')
+      const initialQuestions = buildQuestionsFromGaps(updatedGapAnalysis)
 
-      const record = addGeneratedMOM(mom)
-      saveGeneratedMOMToCloud(record)
-        .then(result => {
-          if (result.status === 'synced') {
-            updateGeneratedMOMRecord(record.id, { cloudId: result.cloudId, cloudSyncStatus: 'synced', cloudSyncError: undefined })
-          } else {
-            updateGeneratedMOMRecord(record.id, { cloudSyncStatus: 'skipped', cloudSyncError: result.reason })
-          }
-        })
-        .catch(err => updateGeneratedMOMRecord(record.id, {
-          cloudSyncStatus: 'failed',
-          cloudSyncError: err instanceof Error ? err.message : String(err),
-        }))
+      let autoResolved: Record<string, string> = {}
+      if (initialQuestions.length > 0) {
+        setProcessing('Auto-resolving questions from transcript...')
+        autoResolved = await batchLookupGapFields(repairedTranscript, initialQuestions, geminiApiKey)
+      }
 
-      setGeneratedMOM(mom)
+      completeLayerOne(repairedTranscript, updatedGapAnalysis, autoResolved)
     } catch (err) {
-      setIsGenerating(false)
-      setStreamingMessage('')
       setProcessingError(err instanceof Error ? err.message : String(err))
     }
   }
@@ -277,7 +274,7 @@ export function TranscriptReview() {
             Resolve Speakers with AI
           </Button>
           <Button onClick={handleGenerateMOM} disabled={busy}>
-            {busy && !streamingMessage ? (
+            {busy ? (
               <Loader2 className="h-4 w-4 animate-spin" />
             ) : (
               <Wand2 className="h-4 w-4" />
@@ -287,18 +284,13 @@ export function TranscriptReview() {
         </div>
       </div>
 
-      {/* Status bar: repair → generation progress or error */}
+      {/* Status bar: repair progress or error */}
       {(busy || processingError) && (
         <div className="border-b border-border bg-background px-4 py-2 text-sm">
           {isProcessing ? (
             <span className="inline-flex items-center gap-2 text-muted-foreground">
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
               {processingMessage}
-            </span>
-          ) : isGenerating ? (
-            <span className="inline-flex items-center gap-2 text-muted-foreground">
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              {streamingMessage || 'Generating MOM...'}
             </span>
           ) : processingError ? (
             <span className="text-destructive">{processingError}</span>

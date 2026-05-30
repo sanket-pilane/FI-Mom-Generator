@@ -123,7 +123,7 @@ export function SetupModal({ open, onOpenChange, onStart, initialAttendees = [] 
       setJoinLink('')
       setParticipantsCount(null)
       setTopic('')
-      
+
       // Reset to default attendees (with user profile auto-injection)
       initializeAttendeesList()
       return
@@ -257,7 +257,7 @@ export function SetupModal({ open, onOpenChange, onStart, initialAttendees = [] 
   useEffect(() => {
     if (open) {
       setTopic('')
-      
+
       // 1. Get profile (either from AuthStore or Settings fallback)
       let profileName = settings.userProfile?.name || ''
       let profileEmail = settings.userProfile?.email || ''
@@ -414,7 +414,7 @@ export function SetupModal({ open, onOpenChange, onStart, initialAttendees = [] 
                 <Users size={12} className="text-primary" />
               </div>
               Quick Setup
-              <span className="text-muted-foreground/50 font-normal text-[11px] ml-auto">for best accuracy</span>
+
             </DialogTitle>
           </DialogHeader>
 

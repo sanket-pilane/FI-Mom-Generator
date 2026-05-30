@@ -52,6 +52,12 @@ export interface MOMMetadata {
   attendees: MOMAttendee[]
 }
 
+export interface MOMRequirement {
+  id: string
+  requirement: string
+  priority: 'High' | 'Medium' | 'Low'
+}
+
 export interface GeneratedMOM {
   metadata: MOMMetadata
   executive_summary: string
@@ -64,6 +70,7 @@ export interface GeneratedMOM {
   next_meeting: string | null
   low_confidence_items: MOMLowConfidenceItem[]
   clarification_questions: MOMClarificationQuestion[]
+  requirements_captured?: MOMRequirement[]
 }
 
 export function formatMOMAsText(mom: GeneratedMOM | null | undefined): string {

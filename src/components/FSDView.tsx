@@ -628,7 +628,7 @@ export function FSDView() {
               <span className="h-3 w-3 rounded-full bg-red-500/70" />
               <span className="h-3 w-3 rounded-full bg-amber-500/70" />
               <span className="h-3 w-3 rounded-full bg-emerald-500/70" />
-              <span className="ml-3 text-xs font-medium text-zinc-400">fsd-generator</span>
+              <span className="ml-3 text-xs font-medium text-zinc-400">brd-generator</span>
               {hasSuccess && (
                 <span className="ml-auto rounded-full bg-emerald-500/20 px-2 py-0.5 text-[10px] font-medium text-emerald-400">
                   done

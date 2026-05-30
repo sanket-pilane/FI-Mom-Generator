@@ -411,7 +411,7 @@ function safeParseFSD(raw: string): Record<string, unknown> {
   }
 }
 
-function buildFSDUserPrompt(
+export function buildFSDUserPrompt(
   transcript: string,
   ctx: BAContext,
   acceptedRequirements: CapturedRequirement[],
@@ -605,7 +605,7 @@ Return JSON with ONLY these keys:
 Rules: entities >= 5, workflow.stages >= 4, workflow.nextActionRules >= 5, scenarios >= 6, integrationInventory >= 3.`
 }
 
-function buildFSDStage3Prompt(transcript: string, ctx: BAContext, stage1: Record<string, unknown>, stage2: Record<string, unknown>, today: string): string {
+function buildFSDStage3Prompt(transcript: string, ctx: BAContext, _stage1: Record<string, unknown>, stage2: Record<string, unknown>, today: string): string {
   const scenarioIds = Array.isArray(stage2.scenarios)
     ? (stage2.scenarios as Array<Record<string, unknown>>).map(s => s.id).join(', ')
     : 'S1-S6'

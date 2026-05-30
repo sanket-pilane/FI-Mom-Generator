@@ -18,18 +18,24 @@ export interface ScheduledMeeting {
   attendees: ScheduledMeetingAttendee[]
   synced: boolean
   createdAt: number
+  // Extended fields
+  durationMinutes?: number
+  agenda?: string
+  status?: 'Upcoming' | 'In Progress' | 'Completed' | 'Cancelled'
 }
 
 interface ScheduledMeetingState {
   meetings: ScheduledMeeting[]
   lastFetchedAt: number | null
   addMeeting: (payload: Omit<ScheduledMeeting, 'id' | 'synced' | 'createdAt'>) => string | null
-  removeMeeting: (id: string) => void
+  removeMeeting: (id: string) => Promise<void> | void
+  updateMeeting: (id: string, payload: Partial<Omit<ScheduledMeeting, 'id' | 'synced' | 'createdAt'>>) => void
   markSynced: (id: string) => void
   clearPast: () => void
   setMeetings: (meetings: ScheduledMeeting[]) => void
   syncToSupabase: (userId: string) => Promise<void>
   fetchFromSupabase: (userId: string) => Promise<void>
+  clearScheduledMeetings: () => void
 }
 
 const TABLE_NAME = 'scheduled_meetings'
@@ -40,6 +46,46 @@ function isTodayOrFuture(isoStr: string): boolean {
   // Consider meetings from today (start of day) and forward
   const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate())
   return d >= startOfToday
+}
+
+function deduplicateMeetings(list: ScheduledMeeting[]): ScheduledMeeting[] {
+  const result: ScheduledMeeting[] = []
+  
+  for (const item of list) {
+    const itemTime = new Date(item.startTime).getTime()
+    const duplicateIdx = result.findIndex(r => {
+      // 1. Same id
+      if (r.id === item.id) return true
+      
+      // 2. Loose match (same title or link within 30 mins)
+      const rTime = new Date(r.startTime).getTime()
+      const timeDiffMin = Math.abs(itemTime - rTime) / (1000 * 60)
+      
+      const isSameLink = r.meetingLink && item.meetingLink && 
+                         (r.meetingLink.trim().toLowerCase().replace(/\/$/, '') === 
+                          item.meetingLink.trim().toLowerCase().replace(/\/$/, ''))
+      
+      const isSameTitle = r.title.trim().toLowerCase() === item.title.trim().toLowerCase()
+      
+      return (isSameLink || isSameTitle) && timeDiffMin < 30
+    })
+    
+    if (duplicateIdx !== -1) {
+      const existing = result[duplicateIdx]
+      // Merge values, preferring synced or newer info
+      result[duplicateIdx] = {
+        ...existing,
+        ...item,
+        id: existing.synced ? existing.id : item.id, // Prefer the synced ID if available
+        synced: existing.synced || item.synced,
+        attendees: Array.from(new Map([...existing.attendees, ...item.attendees].map(a => [a.email?.toLowerCase() || a.name.toLowerCase(), a])).values())
+      }
+    } else {
+      result.push(item)
+    }
+  }
+  
+  return result
 }
 
 export const useScheduledMeetingStore = create<ScheduledMeetingState>()(
@@ -106,7 +152,6 @@ export const useScheduledMeetingStore = create<ScheduledMeetingState>()(
           
           set({
             meetings: updatedMeetings
-              .filter(m => isTodayOrFuture(m.startTime))
               .sort((a, b) => new Date(a.startTime).getTime() - new Date(b.startTime).getTime())
           })
           
@@ -122,14 +167,36 @@ export const useScheduledMeetingStore = create<ScheduledMeetingState>()(
         }
         set(state => ({
           meetings: [meeting, ...state.meetings]
-            .filter(m => isTodayOrFuture(m.startTime))
             .sort((a, b) => new Date(a.startTime).getTime() - new Date(b.startTime).getTime())
         }))
         return id
       },
 
-      removeMeeting: (id) => set(state => ({
-        meetings: state.meetings.filter(m => m.id !== id)
+      removeMeeting: async (id) => {
+        set(state => ({
+          meetings: state.meetings.filter(m => m.id !== id)
+        }))
+
+        if (isSupabaseConfigured) {
+          try {
+            const { error } = await supabase
+              .from(TABLE_NAME)
+              .delete()
+              .eq('id', id)
+            
+            if (error) {
+              console.warn('[ScheduledMeetings] Delete error:', error.message)
+            }
+          } catch (err) {
+            console.warn('[ScheduledMeetings] Delete exception:', err)
+          }
+        }
+      },
+
+      updateMeeting: (id, payload) => set(state => ({
+        meetings: state.meetings.map(m =>
+          m.id === id ? { ...m, ...payload, synced: false } : m
+        ).sort((a, b) => new Date(a.startTime).getTime() - new Date(b.startTime).getTime())
       })),
 
       markSynced: (id) => set(state => ({
@@ -142,7 +209,7 @@ export const useScheduledMeetingStore = create<ScheduledMeetingState>()(
         meetings: state.meetings.filter(m => isTodayOrFuture(m.startTime))
       })),
 
-      setMeetings: (meetings) => set({ meetings }),
+      setMeetings: (meetings) => set({ meetings: deduplicateMeetings(meetings) }),
 
       syncToSupabase: async (userId: string) => {
         if (!isSupabaseConfigured) return
@@ -206,15 +273,8 @@ export const useScheduledMeetingStore = create<ScheduledMeetingState>()(
               createdAt: new Date(row.created_at).getTime(),
             }))
 
-            // Merge with local, preferring newer
-            const localMap = new Map(get().meetings.map(m => [`${m.meetingLink}|${m.startTime}`, m]))
-            for (const cloud of mapped) {
-              const key = `${cloud.meetingLink}|${cloud.startTime}`
-              if (!localMap.has(key)) {
-                localMap.set(key, cloud)
-              }
-            }
-            const merged = Array.from(localMap.values())
+            // Merge with local and deduplicate
+            const merged = deduplicateMeetings([...get().meetings, ...mapped])
               .filter(m => isTodayOrFuture(m.startTime))
               .sort((a, b) => new Date(a.startTime).getTime() - new Date(b.startTime).getTime())
 
@@ -224,6 +284,8 @@ export const useScheduledMeetingStore = create<ScheduledMeetingState>()(
           console.warn('[ScheduledMeetings] Fetch exception:', err)
         }
       },
+
+      clearScheduledMeetings: () => set({ meetings: [], lastFetchedAt: null }),
     }),
     { name: 'mom-ai-scheduled-meetings' }
   )

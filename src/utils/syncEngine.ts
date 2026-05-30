@@ -1,9 +1,12 @@
 import { useMeetingStore } from '../store/meetingStore'
 import { useMOMArchiveStore } from '../store/momArchiveStore'
 import { useFSDArchiveStore } from '../store/fsdArchiveStore'
-import { saveMeetingToCloud } from './cloudMeetings'
-import { saveGeneratedMOMToCloud } from './cloudMoms'
-import { saveFSDToCloud } from './cloudFsds'
+import { useSyncStore } from '../store/syncStore'
+import { saveMeetingToCloud, fetchCloudMeetings } from './cloudMeetings'
+import { saveGeneratedMOMToCloud, fetchCloudMOMs } from './cloudMoms'
+import { saveFSDToCloud, fetchCloudFSDs } from './cloudFsds'
+import { useScheduledMeetingStore } from '../store/scheduledMeetingStore'
+import { supabase } from '../lib/supabase'
 
 let isSyncing = false
 
@@ -11,10 +14,27 @@ export async function triggerSync() {
   if (isSyncing) return
   if (!navigator.onLine) return
 
+  // Prevent sync run if there's no authenticated session yet
+  let userId = ''
+  try {
+    const { data: { user } } = await supabase.auth.getUser()
+    if (!user) {
+      console.log('[SyncEngine] No authenticated user session, skipping sync.')
+      return
+    }
+    userId = user.id
+  } catch (err) {
+    console.warn('[SyncEngine] Failed to retrieve user session, skipping sync:', err)
+    return
+  }
+
   isSyncing = true
-  console.log('[SyncEngine] Starting offline sync check...')
+  useSyncStore.getState().setSyncing(true)
+  console.log('[SyncEngine] Starting synchronization cycle (Push & Pull)...')
 
   try {
+    // ─── PART 1: PUSH LOCAL CHANGES TO CLOUD ───
+    
     // 1. Sync Meetings
     const meetings = useMeetingStore.getState().meetings
     const failedMeetings = meetings.filter(
@@ -110,8 +130,59 @@ export async function triggerSync() {
         })
       }
     }
+
+    // 4. Sync Scheduled Meetings
+    try {
+      console.log('[SyncEngine] Syncing scheduled meetings to cloud...')
+      await useScheduledMeetingStore.getState().syncToSupabase(userId)
+    } catch (err) {
+      console.error('[SyncEngine] Failed syncing scheduled meetings:', err)
+    }
+
+    // ─── PART 2: PULL REMOTE RECORDS FROM CLOUD TO CLIENT ───
+    console.log('[SyncEngine] Pulling fresh meetings, MOMs, FSDs, and scheduled meetings from Supabase cloud...')
+    
+    try {
+      const fetchedMeetings = await fetchCloudMeetings()
+      if (fetchedMeetings && fetchedMeetings.length > 0) {
+        useMeetingStore.getState().upsertMeetings(fetchedMeetings)
+        console.log(`[SyncEngine] Upserted ${fetchedMeetings.length} meetings from cloud.`)
+      }
+    } catch (err) {
+      console.error('[SyncEngine] Failed pulling meetings:', err)
+    }
+
+    try {
+      await useScheduledMeetingStore.getState().fetchFromSupabase(userId)
+      console.log('[SyncEngine] Pulled scheduled meetings from cloud.')
+    } catch (err) {
+      console.error('[SyncEngine] Failed pulling scheduled meetings:', err)
+    }
+
+    try {
+      const fetchedMoms = await fetchCloudMOMs()
+      if (fetchedMoms && fetchedMoms.length > 0) {
+        useMOMArchiveStore.getState().upsertGeneratedMOMs(fetchedMoms)
+        console.log(`[SyncEngine] Upserted ${fetchedMoms.length} MOMs from cloud.`)
+      }
+    } catch (err) {
+      console.error('[SyncEngine] Failed pulling MOMs:', err)
+    }
+
+    try {
+      const fetchedFsds = await fetchCloudFSDs()
+      if (fetchedFsds && fetchedFsds.length > 0) {
+        useFSDArchiveStore.getState().upsertFSDs(fetchedFsds)
+        console.log(`[SyncEngine] Upserted ${fetchedFsds.length} FSDs from cloud.`)
+      }
+    } catch (err) {
+      console.error('[SyncEngine] Failed pulling FSDs:', err)
+    }
+
+    useSyncStore.getState().setLastSynced(Date.now())
   } finally {
     isSyncing = false
+    useSyncStore.getState().setSyncing(false)
   }
 }
 

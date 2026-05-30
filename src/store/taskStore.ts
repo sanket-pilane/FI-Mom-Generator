@@ -25,6 +25,7 @@ interface TaskState {
   reorderTask: (id: string, targetStatus: TaskStatus, targetIndex: number) => void
   clearCompleted: () => void
   cleanupOldTasks: () => void
+  clearTasks: () => void
 }
 
 export const useTaskStore = create<TaskState>()(
@@ -32,18 +33,25 @@ export const useTaskStore = create<TaskState>()(
     (set) => ({
       tasks: [],
       
-      addTask: (task) => set((state) => ({
-        tasks: [
-          {
-            ...task,
-            id: crypto.randomUUID(),
-            createdAt: Date.now(),
-            status: 'todo',
-            order: getTopOrder(state.tasks, 'todo'),
-          },
-          ...state.tasks
-        ]
-      })),
+      addTask: (task) => set((state) => {
+        const isDuplicate = state.tasks.some(
+          t => t.title.toLowerCase().trim() === task.title.toLowerCase().trim() && t.meetingId === task.meetingId
+        )
+        if (isDuplicate) return state
+
+        return {
+          tasks: [
+            {
+              ...task,
+              id: crypto.randomUUID(),
+              createdAt: Date.now(),
+              status: 'todo',
+              order: getTopOrder(state.tasks, 'todo'),
+            },
+            ...state.tasks
+          ]
+        }
+      }),
 
       updateTask: (id, updates) => set((state) => ({
         tasks: state.tasks.map((t) => (t.id === id ? { ...t, ...updates } : t))
@@ -130,6 +138,8 @@ export const useTaskStore = create<TaskState>()(
           )
         }
       }),
+
+      clearTasks: () => set({ tasks: [] }),
     }),
     {
       name: 'mom-ai-tasks',

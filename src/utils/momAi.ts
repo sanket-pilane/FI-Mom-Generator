@@ -298,6 +298,15 @@ function normalizeGapAnalysis(value: any): GapAnalysis {
     extractedPoints: normalizeList(value?.extractedPoints),
     extractedDecisions: normalizeList(value?.extractedDecisions),
     extractedActionItems: normalizeList(value?.extractedActionItems),
+    contextQuestions: Array.isArray(value?.contextQuestions)
+      ? value.contextQuestions.map((q: any) => ({
+          id: stringValue(q?.id),
+          field: stringValue(q?.field) || 'context',
+          question: stringValue(q?.question),
+          quickReplies: normalizeList(q?.quickReplies),
+          allowSkip: q?.allowSkip !== false,
+        })).filter((q: any) => q.question)
+      : [],
   }
 }
 
@@ -357,6 +366,13 @@ function normalizeGeneratedMOM(value: any): GeneratedMOM {
           question: stringValue(q?.question),
           context: stringValue(q?.context),
         })).filter((q: any) => q.question)
+      : [],
+    requirements_captured: Array.isArray(value?.requirements_captured)
+      ? value.requirements_captured.map((req: any) => ({
+          id: stringValue(req?.id) || crypto.randomUUID(),
+          requirement: stringValue(req?.requirement),
+          priority: normalizePriority(req?.priority),
+        })).filter((req: any) => req.requirement)
       : [],
   }
 }

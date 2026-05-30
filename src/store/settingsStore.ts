@@ -3,7 +3,7 @@ import { persist } from 'zustand/middleware'
 
 interface Attendee { name: string; role: string }
 
-export type AppTheme = 'light' | 'dark' | 'purple'
+export type AppTheme = 'light' | 'dark' | 'purple' | 'meeting360'
 export type LLMProvider = 'gemini' | 'groq'
 
 export interface SheetsIntegrationConfig {

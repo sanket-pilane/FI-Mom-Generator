@@ -44,6 +44,7 @@ const themes: Array<{ value: AppTheme; label: string; description: string }> = [
   { value: 'light', label: 'Light', description: 'Clean daytime workspace' },
   { value: 'dark', label: 'Dark', description: 'Slate meeting tool palette' },
   { value: 'purple', label: 'Purple Pro', description: 'Dark with stronger violet accents' },
+  { value: 'meeting360', label: 'Meeting360', description: 'Official navy blue brand palette' },
 ]
 
 export default function SettingsPage() {

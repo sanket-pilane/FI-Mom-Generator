@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react'
-import { Bot, Send, Sparkles } from 'lucide-react'
+import { Bot, Send, Sparkles, Mic, MicOff } from 'lucide-react'
+import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { ScrollArea } from '@/components/ui/scroll-area'
@@ -28,7 +29,61 @@ export function MeetingAiPanel({ open, onOpenChange }: Props) {
   const [messages, setMessages] = useState<ChatMessage[]>([])
   const [loadingChat, setLoadingChat] = useState(false)
   const [waitingForFirstToken, setWaitingForFirstToken] = useState(false)
+  const [isListening, setIsListening] = useState(false)
   const scrollRef = useRef<HTMLDivElement>(null)
+
+  const toggleDictation = () => {
+    const SpeechRecognition = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition
+    if (!SpeechRecognition) {
+      toast.error('Speech recognition not supported in this browser.')
+      return
+    }
+
+    if (isListening) {
+      if ((window as any)._activeRecognition) {
+        try {
+          (window as any)._activeRecognition.stop()
+        } catch (e) {
+          console.error(e)
+        }
+      }
+      setIsListening(false)
+      return
+    }
+
+    const recognition = new SpeechRecognition()
+    recognition.continuous = false
+    recognition.interimResults = false
+    recognition.lang = 'en-US'
+
+    recognition.onstart = () => {
+      setIsListening(true)
+      toast.info('Listening for your voice...', { duration: 2000 })
+    }
+
+    recognition.onerror = (e: any) => {
+      console.error('Speech recognition error:', e)
+      setIsListening(false)
+      toast.error('Voice dictation failed. Try again.')
+    }
+
+    recognition.onend = () => {
+      setIsListening(false)
+    }
+
+    recognition.onresult = (event: any) => {
+      const resultText = event.results[0][0].transcript
+      if (resultText) {
+        setQuestion(prev => {
+          const spacing = prev ? ' ' : ''
+          return prev + spacing + resultText
+        })
+      }
+    }
+
+    (window as any)._activeRecognition = recognition
+    recognition.start()
+  }
 
   const handleAsk = async (override?: string) => {
     const prompt = (override ?? question).trim()
@@ -147,7 +202,19 @@ export function MeetingAiPanel({ open, onOpenChange }: Props) {
               onChange={event => setQuestion(event.target.value)}
               placeholder="Ask meeting AI..."
               className="min-w-0"
+              disabled={loadingChat}
             />
+            <Button
+              type="button"
+              size="icon-lg"
+              variant={isListening ? 'destructive' : 'outline'}
+              onClick={toggleDictation}
+              disabled={loadingChat}
+              title={isListening ? 'Stop listening' : 'Dictate question with voice'}
+              className={`shrink-0 transition-all ${isListening ? 'animate-pulse' : ''}`}
+            >
+              {isListening ? <MicOff className="h-4 w-4 animate-pulse" /> : <Mic className="h-4 w-4 text-primary" />}
+            </Button>
             <Button
               type="submit"
               size="icon-lg"

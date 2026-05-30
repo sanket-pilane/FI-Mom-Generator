@@ -10,6 +10,7 @@
     "core:window:allow-start-dragging",
     "dialog:allow-save",
     "dialog:allow-open",
+    "dialog:allow-ask",
     "fs:allow-write-text-file",
     "deep-link:default",
     "notification:default",

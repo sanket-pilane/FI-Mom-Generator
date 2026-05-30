@@ -13,6 +13,7 @@ export interface ThreadLink {
   id: string
   source: string // node ID
   target: string // node ID
+  label?: string // custom label
 }
 
 export interface MeetingThread {
@@ -36,7 +37,9 @@ interface ThreadState {
   deleteNode: (threadId: string, nodeId: string) => void
   addLink: (threadId: string, source: string, target: string) => void
   deleteLink: (threadId: string, linkId: string) => void
+  updateLinkLabel: (threadId: string, linkId: string, label: string) => void
   setActiveThreadId: (id: string | null) => void
+  clearThreads: () => void
 }
 
 export const useThreadStore = create<ThreadState>()(
@@ -139,7 +142,20 @@ export const useThreadStore = create<ThreadState>()(
         })
       })),
 
+      updateLinkLabel: (threadId, linkId, label) => set(state => ({
+        threads: state.threads.map(t => {
+          if (t.id !== threadId) return t
+          return {
+            ...t,
+            links: t.links.map(l => l.id === linkId ? { ...l, label } : l),
+            updatedAt: Date.now(),
+          }
+        })
+      })),
+
       setActiveThreadId: (id) => set({ activeThreadId: id }),
+
+      clearThreads: () => set({ threads: [], activeThreadId: null }),
     }),
     { name: 'mom-ai-meeting-threads' }
   )

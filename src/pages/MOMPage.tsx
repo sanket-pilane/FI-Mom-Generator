@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Check, ClipboardList, FileText, RotateCcw } from 'lucide-react'
+import { ClipboardList, FileText, RotateCcw, ArrowLeft } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { PremiumSelect } from '../components/ui/premium-select'
 import { useMOMStore, MOM_STEPS, type MOMStep } from '../store/momStore'
@@ -23,9 +23,11 @@ const stepLabels: Record<MOMStep, string> = {
 
 interface Props {
   onStartNewMOM: () => void
+  setView?: (view: any) => void
+  initialTab?: PageTab
 }
 
-export default function MOMPage({ onStartNewMOM }: Props) {
+export default function MOMPage({ onStartNewMOM, setView, initialTab = 'mom' }: Props) {
   const currentStep = useMOMStore(s => s.currentStep)
   const transcriptText = useMOMStore(s => s.transcriptText)
   const workflowStartedAt = useMOMStore(s => s.workflowStartedAt)
@@ -41,7 +43,13 @@ export default function MOMPage({ onStartNewMOM }: Props) {
   const setSelectedTemplateId = useMOMTemplateStore(s => s.setSelectedTemplateId)
 
   const isBAMode = meetingType === 'requirement_gathering'
-  const [activeTab, setActiveTab] = useState<PageTab>('mom')
+  const [activeTab, setActiveTab] = useState<PageTab>(initialTab)
+
+  useEffect(() => {
+    if (initialTab) {
+      setActiveTab(initialTab)
+    }
+  }, [initialTab])
 
   const [showResumeBanner] = useState(() => {
     const { transcriptText: t, currentStep: s, gapAnalysis: g } = useMOMStore.getState()
@@ -59,6 +67,15 @@ export default function MOMPage({ onStartNewMOM }: Props) {
     <div className="page-shell flex h-full min-h-0 flex-col">
       <div className="glass shrink-0 border-b border-border/50 px-4 py-3">
         <div className="flex items-center gap-2.5">
+          {setView && (
+            <button
+              onClick={() => setView('history')}
+              className="p-1 rounded-lg border border-black/10 dark:border-white/10 hover:bg-black/5 dark:hover:bg-white/5 text-muted-foreground hover:text-foreground transition-all mr-1"
+              title="Go back to History"
+            >
+              <ArrowLeft className="h-4 w-4" />
+            </button>
+          )}
           <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-violet-500/10 text-violet-600 dark:bg-violet-500/20 dark:text-violet-400">
             <ClipboardList className="h-3.5 w-3.5" />
           </div>
@@ -80,7 +97,7 @@ export default function MOMPage({ onStartNewMOM }: Props) {
                 className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${activeTab === 'fsd' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'}`}
               >
                 <FileText className="h-3 w-3" />
-                FSD
+                BRD
               </button>
             </div>
           )}
@@ -88,39 +105,65 @@ export default function MOMPage({ onStartNewMOM }: Props) {
 
         {/* MOM step nav — only shown on MOM tab */}
         {activeTab === 'mom' && (
-          <div className="relative mt-3 flex flex-wrap items-center gap-2.5">
-            <div className="absolute left-0 top-1/2 h-0.5 w-[300px] -translate-y-1/2 bg-muted-foreground/20 hidden md:block" />
-            {MOM_STEPS.map((step, index) => {
-              const active = currentStep === step
-              const unlocked = index <= maxStepIndex
-              const completed = index < maxStepIndex
-              return (
-                <Button
-                  key={step}
-                  variant={active ? 'default' : 'outline'}
-                  size="sm"
-                  disabled={!unlocked}
-                  onClick={() => goToStep(step)}
-                  className={`relative z-10 gap-1.5 transition-all duration-300 ${active ? 'shadow-soft shadow-hover-lift scale-105 bg-primary text-primary-foreground' : 'border-border/60 bg-card/60'}`}
+          <div className="relative mt-4 flex flex-wrap items-center gap-4">
+            <div className="relative flex flex-wrap items-center gap-6 md:gap-8">
+              {MOM_STEPS.map((step, index) => {
+                const active = currentStep === step
+                const unlocked = index <= maxStepIndex
+                const completed = index < maxStepIndex
+                const isStepThree = index === 2
+
+                return (
+                  <div key={step} className="flex flex-col items-center gap-1">
+                    <button
+                      type="button"
+                      disabled={!unlocked}
+                      onClick={() => goToStep(step)}
+                      className={`relative z-10 flex h-8 items-center gap-2 rounded-xl px-3.5 py-1 text-xs font-semibold transition-all duration-300 ${
+                        active
+                          ? isStepThree
+                            ? 'bg-gradient-to-r from-violet-600 to-indigo-600 text-white shadow-[0_0_15px_rgba(139,92,246,0.5)] scale-105'
+                            : 'bg-primary text-primary-foreground shadow-md scale-105'
+                          : completed
+                          ? 'border border-teal-500 bg-teal-500/10 text-teal-600 dark:text-teal-400'
+                          : 'border border-border bg-card/60 text-muted-foreground hover:text-foreground'
+                      }`}
+                    >
+                      <span
+                        className={`flex h-4 w-4 items-center justify-center rounded-full text-[9px] font-bold ${
+                          completed
+                            ? 'bg-teal-500 text-white'
+                            : active
+                            ? 'bg-white/20 text-current'
+                            : 'bg-muted text-muted-foreground'
+                        }`}
+                      >
+                        {completed ? '✓' : index + 1}
+                      </span>
+                      <span>{stepLabels[step]}</span>
+                    </button>
+                    <span className="text-[10px] font-medium text-muted-foreground/75 tracking-wide">
+                      Step {index + 1}
+                    </span>
+                  </div>
+                )
+              })}
+            </div>
+            <div className="ml-auto flex items-center">
+              <div className="flex items-center gap-2 rounded-xl border border-border bg-card px-3 py-1.5 shadow-sm text-xs font-medium text-foreground">
+                <FileText className="h-3.5 w-3.5 text-violet-500 shrink-0" />
+                <span className="text-muted-foreground mr-1">Template:</span>
+                <PremiumSelect
+                  value={selectedTemplateId}
+                  onChange={event => setSelectedTemplateId(event.target.value)}
+                  title="MOM template"
+                  className="h-5 bg-transparent border-none text-xs font-semibold p-0 focus:ring-0 focus:outline-none cursor-pointer"
                 >
-                  <span className={`flex h-5 w-5 items-center justify-center rounded-full border border-current text-[11px] ${completed ? 'bg-primary/20 text-primary border-primary' : ''}`}>
-                    {completed ? <Check className="h-3 w-3" /> : index + 1}
-                  </span>
-                  {stepLabels[step]}
-                </Button>
-              )
-            })}
-            <div className="ml-auto">
-              <PremiumSelect
-                value={selectedTemplateId}
-                onChange={event => setSelectedTemplateId(event.target.value)}
-                title="MOM template"
-                className="h-8 text-xs font-semibold"
-              >
-                {MOM_TEMPLATES.map(template => (
-                  <option key={template.id} value={template.id}>{template.name}</option>
-                ))}
-              </PremiumSelect>
+                  {MOM_TEMPLATES.map(template => (
+                    <option key={template.id} value={template.id}>{template.name}</option>
+                  ))}
+                </PremiumSelect>
+              </div>
             </div>
           </div>
         )}

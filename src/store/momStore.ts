@@ -43,6 +43,13 @@ export interface GapAnalysis {
   extractedPoints: string[]
   extractedDecisions: string[]
   extractedActionItems: string[]
+  contextQuestions?: Array<{
+    id: string
+    field: string
+    question: string
+    quickReplies?: string[]
+    allowSkip?: boolean
+  }>
 }
 
 const EMPTY_GAP_ANALYSIS: GapAnalysis = {
@@ -58,6 +65,7 @@ const EMPTY_GAP_ANALYSIS: GapAnalysis = {
   extractedPoints: [],
   extractedDecisions: [],
   extractedActionItems: [],
+  contextQuestions: [],
 }
 
 interface MOMState {
@@ -359,52 +367,45 @@ export function buildQuestionsFromGaps(gapAnalysis: GapAnalysis) {
   const missing = new Set(gapAnalysis.missingFields)
   const questions: GapQuestion[] = []
 
-  if (missing.has('meetingTitle')) {
+  // Metadata: only ask if explicitly missing AND not extracted by AI
+  if (missing.has('meetingTitle') && !gapAnalysis.meetingTitle) {
     questions.push(createQuestion('meetingTitle', 'meetingTitle', 'What should the meeting title be?'))
   }
-  if (missing.has('meetingDate')) {
+  if (missing.has('meetingDate') && !gapAnalysis.meetingDate) {
     questions.push(createQuestion('meetingDate', 'meetingDate', 'What was the date of this meeting?'))
   }
-  if (missing.has('meetingTime')) {
+  if (missing.has('meetingTime') && !gapAnalysis.meetingTime) {
     questions.push(createQuestion('meetingTime', 'meetingTime', 'What time did the meeting start and end?'))
   }
-  if (missing.has('mode')) {
+  if (missing.has('mode') && !gapAnalysis.mode) {
     questions.push(createQuestion('mode', 'mode', 'Was this an online or in-person meeting?', ['Online', 'Offline', 'Hybrid']))
   }
-  if (missing.has('meetingRecording')) {
+  if (missing.has('meetingRecording') && !gapAnalysis.meetingRecording) {
     questions.push(createQuestion('meetingRecording', 'meetingRecording', 'Do you have a recording link to attach? (you can skip this)', [], true))
   }
 
-  gapAnalysis.attendees
-    .filter(attendee => !attendee.role.trim())
-    .forEach(attendee => {
-      questions.push(createQuestion(
-        `attendee-role-${slugify(attendee.name)}`,
-        'attendees',
-        `I see ${attendee.name} attended. What is their role? (e.g. Client, Vendor, Project Lead)`,
-        ['Client', 'Vendor', 'Project Lead'],
-        true
-      ))
-    })
-
+  // Attendees: only ask if we have zero attendees
   if (missing.has('attendees') && gapAnalysis.attendees.length === 0) {
     questions.push(createQuestion('attendees', 'attendees', 'Who attended the meeting, and what were their roles?'))
   }
 
-  if (missing.has('agenda')) {
-    const agendaText = gapAnalysis.agenda.length ? gapAnalysis.agenda.join(', ') : 'no clear agenda items'
-    questions.push(createQuestion('agenda', 'agenda', `I identified these agenda items: ${agendaText}. Should I add, remove, or change any?`, ['Yes', 'No'], true))
+  // Agenda: only ask if we have zero agenda items
+  if (missing.has('agenda') && gapAnalysis.agenda.length === 0) {
+    questions.push(createQuestion('agenda', 'agenda', 'What was the main agenda/objective of the meeting?'))
   }
 
-  if (missing.has('actionItems')) {
-    const actionItems = gapAnalysis.extractedActionItems.length ? gapAnalysis.extractedActionItems : ['the pending action item']
-    actionItems.forEach((task, index) => {
-      questions.push(createQuestion(`action-owner-${index}`, 'actionItems', `For the action '${task}', who is the owner?`, [], true))
-      questions.push(createQuestion(`action-priority-${index}`, 'actionPriority', `What priority is '${task}'? High / Medium / Low`, ['High', 'Medium', 'Low'], true))
+  // Add deep AI-detected context questions (unassigned owners, unclear decisions, open requirements)
+  if (gapAnalysis.contextQuestions && Array.isArray(gapAnalysis.contextQuestions)) {
+    gapAnalysis.contextQuestions.forEach((cq) => {
+      questions.push(createQuestion(
+        cq.id || `context-${slugify(cq.question.slice(0, 15))}`,
+        cq.field || 'context',
+        cq.question,
+        cq.quickReplies || [],
+        cq.allowSkip !== false
+      ))
     })
   }
-
-  questions.push(createQuestion('nextMeetingDate', 'nextMeetingDate', 'Was a next meeting date mentioned or decided?', ['Yes', 'No'], true))
 
   return questions
 }

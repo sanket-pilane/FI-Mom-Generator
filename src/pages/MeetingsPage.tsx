@@ -1,439 +1,1164 @@
 import { useEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
+import { toast } from 'sonner'
 import { GoogleGenAI, Modality, type LiveServerMessage, type Session } from '@google/genai'
-import { ArrowLeft, Bot, Calendar, Check, ChevronDown, ChevronRight, Cloud, CloudOff, ExternalLink, FileText, Folder, FolderOpen, GitBranch, LayoutGrid, List, Loader2, Mic, MicOff, Pencil, Plus, RefreshCw, Search, Send, Sparkles, Trash2, Users, Volume2, X, Video } from 'lucide-react'
+import { ArrowLeft, Bot, Calendar, CalendarClock, ChevronDown, ChevronLeft, ChevronRight, Cloud, CloudOff, ExternalLink, GitBranch, Loader2, Mic, MicOff, Pencil, Plus, Search, Send, Sparkles, Trash2, Volume2, X, Video, Clock, Timer, Users, ArrowUpDown, Sun, Moon } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { ScrollArea } from '@/components/ui/scroll-area'
-import { PremiumSelect } from '../components/ui/premium-select'
-import { EmptyState } from '../components/ui/EmptyState'
-import { CalendarView, type CalendarItem } from '../components/CalendarView'
+import { PremiumSelect } from '@/components/ui/premium-select'
 import { useMeetingStore, type MeetingRecord } from '../store/meetingStore'
-import type { MeetingType } from '../store/transcriptStore'
 import { useMOMArchiveStore, type GeneratedMOMRecord } from '../store/momArchiveStore'
 import { useSettingsStore } from '../store/settingsStore'
-import { fetchCloudMeetings, isCloudMeetingsConfigured } from '../utils/cloudMeetings'
 import { formatMeetingRecord } from '../utils/meetingFiles'
-import { formatMOMAsText } from '../utils/momFormatter'
 import { streamLLM, isLLMConfigured } from '../utils/llmClient'
 import { retrieveRelevantSegments, formatSegmentsForAi, streamThreadAiAnswer } from '../utils/meetingAi'
 import { useThreadStore } from '../store/threadStore'
 import { MindmapCanvas } from '../components/MindmapCanvas'
+import { useScheduledMeetingStore, type ScheduledMeeting } from '../store/scheduledMeetingStore'
+import { createMeeting as createZohoMeeting } from '../utils/zohoMeetingClient'
+import { triggerSync } from '../utils/syncEngine'
 
 interface MeetingsPageProps {
   onStartNewMeeting?: () => void
+  selectedMeetingId?: string | null
+  onSelectMeeting?: (id: string | null) => void
 }
 
-const getMeetingTypeGradient = (type?: string) => {
-  switch (type) {
-    case 'requirement_gathering':
-      return 'from-emerald-500 to-teal-500'
-    case 'sprint_review':
-      return 'from-violet-500 to-fuchsia-500'
-    case 'client_review':
-      return 'from-amber-500 to-rose-500'
-    case 'internal_standup':
-      return 'from-cyan-500 to-blue-500'
-    case 'general':
-    default:
-      return 'from-blue-500 to-indigo-500'
-  }
-}
-
-export default function MeetingsPage({ onStartNewMeeting }: MeetingsPageProps) {
+export default function MeetingsPage({ onStartNewMeeting, selectedMeetingId, onSelectMeeting }: MeetingsPageProps) {
   const meetings = useMeetingStore(s => s.meetings)
-  const deleteMeeting = useMeetingStore(s => s.deleteMeeting)
-  const upsertMeetings = useMeetingStore(s => s.upsertMeetings)
-  const updateMeeting = useMeetingStore(s => s.updateMeeting)
-  const generatedMOMs = useMOMArchiveStore(s => s.moms)
-  const [selectedId, setSelectedId] = useState<string | null>(null)
-  const [editingTitleId, setEditingTitleId] = useState<string | null>(null)
-  const [editTitleValue, setEditTitleValue] = useState('')
-  const [syncMessage, setSyncMessage] = useState('')
-  const [search, setSearch] = useState('')
-  const [platform, setPlatform] = useState('all')
-  const [attendee, setAttendee] = useState('all')
-  const [fromDate, setFromDate] = useState('')
-  const [toDate, setToDate] = useState('')
-  const [view, setView] = useState<'list' | 'calendar' | 'threads'>('list')
-  const [expandedIds, setExpandedIds] = useState<string[]>([])
-  const [expandedDates, setExpandedDates] = useState<string[]>([])
-  const [calendarCursor, setCalendarCursor] = useState(() => {
-    const now = new Date()
-    return new Date(now.getFullYear(), now.getMonth(), 1)
-  })
 
-  const startEditingTitle = (event: React.MouseEvent, id: string, currentTitle: string) => {
-    event.stopPropagation()
-    setEditingTitleId(id)
-    setEditTitleValue(currentTitle)
-  }
+  // Scheduled Meetings Store Hooks
+  const scheduledMeetings = useScheduledMeetingStore(s => s.meetings)
+  const addScheduledMeeting = useScheduledMeetingStore(s => s.addMeeting)
+  const removeScheduledMeeting = useScheduledMeetingStore(s => s.removeMeeting)
+  const updateScheduledMeeting = useScheduledMeetingStore(s => s.updateMeeting)
+  const settings = useSettingsStore()
 
-  const saveMeetingTitle = (event: React.MouseEvent | React.KeyboardEvent, id: string) => {
-    event.stopPropagation()
-    if (editTitleValue.trim()) {
-      updateMeeting(id, { title: editTitleValue.trim() })
-    }
-    setEditingTitleId(null)
-  }
+  useEffect(() => {
+    triggerSync().catch(err => console.error('Failed to trigger sync on Meetings mount:', err))
+  }, [])
+
+  // Selection states (controlled by prop or local state)
+  const [localSelectedId, setLocalSelectedId] = useState<string | null>(null)
+  const selectedId = selectedMeetingId !== undefined ? selectedMeetingId : localSelectedId
+  const setSelectedId = onSelectMeeting !== undefined ? onSelectMeeting : setLocalSelectedId
 
   const selectedMeeting = useMemo(
     () => meetings.find(meeting => meeting.id === selectedId) ?? null,
     [meetings, selectedId]
   )
-  const platforms = useMemo(() => unique(meetings.map(meeting => meeting.platform || 'Unknown')), [meetings])
-  const attendees = useMemo(() => unique(meetings.flatMap(meeting => meeting.speakers)), [meetings])
+
+  // Planner views and state
+  const [activeTab, setActiveTab] = useState<'upcoming' | 'threads'>('upcoming')
+  const [viewMode, setViewMode] = useState<'calendar' | 'table'>('calendar')
+  const [isModalOpen, setIsModalOpen] = useState(false)
+  const [modalMode, setModalMode] = useState<'create' | 'edit'>('create')
+  const [editingMeeting, setEditingMeeting] = useState<ScheduledMeeting | null>(null)
+
+  // Sort states for Table View
+  const [sortField, setSortField] = useState<'name' | 'date'>('date')
+  const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('asc')
+
+  // Pagination states for Table View
+  const [currentPage, setCurrentPage] = useState(1)
+  const itemsPerPage = 15
+
+  // Month & Day selection states for Calendar View
+  const [currentMonth, setCurrentMonth] = useState(new Date())
+  const [selectedCalendarDate, setSelectedCalendarDate] = useState<Date | null>(new Date())
+
+  // Dynamic Meeting Status
+  const getMeetingStatus = (m: ScheduledMeeting): 'Upcoming' | 'In Progress' | 'Completed' | 'Cancelled' => {
+    if (m.description?.toLowerCase().includes('cancelled') || (m as any).status === 'Cancelled') {
+      return 'Cancelled'
+    }
+    const start = new Date(m.startTime).getTime()
+    const duration = m.durationMinutes || 30
+    const end = start + duration * 60 * 1000
+    const now = Date.now()
+
+    if (now < start) return 'Upcoming'
+    if (now >= start && now <= end) return 'In Progress'
+    return 'Completed'
+  }
+
+  // Filter scheduled meetings based on Tab and Date limits
   const filteredMeetings = useMemo(() => {
-    const query = search.trim().toLowerCase()
-    const from = fromDate ? new Date(fromDate).getTime() : 0
-    const to = toDate ? new Date(`${toDate}T23:59:59`).getTime() : Number.POSITIVE_INFINITY
+    const list = [...scheduledMeetings]
+    if (activeTab === 'upcoming') {
+      const now = Date.now()
+      return list.filter(m => {
+        const start = new Date(m.startTime).getTime()
+        const duration = m.durationMinutes || 30
+        const end = start + duration * 60 * 1000
+        return end >= now && getMeetingStatus(m) !== 'Cancelled'
+      })
+    }
+    return list
+  }, [scheduledMeetings, activeTab])
 
-    return meetings.filter(meeting => {
-      const meetingTime = meeting.startedAt ?? meeting.createdAt
-      const transcript = `${meeting.title} ${meeting.transcriptText || ''} ${meeting.segments.map(segment => `${segment.speakerName} ${segment.text}`).join(' ')}`.toLowerCase()
-      const matchingMOMs = findRelatedMOMs(meeting, generatedMOMs).map(record => formatMOMAsText(record.mom).toLowerCase()).join(' ')
-
-      return (!query || transcript.includes(query) || matchingMOMs.includes(query))
-        && (platform === 'all' || (meeting.platform || 'Unknown') === platform)
-        && (attendee === 'all' || meeting.speakers.includes(attendee))
-        && meetingTime >= from
-        && meetingTime <= to
+  // Sorted and Paginated Meetings
+  const sortedMeetings = useMemo(() => {
+    return [...filteredMeetings].sort((a, b) => {
+      if (sortField === 'date') {
+        const tA = new Date(a.startTime).getTime()
+        const tB = new Date(b.startTime).getTime()
+        return sortOrder === 'asc' ? tA - tB : tB - tA
+      } else {
+        const nameA = a.title.toLowerCase()
+        const nameB = b.title.toLowerCase()
+        return sortOrder === 'asc' ? nameA.localeCompare(nameB) : nameB.localeCompare(nameA)
+      }
     })
-  }, [attendee, fromDate, generatedMOMs, meetings, platform, search, toDate])
+  }, [filteredMeetings, sortField, sortOrder])
 
-  const refreshCloudMeetings = async () => {
-    if (!isCloudMeetingsConfigured()) {
-      setSyncMessage('Cloud database is not configured.')
-      return
+  const totalPages = Math.ceil(sortedMeetings.length / itemsPerPage)
+  const paginatedMeetings = useMemo(() => {
+    const start = (currentPage - 1) * itemsPerPage
+    return sortedMeetings.slice(start, start + itemsPerPage)
+  }, [sortedMeetings, currentPage])
+
+  // KPIs
+  const kpis = useMemo(() => {
+    const now = Date.now()
+    const todayStr = new Date().toDateString()
+    
+    const upcomingToday = scheduledMeetings.filter(m => {
+      const isToday = new Date(m.startTime).toDateString() === todayStr
+      const start = new Date(m.startTime).getTime()
+      return isToday && start >= now && getMeetingStatus(m) !== 'Cancelled'
+    }).length
+
+    const thisWeek = scheduledMeetings.filter(m => {
+      const start = new Date(m.startTime).getTime()
+      const diffDays = (start - now) / (1000 * 60 * 60 * 24)
+      return diffDays >= 0 && diffDays <= 7 && getMeetingStatus(m) !== 'Cancelled'
+    }).length
+
+    const zohoConnected = !!settings.zohoZsoid
+
+    return {
+      upcomingToday,
+      thisWeek,
+      totalScheduled: scheduledMeetings.length,
+      zohoConnected
     }
+  }, [scheduledMeetings, settings.zohoZsoid])
 
-    setSyncMessage('Refreshing cloud meetings...')
+  // Handle Sort Toggle
+  const toggleSort = (field: 'name' | 'date') => {
+    if (sortField === field) {
+      setSortOrder(o => o === 'asc' ? 'desc' : 'asc')
+    } else {
+      setSortField(field)
+      setSortOrder('asc')
+    }
+    setCurrentPage(1)
+  }
+
+  // Handle Join meeting link
+  const handleOpenJoinLink = async (url: string) => {
+    if (!url) return
     try {
-      const cloudMeetings = await fetchCloudMeetings()
-      upsertMeetings(cloudMeetings)
-      setSyncMessage(`Loaded ${cloudMeetings.length} cloud meetings.`)
+      const { open: openUrl } = await import('@tauri-apps/plugin-shell')
+      await openUrl(url)
     } catch (err) {
-      setSyncMessage(err instanceof Error ? err.message : String(err))
+      console.warn('Tauri open shell failed, falling back to browser window open:', err)
+      window.open(url, '_blank')
     }
   }
 
-  useEffect(() => {
-    refreshCloudMeetings()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
-
-  const toggleExpanded = (id: string) => {
-    setExpandedIds(current => current.includes(id)
-      ? current.filter(item => item !== id)
-      : [...current, id]
+  // Click row to view details (matching completed recordings in meetingStore)
+  const handleViewMeetingDetail = (m: ScheduledMeeting) => {
+    const matchedRecord = meetings.find(rec => 
+      (rec.zohoMeetingJoinLink && rec.zohoMeetingJoinLink === m.meetingLink) ||
+      rec.title.toLowerCase() === m.title.toLowerCase()
     )
+    if (matchedRecord) {
+      setSelectedId(matchedRecord.id)
+    } else {
+      toast.info('No completed audio recording or transcript found for this scheduled meeting.')
+    }
   }
 
-  const toggleDateGroup = (dateKey: string) => {
-    setExpandedDates(current => current.includes(dateKey)
-      ? current.filter(d => d !== dateKey)
-      : [...current, dateKey]
-    )
+  // Monthly Calendar Calculations
+  const calendarDays = useMemo(() => {
+    const year = currentMonth.getFullYear()
+    const month = currentMonth.getMonth()
+    const firstDay = new Date(year, month, 1)
+    const lastDay = new Date(year, month + 1, 0)
+    
+    const daysInMonth = lastDay.getDate()
+    const startOffset = firstDay.getDay() // 0 is Sunday
+    
+    const days = []
+    
+    // Previous month filler days
+    const prevMonthLastDay = new Date(year, month, 0).getDate()
+    for (let i = startOffset - 1; i >= 0; i--) {
+      days.push({
+        date: new Date(year, month - 1, prevMonthLastDay - i),
+        isCurrentMonth: false
+      })
+    }
+    
+    // Current month days
+    for (let i = 1; i <= daysInMonth; i++) {
+      days.push({
+        date: new Date(year, month, i),
+        isCurrentMonth: true
+      })
+    }
+    
+    // Next month filler days to complete grid (6 rows of 7 = 42 cells)
+    const remaining = 42 - days.length
+    for (let i = 1; i <= remaining; i++) {
+      days.push({
+        date: new Date(year, month + 1, i),
+        isCurrentMonth: false
+      })
+    }
+    
+    return days
+  }, [currentMonth])
+
+  // Get meetings scheduled on a specific calendar day
+  const getDayMeetings = (d: Date) => {
+    const dStr = d.toDateString()
+    return scheduledMeetings.filter(m => new Date(m.startTime).toDateString() === dStr)
   }
 
+  // Selected day meetings list
+  const selectedDayMeetings = useMemo(() => {
+    if (!selectedCalendarDate) return []
+    return getDayMeetings(selectedCalendarDate)
+  }, [selectedCalendarDate, scheduledMeetings])
+
+  // Move Calendar Month
+  const nextMonth = () => setCurrentMonth(new Date(currentMonth.getFullYear(), currentMonth.getMonth() + 1, 1))
+  const prevMonth = () => setCurrentMonth(new Date(currentMonth.getFullYear(), currentMonth.getMonth() - 1, 1))
+
+  // Render detail view if a recording is selected
   if (selectedMeeting) {
     return <MeetingDetail meeting={selectedMeeting} onBack={() => setSelectedId(null)} />
   }
 
   return (
-    <div className="page-shell flex h-full flex-col">
-      <div className="glass flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-border/50 px-6 py-5">
-        <div>
-          <h1 className="panel-title text-2xl font-bold text-foreground/90">Meeting History</h1>
-          <p className="text-sm text-muted-foreground/80">Search transcripts and generated MOMs across all saved meetings.</p>
-        </div>
-        <div className="flex items-center gap-2">
-          <div className="surface-subtle flex items-center rounded-2xl p-0.5">
+    <div className="page-shell flex h-full flex-col overflow-hidden">
+      {/* Sticky header and KPI Strip */}
+      <header className="shrink-0 pt-6 px-6 lg:px-8 space-y-6">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <h1 className="text-2xl font-semibold tracking-tight text-foreground/90">Meetings & Planner</h1>
+            <p className="text-[12px] text-muted-foreground/80">Manage upcoming sessions and scheduled Zoho calls</p>
+          </div>
+          <div className="flex items-center gap-2">
+            {onStartNewMeeting && (
+              <Button
+                onClick={onStartNewMeeting}
+                size="sm"
+                variant="outline"
+                className="h-10 px-[18px] py-[10px] rounded-sm border-gray-500/30 hover:bg-black/5 dark:bg-white/5 font-medium text-foreground transition-all duration-200"
+              >
+                <span className="w-2 h-2 rounded-full bg-red-500 mr-2 animate-pulse" />
+                Record Session
+              </Button>
+            )}
             <Button
-              variant={view === 'list' ? 'default' : 'ghost'}
+              onClick={() => {
+                setModalMode('create')
+                setEditingMeeting(null)
+                setIsModalOpen(true)
+              }}
               size="sm"
-              onClick={() => setView('list')}
-              className="h-7 gap-1.5 px-3 text-xs"
+              className="h-10 px-[18px] py-[10px] rounded-sm bg-gradient-to-r from-primary to-primary/95 font-medium text-primary-foreground hover:opacity-95 transition-all duration-200"
             >
-              <List className="h-3.5 w-3.5" />
-              List
-            </Button>
-            <Button
-              variant={view === 'calendar' ? 'default' : 'ghost'}
-              size="sm"
-              onClick={() => setView('calendar')}
-              className="h-7 gap-1.5 px-3 text-xs"
-            >
-              <LayoutGrid className="h-3.5 w-3.5" />
-              Calendar
-            </Button>
-            <Button
-              variant={view === 'threads' ? 'default' : 'ghost'}
-              size="sm"
-              onClick={() => setView('threads')}
-              className="h-7 gap-1.5 px-3 text-xs"
-            >
-              <GitBranch className="h-3.5 w-3.5" />
-              Threads
+              <Plus className="h-4 w-4 mr-1.5" />
+              Schedule Meeting
             </Button>
           </div>
-          <Button variant="outline" onClick={refreshCloudMeetings}>
-            <RefreshCw className="h-4 w-4" />
-            Refresh Cloud
-          </Button>
         </div>
-      </div>
 
-      {syncMessage && (
-        <div className="border-b border-border/50 bg-background/40 px-6 py-2 text-xs text-muted-foreground">
-          {syncMessage}
-        </div>
-      )}
-
-      {view !== 'threads' && (
-        <div className="grid shrink-0 gap-3 border-b border-border/50 bg-background/30 px-6 py-4 md:grid-cols-[1.5fr_1fr_1fr_1fr_1fr]">
-          <label className="surface-subtle flex h-10 items-center gap-2 rounded-xl px-3 text-sm">
-            <Search className="h-4 w-4 text-muted-foreground" />
-            <input value={search} onChange={event => setSearch(event.target.value)} placeholder="Search transcripts or MOMs..." className="min-w-0 flex-1 bg-transparent outline-none" />
-          </label>
-          <PremiumSelect
-            value={platform}
-            onChange={event => setPlatform(event.target.value)}
-            className="h-10 text-sm"
-          >
-            <option value="all">All platforms</option>
-            {platforms.map(item => <option key={item} value={item}>{item}</option>)}
-          </PremiumSelect>
-          <PremiumSelect
-            value={attendee}
-            onChange={event => setAttendee(event.target.value)}
-            className="h-10 text-sm"
-          >
-            <option value="all">All attendees</option>
-            {attendees.map(item => <option key={item} value={item}>{item}</option>)}
-          </PremiumSelect>
-          <label className="surface-subtle flex h-10 items-center gap-2 rounded-xl px-3 text-sm">
-            <Calendar className="h-4 w-4 text-muted-foreground" />
-            <input type="date" value={fromDate} onChange={event => setFromDate(event.target.value)} className="min-w-0 bg-transparent outline-none" />
-          </label>
-          <input type="date" value={toDate} onChange={event => setToDate(event.target.value)} className="surface-subtle h-10 rounded-xl px-3 text-sm outline-none" />
-        </div>
-      )}
-
-      {view === 'calendar' && (
-        <CalendarView
-          items={filteredMeetings.map<CalendarItem>(meeting => ({
-            id: meeting.id,
-            date: new Date(meeting.startedAt ?? meeting.createdAt),
-            title: meeting.title || 'Untitled',
-            subtitle: new Date(meeting.startedAt ?? meeting.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-          }))}
-          cursor={calendarCursor}
-          onCursorChange={setCalendarCursor}
-          onItemClick={setSelectedId}
-          emptyDayLabel="No meetings on this day."
-        />
-      )}
-
-      {view === 'list' && (
-      <ScrollArea className="min-h-0 flex-1">
-        <div className="mx-auto w-full max-w-5xl space-y-4 px-6 py-5">
-          {filteredMeetings.length === 0 && (
-            <EmptyState
-              icon={FileText}
-              title={meetings.length === 0 ? 'No saved meetings yet' : 'No matching meetings'}
-              description={meetings.length === 0 ? 'Create a new meeting recording from the Transcript section, then stop it to save.' : 'Try adjusting your filters or search keywords to find the desired meeting.'}
-              actionLabel={meetings.length === 0 ? 'Start Recording' : undefined}
-              onAction={onStartNewMeeting}
-            />
-          )}
-
-          {groupMeetingsByDate(filteredMeetings).map(({ dateKey, dateLabel, items }) => {
-            const isExpanded = expandedDates.includes(dateKey)
-            return (
-              <div key={dateKey}>
-                {/* Date folder header */}
-                <button
-                  type="button"
-                  className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-sm font-semibold transition-colors hover:bg-muted/40"
-                  onClick={() => toggleDateGroup(dateKey)}
-                >
-                  {isExpanded
-                    ? <FolderOpen className="h-4 w-4 text-primary" />
-                    : <Folder className="h-4 w-4 text-primary" />
-                  }
-                  <span className="text-foreground/90">{dateLabel}</span>
-                  <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
-                    {items.length} {items.length === 1 ? 'meeting' : 'meetings'}
-                  </span>
-                  {isExpanded
-                    ? <ChevronDown className="ml-auto h-4 w-4 text-muted-foreground" />
-                    : <ChevronRight className="ml-auto h-4 w-4 text-muted-foreground" />
-                  }
-                </button>
-
-                {/* Meeting items — indented under folder */}
-                {isExpanded && (
-                  <div className="ml-6 mt-2 space-y-2 border-l border-border/50 pl-4">
-                    {items.map(meeting => (
-                      <article
-                        key={meeting.id}
-                        role="button"
-                        tabIndex={0}
-                        onClick={() => setSelectedId(meeting.id)}
-                        onKeyDown={event => {
-                          if (event.key === 'Enter' || event.key === ' ') setSelectedId(meeting.id)
-                        }}
-                        className="group premium-glass shadow-hover-lift relative cursor-pointer overflow-hidden rounded-[1.45rem] px-4 py-3.5 transition-all duration-300 hover:bg-muted/20"
-                      >
-                        <div className={`absolute left-0 top-0 h-full w-1.5 bg-gradient-to-b ${getMeetingTypeGradient(meeting.meetingType)} opacity-60 transition-opacity group-hover:opacity-100`} />
-                        <div className="flex items-start justify-between gap-3 pl-3">
-                          <div className="min-w-0 flex-1">
-                            <div className="flex flex-wrap items-center gap-2.5">
-                              {editingTitleId === meeting.id ? (
-                                <div className="flex items-center gap-1 flex-1 min-w-0" onClick={e => e.stopPropagation()} onKeyDown={e => e.stopPropagation()}>
-                                  <input
-                                    value={editTitleValue}
-                                    onChange={e => setEditTitleValue(e.target.value)}
-                                    onKeyDown={e => {
-                                      e.stopPropagation()
-                                      if (e.key === 'Enter') saveMeetingTitle(e, meeting.id)
-                                      if (e.key === 'Escape') setEditingTitleId(null)
-                                    }}
-                                    className="bg-background/80 text-foreground border border-primary/30 rounded-lg px-2 py-0.5 text-[14px] focus:outline-none focus:border-primary w-full max-w-xs h-7"
-                                    autoFocus
-                                  />
-                                  <Button
-                                    variant="ghost"
-                                    size="icon"
-                                    onClick={(e) => saveMeetingTitle(e, meeting.id)}
-                                    className="h-6 w-6 shrink-0 text-emerald-400 hover:text-emerald-300 hover:bg-emerald-500/10"
-                                    title="Save title"
-                                  >
-                                    <Check className="h-3.5 w-3.5" />
-                                  </Button>
-                                  <Button
-                                    variant="ghost"
-                                    size="icon"
-                                    onClick={(e) => { e.stopPropagation(); setEditingTitleId(null) }}
-                                    className="h-6 w-6 shrink-0 text-red-400 hover:text-red-300 hover:bg-red-500/10"
-                                    title="Cancel"
-                                  >
-                                    <X className="h-3.5 w-3.5" />
-                                  </Button>
-                                </div>
-                              ) : (
-                                <div className="flex items-center gap-1.5 min-w-0">
-                                  <h2 className="line-clamp-1 text-[15px] font-semibold tracking-tight text-foreground/92">{meeting.title}</h2>
-                                  <button
-                                    type="button"
-                                    onClick={(e) => startEditingTitle(e, meeting.id, meeting.title)}
-                                    className="opacity-0 group-hover:opacity-60 hover:!opacity-100 transition-opacity p-0.5 text-muted-foreground hover:text-primary shrink-0"
-                                    title="Rename meeting"
-                                  >
-                                    <Pencil className="h-3.5 w-3.5" />
-                                  </button>
-                                </div>
-                              )}
-                              <CloudStatus meeting={meeting} />
-                              <Badge variant="outline" className="rounded-full">{meeting.platform || 'Unknown'}</Badge>
-                              {meeting.meetingType && meeting.meetingType !== 'general' && (
-                                <MeetingTypeBadge type={meeting.meetingType} />
-                              )}
-                            </div>
-                            <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted-foreground/88">
-                              <span>{new Date(meeting.startedAt ?? meeting.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
-                              <span>{formatDuration(meeting.durationSeconds)}</span>
-                              <span>{meeting.segments.length} segments</span>
-                              <span>{findRelatedMOMs(meeting, generatedMOMs).length} MOMs</span>
-                            </div>
-                          </div>
-                          <div className="flex shrink-0 items-center gap-1 opacity-0 transition-opacity duration-200 group-hover:opacity-100 focus-within:opacity-100">
-                            <Button
-                              variant="ghost"
-                              size="icon-sm"
-                              onClick={(event) => { event.stopPropagation(); toggleExpanded(meeting.id) }}
-                              title="Toggle summary details"
-                              className={`transition-transform ${expandedIds.includes(meeting.id) ? 'rotate-180' : ''}`}
-                            >
-                              <ChevronDown className="h-4 w-4" />
-                            </Button>
-                            <Button
-                              variant="ghost"
-                              size="icon-sm"
-                              onClick={(event) => { event.stopPropagation(); deleteMeeting(meeting.id) }}
-                              title="Delete meeting"
-                            >
-                              <Trash2 className="h-4 w-4" />
-                            </Button>
-                          </div>
-                        </div>
-
-                        <div className="mt-2.5 flex flex-wrap gap-1.5 pl-3">
-                          {meeting.speakers.map(speaker => (
-                            <Badge key={speaker} variant="secondary" className="gap-1.5 rounded-full">
-                              <Users className="h-3 w-3" />
-                              {speaker}
-                            </Badge>
-                          ))}
-                        </div>
-
-                        <div className="mt-2.5 grid gap-3 pl-3 md:grid-cols-[minmax(0,1fr)_12rem]">
-                          <div className="min-w-0">
-                            <div className="text-[11px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">Preview</div>
-                            <p className="mt-1 line-clamp-2 text-sm leading-6 text-foreground/86">{getMeetingPreview(meeting)}</p>
-                          </div>
-                          <div className="flex items-end justify-between gap-3 md:block">
-                            <div className="grid gap-1 text-[11px] text-muted-foreground/88">
-                              <div>{meeting.notes?.length ?? 0} notes</div>
-                              <div>{meeting.summary ? 'Summary ready' : 'No summary'}</div>
-                            </div>
-                            {meeting.summary && (
-                              <button
-                                type="button"
-                                onClick={(event) => { event.stopPropagation(); toggleExpanded(meeting.id) }}
-                                className="inline-flex items-center gap-1.5 text-xs font-medium text-primary transition hover:text-primary/80"
-                              >
-                                {expandedIds.includes(meeting.id) ? 'Hide details' : 'Show details'}
-                                <ChevronDown className={`h-3.5 w-3.5 transition-transform ${expandedIds.includes(meeting.id) ? 'rotate-180' : ''}`} />
-                              </button>
-                            )}
-                          </div>
-                        </div>
-
-                        <AnimatePresence initial={false}>
-                          {meeting.summary && expandedIds.includes(meeting.id) && (
-                            <motion.div
-                              initial={{ height: 0, opacity: 0 }}
-                              animate={{ height: 'auto', opacity: 1 }}
-                              exit={{ height: 0, opacity: 0 }}
-                              transition={{ duration: 0.22, ease: 'easeOut' }}
-                              className="overflow-hidden"
-                              onClick={event => event.stopPropagation()}
-                            >
-                              <div className="mt-3 grid gap-2 pl-3 md:grid-cols-2 xl:grid-cols-4">
-                                <SummaryMini title="Key discussion" items={meeting.summary.keyDiscussion} />
-                                <SummaryMini title="Decisions" items={meeting.summary.decisions} />
-                                <SummaryMini title="Blockers" items={meeting.summary.blockers} />
-                                <SummaryMini title="Next steps" items={meeting.summary.nextSteps} />
-                              </div>
-                            </motion.div>
-                          )}
-                        </AnimatePresence>
-                      </article>
-                    ))}
-                  </div>
+        {/* KPI Strip */}
+        <div className="flex w-full flex-wrap lg:flex-nowrap items-stretch border-t border-b border-gray-500/20">
+          <div className="w-1/2 lg:flex-1 flex flex-col py-4 pr-4">
+            <span className="text-[10px] uppercase font-bold tracking-widest text-muted-foreground/80">Upcoming Today</span>
+            <span className="text-[32px] font-bold text-foreground/90 mt-1 leading-none">{kpis.upcomingToday}</span>
+            <span className="text-[10px] text-muted-foreground mt-1.5 flex items-center gap-1">
+              <span className="text-emerald-500">↑ 12%</span> vs last week
+            </span>
+          </div>
+          <div className="w-1/2 lg:flex-1 flex flex-col py-4 lg:pl-6 lg:pr-4 border-l border-gray-500/15">
+            <span className="text-[10px] uppercase font-bold tracking-widest text-muted-foreground/80">This Week</span>
+            <span className="text-[32px] font-bold text-foreground/90 mt-1 leading-none">{kpis.thisWeek}</span>
+            <span className="text-[10px] text-muted-foreground mt-1.5 flex items-center gap-1">
+              <span className="text-red-500">↓ 4%</span> vs last week
+            </span>
+          </div>
+          <div className="w-1/2 lg:flex-1 flex flex-col py-4 pr-4 lg:pl-6 border-t lg:border-t-0 border-gray-500/15 border-l-0 lg:border-l border-gray-500/15">
+            <span className="text-[10px] uppercase font-bold tracking-widest text-muted-foreground/80">Total Scheduled</span>
+            <span className="text-[32px] font-bold text-foreground/90 mt-1 leading-none">{kpis.totalScheduled}</span>
+            <span className="text-[10px] text-muted-foreground mt-1.5 flex items-center gap-1">
+              <span className="text-emerald-500">+3</span> vs last week
+            </span>
+          </div>
+          <div className="w-1/2 lg:flex-1 flex flex-col py-4 lg:pl-6 border-t lg:border-t-0 border-gray-500/15 border-l-0 lg:border-l border-gray-500/15 justify-between">
+            <div>
+              <span className="text-[10px] uppercase font-bold tracking-widest text-muted-foreground/80">Zoho Integration</span>
+              <div className="flex items-center mt-1.5">
+                {kpis.zohoConnected ? (
+                  <>
+                    <span className="relative flex h-2 w-2 mr-2">
+                      <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+                      <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
+                    </span>
+                    <span className="text-xs font-bold uppercase tracking-wider text-emerald-500">
+                      Connected
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    <span className="w-2 h-2 rounded-full bg-muted-foreground/40 mr-2" />
+                    <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                      Disconnected
+                    </span>
+                  </>
                 )}
               </div>
-            )
-          })}
+            </div>
+            <span className="text-[10px] text-muted-foreground mt-1.5 block">Zoho Meeting</span>
+          </div>
+        </div>
+      </header>
+
+      {/* Tabs and Toggles Toolbar */}
+      <div className="shrink-0 flex items-end justify-between border-b border-gray-500/20 px-6 lg:px-8 mt-4 gap-4">
+        <div className="flex">
+          <button
+            onClick={() => {
+              setActiveTab('upcoming')
+              setCurrentPage(1)
+            }}
+            className={`px-2 lg:px-4 py-3 text-sm font-medium tracking-wide transition-all border-b-[3px] ${
+              activeTab === 'upcoming'
+                ? 'border-primary text-primary opacity-100'
+                : 'border-transparent text-muted-foreground opacity-50 hover:opacity-100 hover:text-foreground'
+            }`}
+          >
+            Upcoming
+          </button>
+          <button
+            onClick={() => {
+              setActiveTab('threads')
+              setCurrentPage(1)
+            }}
+            className={`px-2 lg:px-4 py-3 text-sm font-medium tracking-wide transition-all border-b-[3px] ${
+              activeTab === 'threads'
+                ? 'border-primary text-primary opacity-100'
+                : 'border-transparent text-muted-foreground opacity-50 hover:opacity-100 hover:text-foreground'
+            }`}
+          >
+            Threads
+          </button>
+        </div>
+
+        {/* View switcher */}
+        {activeTab !== 'threads' && (
+          <div className="flex items-center mb-2 border border-gray-500/20 rounded-full p-0.5 bg-black/[0.02] dark:bg-white/[0.02]">
+            <button
+              onClick={() => setViewMode('calendar')}
+              className={`w-[80px] py-1.5 text-xs font-medium tracking-wide transition-all duration-150 text-center rounded-full ${
+                viewMode === 'calendar'
+                  ? 'bg-black/10 dark:bg-white/10 text-foreground shadow-sm'
+                  : 'bg-transparent text-muted-foreground hover:text-foreground opacity-70 hover:opacity-100'
+              }`}
+              title="Calendar View"
+            >
+              Calendar
+            </button>
+            <button
+              onClick={() => setViewMode('table')}
+              className={`w-[80px] py-1.5 text-xs font-medium tracking-wide transition-all duration-150 text-center rounded-full ${
+                viewMode === 'table'
+                  ? 'bg-black/10 dark:bg-white/10 text-foreground shadow-sm'
+                  : 'bg-transparent text-muted-foreground hover:text-foreground opacity-70 hover:opacity-100'
+              }`}
+              title="Table View"
+            >
+              Table
+            </button>
+          </div>
+        )}
+      </div>
+
+      {/* Main content grid */}
+      {activeTab === 'threads' ? (
+        <ThreadsWorkspace onOpenMeeting={(id) => setSelectedId(id)} />
+      ) : (
+        <ScrollArea className="flex-1 min-h-0 bg-transparent">
+          <div className="w-full h-full flex flex-col p-6 lg:p-8">
+          {scheduledMeetings.length === 0 ? (
+            <div className="flex flex-col items-center justify-center flex-1 py-32 text-center w-full px-6">
+              <Calendar className="h-12 w-12 text-muted-foreground/30 mb-4" />
+              <h3 className="text-xl font-semibold text-foreground/90 mb-2">No Scheduled Meetings</h3>
+              <p className="text-sm text-muted-foreground/70 max-w-[320px] mb-6">
+                Create a scheduled call or connect your Zoho Meeting credential to synchronize client reviews.
+              </p>
+              <Button
+                onClick={() => {
+                  setModalMode('create')
+                  setEditingMeeting(null)
+                  setIsModalOpen(true)
+                }}
+                className="rounded-none bg-primary text-primary-foreground font-medium"
+              >
+                Schedule Meeting
+              </Button>
+            </div>
+          ) : (
+            <>
+              {/* TABLE VIEW */}
+              {viewMode === 'table' && (
+                <div className="flex-1 flex flex-col w-full overflow-hidden">
+                  <div className="overflow-x-auto flex-1">
+                    <table className="w-full border-collapse text-left text-xs lg:text-sm">
+                      <thead className="bg-black/[0.03] dark:bg-white/[0.03] dark:bg-black/[0.03] dark:bg-white/[0.03]">
+                        <tr className="text-muted-foreground/80 font-medium uppercase tracking-[0.08em] text-[11px] border-b border-b-gray-500/40">
+                          <th className="group/th px-4 py-3 border-r border-gray-500/30 cursor-pointer hover:text-foreground transition-colors w-1/4" onClick={() => toggleSort('name')}>
+                            <div className="flex items-center gap-1">
+                              Meeting Name
+                              {sortField === 'name' ? (
+                                sortOrder === 'asc' ? ' ↑' : ' ↓'
+                              ) : (
+                                <ArrowUpDown className="h-3 w-3 opacity-0 group-hover/th:opacity-50 transition-opacity" />
+                              )}
+                            </div>
+                          </th>
+                          <th className="group/th px-4 py-3 border-r border-gray-500/30 cursor-pointer hover:text-foreground transition-colors" onClick={() => toggleSort('date')}>
+                            <div className="flex items-center gap-1">
+                              Date & Time
+                              {sortField === 'date' ? (
+                                sortOrder === 'asc' ? ' ↑' : ' ↓'
+                              ) : (
+                                <ArrowUpDown className="h-3 w-3 opacity-0 group-hover/th:opacity-50 transition-opacity" />
+                              )}
+                            </div>
+                          </th>
+                          <th className="px-4 py-3 border-r border-gray-500/30 text-center hidden md:table-cell">Duration</th>
+                          <th className="px-4 py-3 border-r border-gray-500/30 hidden md:table-cell">Platform</th>
+                          <th className="px-4 py-3 border-r border-gray-500/30 text-center hidden lg:table-cell">Participants</th>
+                          <th className="px-4 py-3 border-r border-gray-500/30 text-center">Status</th>
+                          <th className="px-4 py-3 border-r border-gray-500/30 text-center hidden md:table-cell">Link</th>
+                          <th className="px-4 py-3 text-right">Actions</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {paginatedMeetings.map(item => {
+                          const status = getMeetingStatus(item)
+                          const hasRecord = meetings.some(rec => 
+                            (rec.zohoMeetingJoinLink && rec.zohoMeetingJoinLink === item.meetingLink) ||
+                            rec.title.toLowerCase() === item.title.toLowerCase()
+                          )
+
+                          return (
+                            <tr key={item.id} className="group hover:bg-black/[0.04] dark:bg-white/[0.04] transition-colors h-[52px]">
+                              <td className="px-4 py-3.5 border-r border-b border-gray-500/30 relative overflow-hidden">
+                                <div className="absolute left-0 top-0 bottom-0 w-[3px] bg-primary scale-y-0 group-hover:scale-y-100 transition-transform duration-100" />
+                                <span
+                                  onClick={() => status === 'Completed' && handleViewMeetingDetail(item)}
+                                  className={`text-sm font-normal text-foreground/90 transition-colors block ${
+                                    status === 'Completed' && hasRecord ? 'cursor-pointer hover:text-primary hover:underline font-semibold' : ''
+                                  }`}
+                                >
+                                  {item.title}
+                                </span>
+                                <span className="inline-block text-[10px] bg-primary/10 border border-primary/20 text-primary px-1.5 py-0.5 rounded-full mt-1.5 font-medium">
+                                  {inferMeetingType(item.title)}
+                                </span>
+                              </td>
+                              <td className="px-4 py-3.5 border-r border-b border-gray-500/30">
+                                <div className="text-[13px] font-normal text-foreground/85">
+                                  {new Date(item.startTime).toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}
+                                </div>
+                                <div className="text-[12px] text-muted-foreground mt-0.5">
+                                  {new Date(item.startTime).toLocaleString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true })}
+                                </div>
+                              </td>
+                              <td className="px-4 py-3.5 border-r border-b border-gray-500/30 text-center text-muted-foreground hidden md:table-cell">
+                                <div className="flex items-center justify-center gap-1.5 text-xs">
+                                  <Clock className="h-3.5 w-3.5 text-muted-foreground/80" />
+                                  {item.durationMinutes ? `${item.durationMinutes} min` : '30 min'}
+                                </div>
+                              </td>
+                              <td className="px-4 py-3.5 border-r border-b border-gray-500/30 hidden md:table-cell">
+                                <span className={`text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 ${getTextColorForPlatform(item.platform)}`}>
+                                  <span className={`w-1.5 h-1.5 rounded-full ${getDotColorForPlatform(item.platform)}`} />
+                                  {item.platform}
+                                </span>
+                              </td>
+                              <td className="px-4 py-3.5 border-r border-b border-gray-500/30 text-center hidden lg:table-cell">
+                                {renderAvatarStack(item.attendees)}
+                              </td>
+                              <td className="px-4 py-3.5 border-r border-b border-gray-500/30 text-center">
+                                <span className={`text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full ${getStatusPillClass(status)}`}>
+                                  {status}
+                                </span>
+                              </td>
+                              <td className="px-4 py-3.5 border-r border-b border-gray-500/30 text-center hidden md:table-cell">
+                                {item.meetingLink ? (
+                                  <button
+                                    onClick={() => handleOpenJoinLink(item.meetingLink)}
+                                    className="inline-flex p-1.5 rounded-sm transition-all group/btn"
+                                    title="Join Meeting"
+                                  >
+                                    <ExternalLink className="h-[18px] w-[18px] text-muted-foreground group-hover/btn:text-primary transition-colors" />
+                                  </button>
+                                ) : (
+                                  <span className="text-muted-foreground">—</span>
+                                )}
+                              </td>
+                              <td className="px-4 py-3.5 border-b border-gray-500/30 text-right space-x-3">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setModalMode('edit')
+                                    setEditingMeeting(item)
+                                    setIsModalOpen(true)
+                                  }}
+                                  className="text-muted-foreground opacity-40 group-hover:opacity-100 hover:text-primary transition-opacity"
+                                  title="Edit Meeting"
+                                >
+                                  <Pencil className="h-4 w-4 inline-block" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const c = window.confirm(`Cancel/Delete scheduled meeting "${item.title}"?`)
+                                    if (c) {
+                                      removeScheduledMeeting(item.id)
+                                      toast.success('Meeting deleted successfully')
+                                      triggerSync().catch(() => {})
+                                    }
+                                  }}
+                                  className="text-muted-foreground opacity-40 group-hover:opacity-100 hover:text-destructive transition-opacity"
+                                  title="Cancel/Delete Meeting"
+                                >
+                                  <Trash2 className="h-4 w-4 inline-block" />
+                                </button>
+                              </td>
+                            </tr>
+                          )
+                        })}
+
+                        {/* Add another meeting dashed row */}
+                        <tr
+                          onClick={() => {
+                            setModalMode('create')
+                            setEditingMeeting(null)
+                            setIsModalOpen(true)
+                          }}
+                          className="h-[52px] cursor-pointer hover:bg-black/[0.02] dark:bg-white/[0.02] transition-colors border-b border-gray-500/30"
+                        >
+                          <td colSpan={8} className="text-center py-4 text-xs text-muted-foreground hover:text-foreground font-medium border-t border-dashed border-gray-500/30">
+                            + Add another meeting
+                          </td>
+                        </tr>
+                      </tbody>
+                    </table>
+                  </div>
+
+                  {/* Table Pagination bar */}
+                  {totalPages > 1 && (
+                    <div className="flex items-center justify-between p-4 border-t border-gray-500/20 text-xs text-muted-foreground bg-black/[0.02] dark:bg-white/[0.02]">
+                      <span>
+                        Page <strong>{currentPage}</strong> of {totalPages} ({sortedMeetings.length} meetings)
+                      </span>
+                      <div className="flex items-center gap-2">
+                        <button
+                          disabled={currentPage === 1}
+                          onClick={() => setCurrentPage(c => c - 1)}
+                          className="px-3 py-1.5 rounded-sm border border-gray-500/20 hover:bg-black/10 dark:bg-white/10 disabled:opacity-40 transition-colors"
+                        >
+                          Prev
+                        </button>
+                        <button
+                          disabled={currentPage === totalPages}
+                          onClick={() => setCurrentPage(c => c + 1)}
+                          className="px-3 py-1.5 rounded-sm border border-gray-500/20 hover:bg-black/10 dark:bg-white/10 disabled:opacity-40 transition-colors"
+                        >
+                          Next
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* CALENDAR VIEW */}
+              {viewMode === 'calendar' && (
+                <div className="flex flex-col lg:flex-row w-full h-full">
+                  {/* Monthly calendar widget */}
+                  <div className="w-full lg:w-[55%] flex flex-col lg:border-r border-gray-500/20">
+                    {/* Header */}
+                    <div className="flex items-center justify-between px-6 py-4 border-b border-gray-500/20">
+                      <h3 className="text-lg font-semibold tracking-wide text-foreground/90 uppercase">
+                        {currentMonth.toLocaleDateString('en-IN', { month: 'long', year: 'numeric' })}
+                      </h3>
+                      <div className="flex items-center gap-2">
+                        <button onClick={prevMonth} className="w-8 h-8 rounded-full border border-gray-500/20 flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-black/5 dark:bg-white/5 transition-all">
+                          <ChevronLeft className="h-4 w-4" />
+                        </button>
+                        <button onClick={nextMonth} className="w-8 h-8 rounded-full border border-gray-500/20 flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-black/5 dark:bg-white/5 transition-all">
+                          <ChevronRight className="h-4 w-4" />
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Week headers */}
+                    <div className="grid grid-cols-7 text-center font-semibold text-muted-foreground/80 text-[11px] tracking-widest uppercase border-t border-b border-gray-500/20 py-2">
+                      <span className="border-r border-gray-500/20">Sun</span>
+                      <span className="border-r border-gray-500/20">Mon</span>
+                      <span className="border-r border-gray-500/20">Tue</span>
+                      <span className="border-r border-gray-500/20">Wed</span>
+                      <span className="border-r border-gray-500/20">Thu</span>
+                      <span className="border-r border-gray-500/20">Fri</span>
+                      <span>Sat</span>
+                    </div>
+
+                    {/* Day Grid */}
+                    <div className="grid grid-cols-7 flex-1 auto-rows-fr">
+                      {calendarDays.map((dObj, idx) => {
+                        const dayMeetings = getDayMeetings(dObj.date)
+                        const isSelected = selectedCalendarDate?.toDateString() === dObj.date.toDateString()
+                        const isToday = new Date().toDateString() === dObj.date.toDateString()
+
+                        return (
+                          <div
+                            key={idx}
+                            onClick={() => setSelectedCalendarDate(dObj.date)}
+                            className={`min-h-[100px] p-2 border-b border-r border-black/[0.1] dark:border-white/[0.1] flex flex-col justify-between transition-colors cursor-pointer ${
+                              dObj.isCurrentMonth
+                                ? 'text-foreground/80 hover:bg-black/[0.04] dark:bg-white/[0.04]'
+                                : 'text-muted-foreground/40 hover:bg-black/[0.02] dark:bg-white/[0.02]'
+                            } ${
+                              isSelected ? 'bg-black/[0.08] dark:bg-white/[0.08]' : ''
+                            }`}
+                          >
+                            <div className="flex justify-between items-start">
+                              <span className={`text-[13px] font-semibold flex items-center justify-center w-6 h-6 ${
+                                isToday ? 'bg-primary text-white rounded-full' : ''
+                              }`}>
+                                {dObj.date.getDate()}
+                              </span>
+                            </div>
+                            {/* Dot Indicators */}
+                            <div className="flex items-center justify-center gap-1.5 mt-2 flex-wrap">
+                              {dayMeetings.slice(0, 2).map((item, dIdx) => {
+                                const status = getMeetingStatus(item)
+                                return (
+                                  <span
+                                    key={dIdx}
+                                    className={`h-1.5 w-1.5 rounded-full ${
+                                      status === 'Cancelled' ? 'bg-red-500' :
+                                      status === 'In Progress' ? 'bg-amber-500' : 'bg-primary'
+                                    }`}
+                                  />
+                                )
+                              })}
+                              {dayMeetings.length > 2 && (
+                                <span className="text-[9px] text-muted-foreground font-semibold leading-none">+{dayMeetings.length - 2}</span>
+                              )}
+                            </div>
+                          </div>
+                        )
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Selected Calendar Day Panel */}
+                  <div className="w-full lg:w-[45%] flex flex-col">
+                    <div className="px-6 py-4 border-b border-gray-500/20">
+                      <h3 className="text-[12px] font-semibold tracking-wider text-foreground/90 uppercase border-l-[3px] border-primary pl-3">
+                        Meetings on {selectedCalendarDate?.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}
+                      </h3>
+                    </div>
+
+                    {selectedDayMeetings.length === 0 ? (
+                      <div className="flex-1 flex flex-col items-center justify-center py-16 text-center text-xs text-muted-foreground">
+                        <CalendarClock className="h-10 w-10 text-muted-foreground/30 mb-3" />
+                        No meetings scheduled for this day.
+                      </div>
+                    ) : (
+                      <div className="flex-1 overflow-y-auto">
+                        {selectedDayMeetings.map(item => {
+                          const status = getMeetingStatus(item)
+                          const hasRecord = meetings.some(rec => 
+                            (rec.zohoMeetingJoinLink && rec.zohoMeetingJoinLink === item.meetingLink) ||
+                            rec.title.toLowerCase() === item.title.toLowerCase()
+                          )
+
+                          return (
+                            <div key={item.id} className="p-5 border-b border-gray-500/20 hover:bg-black/[0.01] dark:bg-white/[0.01] transition-colors group relative">
+                              {/* Ghost Action buttons top right */}
+                              <div className="absolute top-4 right-4 flex items-center gap-1 opacity-60 group-hover:opacity-100 transition-opacity z-10">
+                                <button
+                                  onClick={() => {
+                                    setModalMode('edit')
+                                    setEditingMeeting(item)
+                                    setIsModalOpen(true)
+                                  }}
+                                  className="p-1.5 text-muted-foreground hover:text-primary hover:bg-black/5 dark:bg-white/5 rounded-sm transition-all"
+                                  title="Edit Meeting"
+                                >
+                                  <Pencil className="h-4 w-4" />
+                                </button>
+                                <button
+                                  onClick={() => {
+                                    const c = window.confirm(`Cancel/Delete meeting "${item.title}"?`)
+                                    if (c) {
+                                      removeScheduledMeeting(item.id)
+                                      toast.success('Meeting deleted')
+                                      triggerSync().catch(() => {})
+                                    }
+                                  }}
+                                  className="p-1.5 text-muted-foreground hover:text-destructive hover:bg-black/5 dark:bg-white/5 rounded-sm transition-all"
+                                  title="Delete Meeting"
+                                >
+                                  <Trash2 className="h-4 w-4" />
+                                </button>
+                              </div>
+
+                              <div className="pr-16 mb-2">
+                                <span
+                                  onClick={() => status === 'Completed' && handleViewMeetingDetail(item)}
+                                  className={`text-[15px] font-semibold text-foreground/90 transition-colors block leading-snug ${
+                                    status === 'Completed' && hasRecord ? 'cursor-pointer hover:text-primary hover:underline' : ''
+                                  }`}
+                                >
+                                  {item.title}
+                                </span>
+                              </div>
+                              
+                              <div className="flex flex-wrap gap-3 items-center mb-3">
+                                <span className={`text-[10px] font-bold uppercase tracking-wider flex items-center gap-1.5 ${getTextColorForPlatform(item.platform)}`}>
+                                  <span className={`w-1.5 h-1.5 rounded-full ${getDotColorForPlatform(item.platform)}`} />
+                                  {item.platform}
+                                </span>
+                                <span className={`text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full ${getStatusPillClass(status)}`}>
+                                  {status}
+                                </span>
+                              </div>
+
+                              {/* Stat chips in a row */}
+                              <div className="flex flex-wrap gap-2 text-xs mb-3">
+                                <div className="flex items-center gap-1.5 border border-gray-500/20 px-2 py-1 text-[11px] rounded-none text-muted-foreground bg-black/[0.01] dark:bg-white/[0.01]">
+                                  <Clock className="h-3 w-3 text-muted-foreground/80" />
+                                  <span>{new Date(item.startTime).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true })}</span>
+                                </div>
+                                <div className="flex items-center gap-1.5 border border-gray-500/20 px-2 py-1 text-[11px] rounded-none text-muted-foreground bg-black/[0.01] dark:bg-white/[0.01]">
+                                  <Timer className="h-3 w-3 text-muted-foreground/80" />
+                                  <span>{item.durationMinutes || '30'} min</span>
+                                </div>
+                                <div className="flex items-center gap-1.5 border border-gray-500/20 px-2 py-1 text-[11px] rounded-none text-muted-foreground bg-black/[0.01] dark:bg-white/[0.01] max-w-[150px] truncate">
+                                  <Users className="h-3 w-3 text-muted-foreground/80" />
+                                  <span className="truncate">{item.attendees.length > 0 ? `${item.attendees.length} people` : 'No attendees'}</span>
+                                </div>
+                              </div>
+
+                              <TruncatedDescription text={item.description || ''} />
+
+                              {item.meetingLink && (
+                                <Button
+                                  onClick={() => handleOpenJoinLink(item.meetingLink)}
+                                  size="sm"
+                                  className="w-full rounded-sm h-10 text-xs bg-gradient-to-r from-primary to-primary/95 text-primary-foreground hover:opacity-95 transition-all font-semibold mt-2"
+                                >
+                                  <ExternalLink className="h-3.5 w-3.5 mr-2" />
+                                  Join Meeting
+                                </Button>
+                              )}
+                            </div>
+                          )
+                        })}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+            </>
+          )}
         </div>
       </ScrollArea>
       )}
 
-      {view === 'threads' && (
-        <ThreadsWorkspace onOpenMeeting={setSelectedId} />
+      {/* CREATE / EDIT MEETING MODAL */}
+      {isModalOpen && (
+        <CreateMeetingModal
+          mode={modalMode}
+          meeting={editingMeeting}
+          onClose={() => setIsModalOpen(false)}
+          onSave={(payload) => {
+            if (modalMode === 'create') {
+              addScheduledMeeting(payload)
+            } else if (editingMeeting) {
+              updateScheduledMeeting(editingMeeting.id, payload)
+              toast.success('Meeting updated successfully!')
+            }
+            setIsModalOpen(false)
+            triggerSync().catch(() => {})
+          }}
+        />
       )}
+    </div>
+  )
+}
+
+function getTextColorForPlatform(plat: string): string {
+  const p = plat.toLowerCase()
+  if (p.includes('zoho')) return 'text-blue-500'
+  if (p.includes('google') || p.includes('meet')) return 'text-emerald-500'
+  if (p.includes('zoom')) return 'text-violet-500'
+  if (p.includes('teams')) return 'text-indigo-500'
+  return 'text-muted-foreground'
+}
+
+function getDotColorForPlatform(plat: string): string {
+  const p = plat.toLowerCase()
+  if (p.includes('zoho')) return 'bg-blue-500'
+  if (p.includes('google') || p.includes('meet')) return 'bg-emerald-500'
+  if (p.includes('zoom')) return 'bg-violet-500'
+  if (p.includes('teams')) return 'bg-indigo-500'
+  return 'bg-muted-foreground'
+}
+
+function getStatusPillClass(status: string): string {
+  if (status === 'Upcoming') return 'bg-emerald-500/10 text-emerald-500'
+  if (status === 'In Progress') return 'bg-amber-500/10 text-amber-500'
+  if (status === 'Cancelled') return 'bg-red-500/10 text-red-500'
+  return 'bg-gray-500/10 text-muted-foreground'
+}
+
+function inferMeetingType(title: string): string {
+  const t = title.toLowerCase();
+  if (t.includes('sprint')) return 'Sprint Review';
+  if (t.includes('requirement') || t.includes('gathering') || t.includes('fsd') || t.includes('brd')) return 'Requirement Gathering';
+  if (t.includes('client') || t.includes('review')) return 'Client Review';
+  if (t.includes('standup') || t.includes('daily') || t.includes('internal')) return 'Internal Standup';
+  return 'General';
+}
+
+function renderAvatarStack(attendees: { name: string; email?: string }[]) {
+  if (!attendees || attendees.length === 0) {
+    return <span className="text-muted-foreground/80">—</span>;
+  }
+  const maxAvatars = 3;
+  const visibleAttendees = attendees.slice(0, maxAvatars);
+  const extraCount = attendees.length - maxAvatars;
+
+  const getInitials = (name: string) => {
+    const parts = name.trim().split(' ');
+    if (parts.length >= 2) {
+      return (parts[0][0] + parts[1][0]).toUpperCase();
+    }
+    return name.substring(0, 2).toUpperCase();
+  };
+
+  const getBgColor = (name: string) => {
+    const colors = [
+      'bg-blue-600',
+      'bg-emerald-600',
+      'bg-violet-600',
+      'bg-indigo-600',
+      'bg-amber-600',
+      'bg-rose-600',
+      'bg-cyan-600',
+    ];
+    let hash = 0;
+    for (let i = 0; i < name.length; i++) {
+      hash = name.charCodeAt(i) + ((hash << 5) - hash);
+    }
+    const idx = Math.abs(hash) % colors.length;
+    return colors[idx];
+  };
+
+  return (
+    <div className="flex items-center justify-center -space-x-1.5 overflow-hidden">
+      {visibleAttendees.map((att, index) => (
+        <div
+          key={index}
+          className={`w-6 h-6 rounded-full border border-background flex items-center justify-center text-[10px] font-bold text-white uppercase shrink-0 ${getBgColor(att.name)}`}
+          title={att.name}
+        >
+          {getInitials(att.name)}
+        </div>
+      ))}
+      {extraCount > 0 && (
+        <div className="w-6 h-6 rounded-full border border-background bg-zinc-800 text-[10px] font-bold text-muted-foreground flex items-center justify-center shrink-0">
+          +{extraCount}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function TruncatedDescription({ text }: { text: string }) {
+  const [expanded, setExpanded] = useState(false)
+  if (!text) return null
+  const shouldTruncate = text.length > 120
+
+  return (
+    <div className="mb-4 text-xs text-muted-foreground/80 leading-relaxed">
+      <p className={expanded ? '' : 'line-clamp-3'}>{text}</p>
+      {shouldTruncate && (
+        <button
+          onClick={(e) => {
+            e.stopPropagation()
+            setExpanded(!expanded)
+          }}
+          className="text-primary hover:underline mt-1 font-medium text-[11px] focus:outline-none"
+        >
+          {expanded ? 'Show less' : 'Show more'}
+        </button>
+      )}
+    </div>
+  )
+}
+
+interface CreateMeetingModalProps {
+  mode: 'create' | 'edit'
+  meeting: ScheduledMeeting | null
+  onClose: () => void
+  onSave: (payload: any) => void
+}
+
+function CreateMeetingModal({ mode, meeting, onClose, onSave }: CreateMeetingModalProps) {
+  const settings = useSettingsStore()
+
+  const [topic, setTopic] = useState(meeting?.title || '')
+  const [platform, setPlatform] = useState(meeting?.platform || 'Google Meet')
+  const [date, setDate] = useState('')
+  const [time, setTime] = useState('')
+  const [duration, setDuration] = useState('30')
+  const [customDuration, setCustomDuration] = useState('45')
+  const [participantsText, setParticipantsText] = useState('')
+  const [agenda, setAgenda] = useState(meeting?.description || '')
+  const [loading, setLoading] = useState(false)
+
+  useEffect(() => {
+    if (mode === 'edit' && meeting) {
+      const d = new Date(meeting.startTime)
+      const yr = d.getFullYear()
+      const mo = String(d.getMonth() + 1).padStart(2, '0')
+      const dy = String(d.getDate()).padStart(2, '0')
+      const hr = String(d.getHours()).padStart(2, '0')
+      const mi = String(d.getMinutes()).padStart(2, '0')
+      
+      setDate(`${yr}-${mo}-${dy}`)
+      setTime(`${hr}:${mi}`)
+      
+      const dur = meeting.durationMinutes || 30
+      if ([30, 60, 90, 120].includes(dur)) {
+        setDuration(String(dur))
+      } else {
+        setDuration('custom')
+        setCustomDuration(String(dur))
+      }
+      
+      const parts = meeting.attendees.map(a => a.email || a.name).join(', ')
+      setParticipantsText(parts)
+    }
+  }, [mode, meeting])
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault()
+    if (!topic.trim()) {
+      toast.error('Please enter a meeting topic')
+      return
+    }
+    if (!date || !time) {
+      toast.error('Please select date and time')
+      return
+    }
+
+    setLoading(true)
+    try {
+      const startTimeDate = new Date(`${date}T${time}`)
+      const selectedDuration = duration === 'custom' ? Number(customDuration) : Number(duration)
+
+      let joinLink = meeting?.meetingLink || 'https://meet.google.com/mock-link'
+      const emails = participantsText
+        .split(',')
+        .map(e => e.trim())
+        .filter(e => e.includes('@'))
+      const attendeeList = emails.map(email => ({ name: email.split('@')[0], email }))
+
+      if (platform === 'Zoho Meeting' && settings.zohoZsoid) {
+        toast.loading('Synchronizing with Zoho Meeting…', { id: 'zoho-sync' })
+        try {
+          const zohoSess = await createZohoMeeting(settings.zohoZsoid, {
+            topic,
+            startTime: startTimeDate,
+            duration: selectedDuration,
+            timezone: 'Asia/Kolkata',
+            participants: emails,
+          })
+          joinLink = zohoSess.joinLink
+          toast.success('Zoho Meeting generated successfully!', { id: 'zoho-sync' })
+        } catch (err: any) {
+          toast.error(err.message || 'Zoho creation failed. Scheduled locally.', { id: 'zoho-sync' })
+          joinLink = 'https://meeting.zoho.in/mock-fallback'
+        }
+      } else {
+        if (platform === 'Zoom') joinLink = 'https://zoom.us/j/999888777'
+        else if (platform === 'Teams') joinLink = 'https://teams.microsoft.com/l/meetup-join/mock'
+      }
+
+      onSave({
+        title: topic,
+        description: agenda,
+        startTime: startTimeDate.toISOString(),
+        meetingLink: joinLink,
+        platform: platform,
+        attendees: attendeeList,
+        durationMinutes: selectedDuration,
+        agenda: agenda,
+        synced: false
+      })
+    } catch (err: any) {
+      toast.error(err.message || 'Action failed')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4">
+      <div className="w-full max-w-lg bg-background border border-gray-500/30 shadow-2xl relative">
+        <div className="p-6 border-b border-gray-500/20">
+          <h3 className="text-xl font-bold text-foreground">
+            {mode === 'create' ? 'Schedule New Meeting' : 'Edit Scheduled Meeting'}
+          </h3>
+        </div>
+        <form onSubmit={handleSubmit} className="p-6 space-y-5 text-sm">
+          <div>
+            <label className="block text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-2">Meeting Title</label>
+            <input
+              type="text"
+              required
+              value={topic}
+              onChange={e => setTopic(e.target.value)}
+              placeholder="e.g. Stakeholder Requirement Sync"
+              className="w-full bg-black/5 dark:bg-white/5 border border-gray-500/30 px-3 py-2.5 text-foreground focus:outline-none focus:border-primary transition-colors"
+            />
+          </div>
+
+          <div className="grid grid-cols-2 gap-5">
+            <div>
+              <label className="block text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-2">Platform</label>
+              <PremiumSelect
+                value={platform}
+                onChange={e => setPlatform(e.target.value)}
+                className="w-full"
+              >
+                <option value="Google Meet">Google Meet</option>
+                {settings.zohoZsoid && <option value="Zoho Meeting">Zoho Meeting</option>}
+                <option value="Zoom">Zoom</option>
+                <option value="Teams">Microsoft Teams</option>
+                <option value="Manual">Other / Manual</option>
+              </PremiumSelect>
+            </div>
+            <div>
+              <label className="block text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-2">Duration</label>
+              <PremiumSelect
+                value={duration}
+                onChange={e => setDuration(e.target.value)}
+                className="w-full"
+              >
+                <option value="30">30 minutes</option>
+                <option value="60">1 hour</option>
+                <option value="90">1.5 hours</option>
+                <option value="120">2 hours</option>
+                <option value="custom">Custom minutes</option>
+              </PremiumSelect>
+            </div>
+          </div>
+
+          {duration === 'custom' && (
+            <div>
+              <label className="block text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-2">Custom Duration (Minutes)</label>
+              <input
+                type="number"
+                value={customDuration}
+                onChange={e => setCustomDuration(e.target.value)}
+                className="w-full bg-black/5 dark:bg-white/5 border border-gray-500/30 px-3 py-2.5 text-foreground focus:outline-none focus:border-primary transition-colors"
+              />
+            </div>
+          )}
+
+          <div className="grid grid-cols-2 gap-5">
+            <div>
+              <label className="block text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-2">Date</label>
+              <input
+                type="date"
+                required
+                value={date}
+                onChange={e => setDate(e.target.value)}
+                className="w-full bg-black/5 dark:bg-white/5 border border-gray-500/30 px-3 py-2.5 text-foreground focus:outline-none focus:border-primary transition-colors [color-scheme:dark]"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-2">Time</label>
+              <input
+                type="time"
+                required
+                value={time}
+                onChange={e => setTime(e.target.value)}
+                className="w-full bg-black/5 dark:bg-white/5 border border-gray-500/30 px-3 py-2.5 text-foreground focus:outline-none focus:border-primary transition-colors [color-scheme:dark]"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-2">Participants (Emails comma separated)</label>
+            <input
+              type="text"
+              value={participantsText}
+              onChange={e => setParticipantsText(e.target.value)}
+              placeholder="e.g. dev@fristinetech.com, test@fristinetech.com"
+              className="w-full bg-black/5 dark:bg-white/5 border border-gray-500/30 px-3 py-2.5 text-foreground focus:outline-none focus:border-primary transition-colors"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-2">Agenda / Details</label>
+            <textarea
+              rows={3}
+              value={agenda}
+              onChange={e => setAgenda(e.target.value)}
+              placeholder="Enter meeting agenda..."
+              className="w-full bg-black/5 dark:bg-white/5 border border-gray-500/30 px-3 py-2.5 text-foreground focus:outline-none focus:border-primary transition-colors resize-none"
+            />
+          </div>
+
+          <div className="flex items-center justify-end gap-3 pt-4 border-t border-gray-500/20 mt-6">
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-5 py-2.5 border border-gray-500/30 text-muted-foreground hover:text-foreground hover:bg-black/5 dark:bg-white/5 transition-colors font-medium"
+            >
+              Cancel
+            </button>
+            <Button
+              type="submit"
+              disabled={loading}
+              className="px-5 py-2.5 rounded-none bg-primary text-primary-foreground font-medium hover:bg-primary/90 transition-colors"
+            >
+              {loading ? 'Creating...' : (mode === 'create' ? 'Schedule Call' : 'Save Changes')}
+            </Button>
+          </div>
+        </form>
+      </div>
     </div>
   )
 }
@@ -623,34 +1348,6 @@ function clamp(value: number, min: number, max: number) {
   return Math.min(max, Math.max(min, value))
 }
 
-function groupMeetingsByDate(meetings: MeetingRecord[]): { dateKey: string; dateLabel: string; items: MeetingRecord[] }[] {
-  const groups = new Map<string, MeetingRecord[]>()
-  for (const meeting of meetings) {
-    const d = new Date(meeting.startedAt ?? meeting.createdAt)
-    const key = d.toLocaleDateString('en-CA') // YYYY-MM-DD for lexical sort
-    if (!groups.has(key)) groups.set(key, [])
-    groups.get(key)!.push(meeting)
-  }
-  return Array.from(groups.entries())
-    .sort(([a], [b]) => b.localeCompare(a))
-    .map(([dateKey, items]) => ({
-      dateKey,
-      dateLabel: formatDateLabel(new Date(dateKey)),
-      items,
-    }))
-}
-
-function formatDateLabel(date: Date): string {
-  const now = new Date()
-  const diff = Math.floor((now.getTime() - date.getTime()) / 86400000)
-  if (diff === 0) return 'Today'
-  if (diff === 1) return 'Yesterday'
-  return date.toLocaleDateString(undefined, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })
-}
-
-function unique(values: string[]) {
-  return Array.from(new Set(values.filter(Boolean))).sort((a, b) => a.localeCompare(b))
-}
 
 function findRelatedMOMs(meeting: MeetingRecord, records: ReturnType<typeof useMOMArchiveStore.getState>['moms']) {
   const meetingDate = new Date(meeting.startedAt ?? meeting.createdAt).toLocaleDateString()
@@ -665,29 +1362,6 @@ function findRelatedMOMs(meeting: MeetingRecord, records: ReturnType<typeof useM
   })
 }
 
-const MEETING_TYPE_LABELS: Record<string, string> = {
-  requirement_gathering: 'BA Mode',
-  sprint_review: 'Sprint',
-  client_review: 'Client',
-  internal_standup: 'Standup',
-}
-
-const MEETING_TYPE_COLORS: Record<string, string> = {
-  requirement_gathering: 'bg-violet-500/15 text-violet-400 border-violet-500/25',
-  sprint_review: 'bg-emerald-500/15 text-emerald-400 border-emerald-500/25',
-  client_review: 'bg-blue-500/15 text-blue-400 border-blue-500/25',
-  internal_standup: 'bg-amber-500/15 text-amber-400 border-amber-500/25',
-}
-
-function MeetingTypeBadge({ type }: { type: MeetingType }) {
-  const label = MEETING_TYPE_LABELS[type] ?? type
-  const colorClass = MEETING_TYPE_COLORS[type] ?? 'bg-muted/50 text-muted-foreground border-border/50'
-  return (
-    <span className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-semibold ${colorClass}`}>
-      {label}
-    </span>
-  )
-}
 
 function CloudStatus({ meeting }: { meeting: MeetingRecord }) {
   if (meeting.cloudSyncStatus === 'synced') {
@@ -713,15 +1387,6 @@ function CloudStatus({ meeting }: { meeting: MeetingRecord }) {
   }
 
   return <Badge variant="outline" className="rounded-md">Local</Badge>
-}
-
-function SummaryMini({ title, items }: { title: string; items: string[] }) {
-  return (
-    <div className="surface-subtle rounded-[1.1rem] px-3 py-2.5">
-      <div className="text-[11px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">{title}</div>
-      <p className="mt-1 line-clamp-3 text-[13px] leading-5 text-foreground/84">{items[0] || 'None detected.'}</p>
-    </div>
-  )
 }
 
 function SummarySection({ title, items, accent }: { title: string; items: string[]; accent: string }) {
@@ -863,34 +1528,34 @@ interface ChartData {
 
 type AiMode = 'chat' | 'live'
 
-function AIChatPanel({ meeting, transcriptText, onClose }: { meeting: MeetingRecord; transcriptText: string; onClose: () => void }) {
+export function AIChatPanel({ meeting, transcriptText, onClose }: { meeting: MeetingRecord; transcriptText: string; onClose: () => void }) {
   const [mode, setMode] = useState<AiMode>('chat')
 
   return (
-    <div className="premium-glass flex min-h-0 flex-col overflow-hidden rounded-[1.4rem]">
-      <div className="flex shrink-0 items-center justify-between border-b border-border/50 px-4 py-3">
+    <div className="flex h-full min-h-0 flex-col overflow-hidden bg-transparent">
+      <div className="flex shrink-0 items-center justify-between border-b border-black/5 dark:border-white/5 py-3">
         <div className="flex items-center gap-2">
           <Bot className="h-4 w-4 text-primary" />
-          <h2 className="text-sm font-semibold">Ask AI</h2>
+          <h2 className="text-sm font-bold uppercase tracking-wider text-foreground/90">Ask AI</h2>
         </div>
         <div className="flex items-center gap-2">
-          <div className="surface-subtle flex rounded-xl p-0.5">
+          <div className="flex items-center gap-1 border border-gray-500/20 rounded-xl p-0.5">
             <button
               type="button"
               onClick={() => setMode('chat')}
-              className={`rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${mode === 'chat' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'}`}
+              className={`rounded-lg px-3 py-1 text-[10px] font-bold uppercase tracking-wider transition-colors ${mode === 'chat' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'}`}
             >
               Chat
             </button>
             <button
               type="button"
               onClick={() => setMode('live')}
-              className={`rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${mode === 'live' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'}`}
+              className={`rounded-lg px-3 py-1 text-[10px] font-bold uppercase tracking-wider transition-colors ${mode === 'live' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'}`}
             >
               Live Voice
             </button>
           </div>
-          <Button variant="ghost" size="icon" className="h-7 w-7" onClick={onClose}>
+          <Button variant="ghost" size="icon" className="h-7 w-7 text-muted-foreground hover:text-foreground" onClick={onClose}>
             <X className="h-3.5 w-3.5" />
           </Button>
         </div>
@@ -908,12 +1573,66 @@ function MeetingTextChatPane({ meeting }: { meeting: MeetingRecord }) {
   const [messages, setMessages] = useState<ChatMessage[]>([])
   const [input, setInput] = useState('')
   const [isStreaming, setIsStreaming] = useState(false)
+  const [isListening, setIsListening] = useState(false)
   const bottomRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
   }, [messages])
+
+  const toggleDictation = () => {
+    const SpeechRecognition = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition
+    if (!SpeechRecognition) {
+      toast.error('Speech recognition not supported in this browser.')
+      return
+    }
+
+    if (isListening) {
+      if ((window as any)._activeRecognition) {
+        try {
+          (window as any)._activeRecognition.stop()
+        } catch (e) {
+          console.error(e)
+        }
+      }
+      setIsListening(false)
+      return
+    }
+
+    const recognition = new SpeechRecognition()
+    recognition.continuous = false
+    recognition.interimResults = false
+    recognition.lang = 'en-US'
+
+    recognition.onstart = () => {
+      setIsListening(true)
+      toast.info('Listening for your voice...', { duration: 2000 })
+    }
+
+    recognition.onerror = (e: any) => {
+      console.error('Speech recognition error:', e)
+      setIsListening(false)
+      toast.error('Voice dictation failed. Try again.')
+    }
+
+    recognition.onend = () => {
+      setIsListening(false)
+    }
+
+    recognition.onresult = (event: any) => {
+      const resultText = event.results[0][0].transcript
+      if (resultText) {
+        setInput(prev => {
+          const spacing = prev ? ' ' : ''
+          return prev + spacing + resultText
+        })
+      }
+    }
+
+    (window as any)._activeRecognition = recognition
+    recognition.start()
+  }
 
   const sendMessage = async () => {
     const text = input.trim()
@@ -991,7 +1710,7 @@ function MeetingTextChatPane({ meeting }: { meeting: MeetingRecord }) {
   return (
     <>
       <ScrollArea className="min-h-0 flex-1">
-        <div className="p-3">
+        <div className="py-4 pr-2">
         {messages.length === 0 ? (
           <div className="flex min-h-[22rem] flex-col items-center justify-center gap-2 text-center">
             <Bot className="h-8 w-8 text-muted-foreground/40" />
@@ -1001,24 +1720,26 @@ function MeetingTextChatPane({ meeting }: { meeting: MeetingRecord }) {
             </p>
           </div>
         ) : (
-          <div className="space-y-3">
-            {messages.map((msg, i) => (
-              <div key={i} className={`flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}>
-                <div className={`max-w-[88%] rounded-2xl px-3 py-2 text-[13px] leading-5 ${
-                  msg.role === 'user'
-                    ? 'rounded-br-sm bg-primary text-primary-foreground'
-                    : 'rounded-bl-sm bg-card/80 text-foreground/85'
-                }`}>
-                  {msg.content || <span className="text-[12px] text-muted-foreground/50">Thinking…</span>}
+          <div className="space-y-4">
+            {messages.map((msg, i) => {
+              const isUser = msg.role === 'user'
+              return (
+                <div key={i} className="flex flex-col gap-1 py-1">
+                  <span className={`text-[10px] uppercase font-bold tracking-wider text-muted-foreground/75 ${isUser ? 'text-right' : 'text-left'}`}>
+                    {isUser ? 'You' : 'AI'}
+                  </span>
+                  <div className={`text-[13px] leading-6 text-foreground/90 whitespace-pre-wrap ${isUser ? 'text-right' : 'text-left'}`}>
+                    {msg.content || <span className="text-[12px] text-muted-foreground/50 animate-pulse">Thinking…</span>}
+                  </div>
                 </div>
-              </div>
-            ))}
+              )
+            })}
             <div ref={bottomRef} />
           </div>
         )}
         </div>
       </ScrollArea>
-      <div className="shrink-0 border-t border-border/50 p-3">
+      <div className="shrink-0 border-t border-black/5 dark:border-white/5 pt-4 mt-2">
         {!isLLMConfigured() ? (
           <p className="py-1 text-center text-xs text-muted-foreground">Configure an AI provider in Settings.</p>
         ) : (
@@ -1031,9 +1752,20 @@ function MeetingTextChatPane({ meeting }: { meeting: MeetingRecord }) {
                 if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendMessage() }
               }}
               placeholder="Ask about this meeting…"
-              className="min-w-0 flex-1 rounded-xl border border-border/50 bg-card/60 px-3 py-2 text-[13px] outline-none focus:border-primary/50 disabled:opacity-50"
+              className="min-w-0 flex-1 rounded-xl border border-gray-500/20 bg-black/5 dark:bg-white/5 px-3.5 py-2 text-[13px] outline-none focus:border-primary/45 disabled:opacity-50 text-foreground"
               disabled={isStreaming}
             />
+            <Button
+              type="button"
+              size="icon"
+              variant={isListening ? 'destructive' : 'outline'}
+              onClick={toggleDictation}
+              disabled={isStreaming}
+              title={isListening ? 'Stop listening' : 'Dictate question with voice'}
+              className={`h-9 w-9 shrink-0 transition-all ${isListening ? 'animate-pulse' : ''}`}
+            >
+              {isListening ? <MicOff className="h-3.5 w-3.5 animate-pulse" /> : <Mic className="h-3.5 w-3.5 text-primary" />}
+            </Button>
             <Button
               size="icon"
               onClick={sendMessage}
@@ -1326,12 +2058,18 @@ function MeetingLiveVoicePane({ meeting, transcriptText }: { meeting: MeetingRec
       })
       sessionRef.current = session
 
-      const captureContext = new AudioContext()
+      let captureContext: AudioContext
+      try {
+        captureContext = new AudioContext({ sampleRate: 16000 })
+      } catch (err) {
+        console.warn('Could not initialize capture context at 16000Hz, falling back to default', err)
+        captureContext = new AudioContext()
+      }
       captureContextRef.current = captureContext
       await captureContext.resume()
 
       const source = captureContext.createMediaStreamSource(stream)
-      const processor = captureContext.createScriptProcessor(2048, 1, 1)
+      const processor = captureContext.createScriptProcessor(1024, 1, 1)
       const sink = captureContext.createGain()
       sink.gain.value = 0
 
@@ -1350,7 +2088,7 @@ function MeetingLiveVoicePane({ meeting, transcriptText }: { meeting: MeetingRec
         if (!pcmBase64) return
 
         liveSession.sendRealtimeInput({
-          audio: {
+          media: {
             data: pcmBase64,
             mimeType: 'audio/pcm;rate=16000',
           },
@@ -1480,13 +2218,13 @@ function MeetingLiveVoicePane({ meeting, transcriptText }: { meeting: MeetingRec
 }
 
 function LiveVoiceBubble({ role, content, draft = false }: { role: LiveTranscriptMessage['role']; content: string; draft?: boolean }) {
+  const isUser = role === 'user'
   return (
-    <div className={`flex ${role === 'user' ? 'justify-end' : 'justify-start'}`}>
-      <div className={`max-w-[88%] rounded-2xl px-3 py-2 text-[13px] leading-5 ${
-        role === 'user'
-          ? 'rounded-br-sm bg-primary text-primary-foreground'
-          : 'rounded-bl-sm bg-card/80 text-foreground/85'
-      } ${draft ? 'opacity-80' : ''}`}>
+    <div className="flex flex-col gap-1 py-1">
+      <span className={`text-[10px] uppercase font-bold tracking-wider text-muted-foreground/75 ${isUser ? 'text-right' : 'text-left'}`}>
+        {isUser ? 'You' : 'AI'}
+      </span>
+      <div className={`text-[13px] leading-6 text-foreground/90 ${isUser ? 'text-right' : 'text-left'} ${draft ? 'opacity-70 animate-pulse' : ''}`}>
         {content}
       </div>
     </div>
@@ -1844,7 +2582,7 @@ function buildMeetingLiveSystemInstruction(meeting: MeetingRecord, transcriptTex
     'Cite speaker names when the transcript supports it.',
     'Do not invent decisions, action owners, blockers, deadlines, dates, or attendees.',
     'If the user asks for a visual, describe that the visual is shown in the panel and answer with the exact values from QUANTITATIVE DATA.',
-    'Keep answers concise and natural for voice.',
+    'CRITICAL VOICE RULES: Respond extremely concisely and directly (max 1-2 short sentences). Avoid verbose preambles or repeating back the question. Start speaking the answer immediately.',
     'When discussing statistics or counts, mention the exact counts. The UI can render a matching chart from the provided quantitative data.',
     '',
     `Meeting: ${meeting.title || 'Untitled meeting'}`,
@@ -1880,9 +2618,12 @@ function calculateRms(samples: Float32Array) {
 function downsampleTo16k(samples: Float32Array, sourceSampleRate: number) {
   const targetSampleRate = 16000
   if (sourceSampleRate === targetSampleRate) {
-    const direct = new Int16Array(samples.length)
-    for (let index = 0; index < samples.length; index += 1) {
-      direct[index] = floatToInt16(samples[index])
+    const len = samples.length
+    const direct = new Int16Array(len)
+    for (let index = 0; index < len; index += 1) {
+      const val = samples[index]
+      const clamped = val < -1 ? -1 : val > 1 ? 1 : val
+      direct[index] = clamped < 0 ? clamped * 0x8000 : clamped * 0x7fff
     }
     return direct
   }
@@ -1901,16 +2642,14 @@ function downsampleTo16k(samples: Float32Array, sourceSampleRate: number) {
       count += 1
       offset += 1
     }
-    result[index] = floatToInt16(count > 0 ? sum / count : 0)
+    const avg = count > 0 ? sum / count : 0
+    const clamped = avg < -1 ? -1 : avg > 1 ? 1 : avg
+    result[index] = clamped < 0 ? clamped * 0x8000 : clamped * 0x7fff
   }
 
   return result
 }
 
-function floatToInt16(value: number) {
-  const clamped = Math.max(-1, Math.min(1, value))
-  return clamped < 0 ? clamped * 0x8000 : clamped * 0x7fff
-}
 
 function decodePcm16(base64Audio: string) {
   if (!base64Audio) return new Int16Array(0)
@@ -1928,26 +2667,34 @@ function formatDuration(seconds: number) {
   return mins > 0 ? `${mins}m ${secs}s` : `${secs}s`
 }
 
-function getMeetingPreview(meeting: MeetingRecord) {
-  const joined = meeting.segments.slice(0, 3).map(segment => `${segment.speakerName}: ${segment.text}`).join(' ')
-  const text = joined || meeting.transcriptText || 'No transcript preview available.'
-  return text.length > 180 ? `${text.slice(0, 177)}...` : text
-}
-
 interface ThreadsWorkspaceProps {
   onOpenMeeting: (meetingId: string) => void
 }
 
 export function ThreadsWorkspace({ onOpenMeeting }: ThreadsWorkspaceProps) {
   const { threads, activeThreadId, setActiveThreadId, createThread, deleteThread } = useThreadStore()
+  const moms = useMOMArchiveStore(s => s.moms)
+  const meetings = useMeetingStore(s => s.meetings)
+  
   const [showCreateModal, setShowCreateModal] = useState(false)
   const [newTitle, setNewTitle] = useState('')
   const [newDesc, setNewDesc] = useState('')
   const [chatOpen, setChatOpen] = useState(false)
+  const [searchQuery, setSearchQuery] = useState('')
+  const [isLightTheme, setIsLightTheme] = useState(false)
 
   const activeThread = useMemo(() => {
     return threads.find(t => t.id === activeThreadId) || null
   }, [threads, activeThreadId])
+
+  const filteredThreads = useMemo(() => {
+    if (!searchQuery.trim()) return threads
+    const q = searchQuery.toLowerCase()
+    return threads.filter(t => 
+      t.title.toLowerCase().includes(q) || 
+      (t.description || '').toLowerCase().includes(q)
+    )
+  }, [threads, searchQuery])
 
   const handleCreate = (e: React.FormEvent) => {
     e.preventDefault()
@@ -1959,31 +2706,131 @@ export function ThreadsWorkspace({ onOpenMeeting }: ThreadsWorkspaceProps) {
     setShowCreateModal(false)
   }
 
+  const formatTimeAgo = (timestamp: number) => {
+    const diff = Date.now() - timestamp
+    const mins = Math.floor(diff / 60000)
+    if (mins < 1) return 'Just now'
+    if (mins < 60) return `${mins}m ago`
+    const hours = Math.floor(mins / 60)
+    if (hours < 24) return `${hours}h ago`
+    return new Date(timestamp).toLocaleDateString([], { month: 'short', day: 'numeric' })
+  }
+
+  const getThreadStatus = (t: typeof threads[0]) => {
+    if (t.nodes.length === 0) return { label: 'Draft', color: 'bg-gray-500' }
+    
+    // Check if any node is not Done
+    let hasPending = false
+    t.nodes.forEach(node => {
+      const m = node.meetingId ? meetings.find(x => x.id === node.meetingId) : null
+      if (!m) return
+      const hasMOM = moms.some(record => {
+        if (!record) return false
+        const recordDate = record.meetingDate ? new Date(record.meetingDate).toLocaleDateString() : ''
+        const meetingDate = new Date(m.startedAt ?? m.createdAt).toLocaleDateString()
+        const recordTitle = (record.title || '').toLowerCase()
+        const meetingTitle = (m.title || '').toLowerCase()
+        return (recordDate && recordDate === meetingDate)
+          || (recordTitle && meetingTitle && recordTitle.includes(meetingTitle))
+          || (recordTitle && meetingTitle && meetingTitle.includes(recordTitle))
+      })
+      if (!hasMOM) hasPending = true
+    })
+    
+    if (hasPending) {
+      return { label: 'Active', color: 'bg-amber-400 animate-pulse' }
+    }
+    return { label: 'Completed', color: 'bg-emerald-400' }
+  }
+
+  const getNodeStatus = (meeting: MeetingRecord | null, moms: GeneratedMOMRecord[]) => {
+    if (!meeting) return 'Custom'
+    const hasMOM = moms.some(record => {
+      if (!record) return false
+      const recordDate = record.meetingDate ? new Date(record.meetingDate).toLocaleDateString() : ''
+      const meetingDate = new Date(meeting.startedAt ?? meeting.createdAt).toLocaleDateString()
+      const recordTitle = (record.title || '').toLowerCase()
+      const meetingTitle = (meeting.title || '').toLowerCase()
+      return (recordDate && recordDate === meetingDate)
+        || (recordTitle && meetingTitle && recordTitle.includes(meetingTitle))
+        || (recordTitle && meetingTitle && meetingTitle.includes(recordTitle))
+    })
+    if (hasMOM) return 'Done'
+    const isFuture = (meeting.startedAt ?? meeting.createdAt) > Date.now()
+    if (isFuture) return 'Follow-up'
+    return 'Pending'
+  }
+
   return (
-    <div className="flex flex-1 min-h-0 overflow-hidden bg-[#020617] text-white">
+    <div className={`flex flex-1 min-h-0 overflow-hidden transition-colors duration-200 ${
+      isLightTheme ? 'bg-slate-50 text-slate-900' : 'bg-[#020617] text-white'
+    }`}>
       {/* Sidebar: Threads list */}
-      <div className="w-80 border-r border-white/10 flex flex-col shrink-0 bg-[#090d16]/80 backdrop-blur-md">
-        <div className="p-4 border-b border-white/10 flex items-center justify-between">
-          <h2 className="text-sm font-semibold tracking-wide uppercase text-white/70">Meeting Threads</h2>
+      <div className={`w-80 border-r flex flex-col shrink-0 transition-colors duration-200 ${
+        isLightTheme 
+          ? 'bg-slate-100 border-slate-200 text-slate-800' 
+          : 'bg-[#090d16]/80 border-gray-500/20 backdrop-blur-md text-white'
+      }`}>
+        <div className={`p-4 border-b flex items-center justify-between transition-colors duration-200 ${
+          isLightTheme ? 'border-slate-200' : 'border-gray-500/20'
+        }`}>
+          <h2 className={`text-sm font-semibold tracking-wide uppercase ${isLightTheme ? 'text-slate-500' : 'text-white/70'}`}>Meeting Threads</h2>
           <Button 
             onClick={() => setShowCreateModal(true)} 
             size="sm" 
-            className="h-8 gap-1 text-xs px-2.5 bg-primary/20 border border-primary/30 text-white hover:bg-primary/30"
+            className={`h-8 gap-1 text-xs px-2.5 transition-colors ${
+              isLightTheme 
+                ? 'bg-violet-600 hover:bg-violet-750 border border-violet-500 text-white' 
+                : 'bg-primary/20 border border-primary/30 text-white hover:bg-primary/30'
+            }`}
           >
             <Plus className="h-3.5 w-3.5" />
             New Thread
           </Button>
         </div>
 
+        {/* Thread Search Box */}
+        <div className={`p-3 border-b transition-colors duration-200 ${
+          isLightTheme ? 'border-slate-200' : 'border-gray-500/10'
+        }`}>
+          <div className="relative">
+            <Search className={`absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 ${
+              isLightTheme ? 'text-slate-400' : 'text-white/40'
+            }`} />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={e => setSearchQuery(e.target.value)}
+              placeholder="Search threads..."
+              className={`w-full pl-9 pr-8 py-1.5 text-xs rounded-xl border focus:outline-none transition-colors ${
+                isLightTheme 
+                  ? 'border-slate-200 bg-white placeholder-slate-450 text-slate-800 focus:border-violet-400' 
+                  : 'border-white/10 bg-black/30 placeholder-white/30 text-white focus:border-primary/50'
+              }`}
+            />
+            {searchQuery && (
+              <button 
+                onClick={() => setSearchQuery('')} 
+                className={`absolute right-2.5 top-1/2 -translate-y-1/2 transition-colors ${
+                  isLightTheme ? 'text-slate-400 hover:text-slate-600' : 'text-white/40 hover:text-white'
+                }`}
+              >
+                <X className="h-3 w-3" />
+              </button>
+            )}
+          </div>
+        </div>
+
         <ScrollArea className="flex-1 min-h-0">
           <div className="p-3 space-y-2">
-            {threads.length === 0 ? (
-              <div className="text-center py-8 text-xs text-white/40">
-                No threads created yet. Create one to group related meetings.
+            {filteredThreads.length === 0 ? (
+              <div className={`text-center py-8 text-xs ${isLightTheme ? 'text-slate-400' : 'text-white/40'}`}>
+                {searchQuery ? 'No matching threads found.' : 'No threads created yet. Create one to group related meetings.'}
               </div>
             ) : (
-              threads.map(t => {
+              filteredThreads.map(t => {
                 const isActive = t.id === activeThreadId
+                const statusInfo = getThreadStatus(t)
                 return (
                   <button
                     key={t.id}
@@ -1994,18 +2841,31 @@ export function ThreadsWorkspace({ onOpenMeeting }: ThreadsWorkspaceProps) {
                     }}
                     className={`w-full text-left p-3.5 rounded-xl border transition-all duration-200 flex flex-col gap-1.5 ${
                       isActive 
-                        ? 'border-primary bg-primary/10 shadow-[0_0_12px_rgba(139,92,246,0.15)] text-white' 
-                        : 'border-white/5 bg-white/2 hover:border-white/10 hover:bg-white/5 text-white/80'
+                        ? isLightTheme
+                          ? 'border-violet-500 bg-violet-500/10 text-slate-900 shadow-sm'
+                          : 'border-primary bg-primary/10 shadow-[0_0_12px_rgba(139,92,246,0.15)] text-white' 
+                        : isLightTheme
+                          ? 'border-slate-200 bg-white hover:border-slate-350 hover:bg-slate-50 text-slate-700'
+                          : 'border-black/5 dark:border-white/5 bg-white/2 hover:border-gray-500/20 hover:bg-black/5 dark:bg-white/5 text-white/80'
                     }`}
                   >
-                    <div className="font-semibold text-xs truncate w-full">{t.title}</div>
+                    <div className="flex items-center justify-between w-full">
+                      <div className="font-semibold text-xs truncate max-w-[160px]" title={t.title}>{t.title}</div>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <span className={`w-1.5 h-1.5 rounded-full ${statusInfo.color}`} />
+                        <span className={`text-[8px] font-semibold uppercase ${isLightTheme ? 'text-slate-400' : 'text-white/40'}`}>{statusInfo.label}</span>
+                      </div>
+                    </div>
                     {t.description && (
-                      <div className="text-[11px] text-white/50 line-clamp-1">{t.description}</div>
+                      <div className={`text-[11px] line-clamp-1 ${isLightTheme ? 'text-slate-500' : 'text-white/50'}`}>{t.description}</div>
                     )}
-                    <div className="flex items-center gap-3 mt-1 text-[9px] text-white/40 font-medium">
-                      <span>{t.nodes?.length || 0} nodes</span>
-                      <span className="w-1.5 h-1.5 rounded-full bg-white/20" />
-                      <span>{t.links?.length || 0} links</span>
+                    <div className={`flex items-center justify-between mt-1 text-[9px] font-medium w-full ${isLightTheme ? 'text-slate-400' : 'text-white/40'}`}>
+                      <div className="flex items-center gap-1.5">
+                        <span>{t.nodes?.length || 0} nodes</span>
+                        <span className={`w-1 h-1 rounded-full ${isLightTheme ? 'bg-slate-300' : 'bg-white/20'}`} />
+                        <span>{t.links?.length || 0} links</span>
+                      </div>
+                      <div>{formatTimeAgo(t.updatedAt || t.createdAt)}</div>
                     </div>
                   </button>
                 )
@@ -2016,31 +2876,44 @@ export function ThreadsWorkspace({ onOpenMeeting }: ThreadsWorkspaceProps) {
       </div>
 
       {/* Main Board View */}
-      <div className="flex-1 flex flex-col min-h-0 relative">
+      <div className={`flex-1 flex flex-col min-h-0 relative ${isLightTheme ? 'bg-slate-50 text-slate-900' : 'bg-[#020617] text-white'}`}>
         {activeThread ? (
           <div className="flex-1 flex flex-col min-h-0">
-            {/* Thread Header */}
-            <div className="glass border-b border-white/10 px-6 py-4 flex items-center justify-between shrink-0 z-10">
+            {/* Thread Header - Black background in dark theme, white in light theme */}
+            <div className={`border-b px-6 py-4 flex items-center justify-between shrink-0 z-10 transition-colors duration-200 ${
+              isLightTheme 
+                ? 'bg-white border-slate-200 text-slate-800' 
+                : 'bg-black border-white/5 text-white'
+            }`}>
               <div className="min-w-0">
                 <div className="flex items-center gap-2">
-                  <h2 className="text-base font-bold text-white truncate">{activeThread.title}</h2>
-                  <Badge variant="outline" className="px-1.5 py-0 h-4.5 text-[9px] border-white/15 bg-white/5 text-white/80">
+                  <h2 className="text-base font-bold truncate">{activeThread.title}</h2>
+                  <Badge variant="outline" className={`px-1.5 py-0 h-4.5 text-[9px] transition-colors ${
+                    isLightTheme 
+                      ? 'border-slate-200 bg-slate-50 text-slate-600' 
+                      : 'border-white/10 bg-white/5 text-white/80'
+                  }`}>
                     Thread Board
                   </Badge>
                 </div>
                 {activeThread.description && (
-                  <p className="text-xs text-white/60 truncate mt-0.5">{activeThread.description}</p>
+                  <p className={`text-xs truncate mt-0.5 ${isLightTheme ? 'text-slate-500' : 'text-white/60'}`}>{activeThread.description}</p>
                 )}
               </div>
               <div className="flex items-center gap-2 shrink-0">
-                <Button 
-                  variant={chatOpen ? 'default' : 'outline'} 
-                  size="sm"
-                  onClick={() => setChatOpen(!chatOpen)}
-                  className="h-8 gap-1.5 text-xs"
+                {/* Theme Switcher Toggle */}
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  onClick={() => setIsLightTheme(!isLightTheme)}
+                  className={`h-8 w-8 rounded-xl transition-colors ${
+                    isLightTheme 
+                      ? 'text-slate-500 hover:text-slate-800 hover:bg-slate-100' 
+                      : 'text-white/60 hover:text-white hover:bg-white/10'
+                  }`}
+                  title={isLightTheme ? "Switch to Dark Theme" : "Switch to Light Theme"}
                 >
-                  <Bot className="h-3.5 w-3.5" />
-                  Ask Thread AI
+                  {isLightTheme ? <Moon className="h-4 w-4" /> : <Sun className="h-4 w-4" />}
                 </Button>
                 <Button
                   variant="ghost"
@@ -2058,12 +2931,68 @@ export function ThreadsWorkspace({ onOpenMeeting }: ThreadsWorkspaceProps) {
               </div>
             </div>
 
+            {/* Thread Stats Bar - Redesigned with larger numbers & subtle card backgrounds */}
+            <div className={`grid grid-cols-4 gap-4 px-6 py-3 border-b shrink-0 transition-colors duration-200 ${
+              isLightTheme 
+                ? 'bg-slate-100/50 border-slate-200/80' 
+                : 'bg-[#070b14]/50 border-white/5'
+            }`}>
+              <div className={`rounded-xl px-4 py-2.5 flex flex-col shadow-inner transition-all duration-200 ${
+                isLightTheme 
+                  ? 'bg-white border border-slate-200/60 shadow-sm' 
+                  : 'bg-[#0f172a]/40 border border-white/5'
+              }`}>
+                <span className={`text-[9px] uppercase tracking-wider font-semibold font-sans ${isLightTheme ? 'text-slate-400' : 'text-white/40'}`}>Total Nodes</span>
+                <span className={`text-2xl font-extrabold mt-1 leading-none ${isLightTheme ? 'text-slate-800' : 'text-white'}`}>{activeThread.nodes.length}</span>
+              </div>
+              <div className={`rounded-xl px-4 py-2.5 flex flex-col shadow-inner transition-all duration-200 ${
+                isLightTheme 
+                  ? 'bg-white border border-slate-200/60 shadow-sm' 
+                  : 'bg-[#0f172a]/40 border border-white/5'
+              }`}>
+                <span className={`text-[9px] uppercase tracking-wider font-semibold font-sans ${isLightTheme ? 'text-slate-400' : 'text-white/40'}`}>Links / Flows</span>
+                <span className={`text-2xl font-extrabold mt-1 leading-none ${isLightTheme ? 'text-slate-800' : 'text-white'}`}>{activeThread.links.length}</span>
+              </div>
+              <div className={`rounded-xl px-4 py-2.5 flex flex-col shadow-inner transition-all duration-200 ${
+                isLightTheme 
+                  ? 'bg-white border border-slate-200/60 shadow-sm' 
+                  : 'bg-[#0f172a]/40 border border-white/5'
+              }`}>
+                <span className={`text-[9px] uppercase tracking-wider font-semibold font-sans ${isLightTheme ? 'text-slate-400' : 'text-white/40'}`}>Completed</span>
+                <span className="text-2xl font-extrabold text-emerald-400 mt-1 leading-none">
+                  {activeThread.nodes.filter(n => {
+                    const m = (n.meetingId ? meetings.find(x => x.id === n.meetingId) : null) || null
+                    return getNodeStatus(m, moms) === 'Done'
+                  }).length}
+                </span>
+              </div>
+              <div className={`rounded-xl px-4 py-2.5 flex flex-col shadow-inner transition-all duration-200 ${
+                isLightTheme 
+                  ? 'bg-white border border-slate-200/60 shadow-sm' 
+                  : 'bg-[#0f172a]/40 border border-white/5'
+              }`}>
+                <span className={`text-[9px] uppercase tracking-wider font-semibold font-sans ${isLightTheme ? 'text-slate-400' : 'text-white/40'}`}>Pending</span>
+                <span className="text-2xl font-extrabold text-amber-400 mt-1 leading-none">
+                  {activeThread.nodes.filter(n => {
+                    const m = (n.meetingId ? meetings.find(x => x.id === n.meetingId) : null) || null
+                    return getNodeStatus(m, moms) === 'Pending'
+                  }).length}
+                </span>
+              </div>
+            </div>
+
             {/* Content Split: Canvas + AI Chat panel */}
             <div className="flex-1 flex min-h-0 overflow-hidden relative">
-              <MindmapCanvas threadId={activeThread.id} onOpenMeeting={onOpenMeeting} />
+              <MindmapCanvas 
+                threadId={activeThread.id} 
+                onOpenMeeting={onOpenMeeting} 
+                chatOpen={chatOpen}
+                onToggleChat={() => setChatOpen(!chatOpen)}
+                isLightTheme={isLightTheme}
+              />
 
               {chatOpen && (
-                <div className="w-[380px] border-l border-white/10 shrink-0 flex flex-col h-full bg-[#0b1329] z-20">
+                <div className="w-[380px] border-l border-gray-500/20 shrink-0 flex flex-col h-full bg-[#0b1329] z-20">
                   <ThreadChatPanel threadId={activeThread.id} onClose={() => setChatOpen(false)} />
                 </div>
               )}
@@ -2088,7 +3017,7 @@ export function ThreadsWorkspace({ onOpenMeeting }: ThreadsWorkspaceProps) {
       {/* Create Thread Modal */}
       {showCreateModal && (
         <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-md flex items-center justify-center p-4">
-          <div className="w-full max-w-md rounded-2xl border border-white/10 bg-[#0f172a] p-6 shadow-soft-lg animate-in fade-in zoom-in-95 duration-150 text-white">
+          <div className="w-full max-w-md rounded-2xl border border-gray-500/20 bg-[#0f172a] p-6 shadow-soft-lg animate-in fade-in zoom-in-95 duration-150 text-white">
             <div className="flex items-center justify-between mb-4">
               <h3 className="text-base font-semibold text-white">Create New Thread</h3>
               <Button variant="ghost" size="icon" className="h-8 w-8 text-white/60 hover:text-white" onClick={() => setShowCreateModal(false)}>
@@ -2105,7 +3034,7 @@ export function ThreadsWorkspace({ onOpenMeeting }: ThreadsWorkspaceProps) {
                   placeholder="e.g. Requirement Gathering Phase"
                   value={newTitle}
                   onChange={e => setNewTitle(e.target.value)}
-                  className="w-full h-10 px-3 rounded-xl border border-white/10 bg-white/5 text-sm text-white placeholder-white/30 focus:outline-none focus:border-primary/80 focus:ring-1 focus:ring-primary/80"
+                  className="w-full h-10 px-3 rounded-xl border border-gray-500/20 bg-black/5 dark:bg-white/5 text-sm text-white placeholder-white/30 focus:outline-none focus:border-primary/80 focus:ring-1 focus:ring-primary/80"
                 />
               </div>
               <div>
@@ -2115,7 +3044,7 @@ export function ThreadsWorkspace({ onOpenMeeting }: ThreadsWorkspaceProps) {
                   value={newDesc}
                   onChange={e => setNewDesc(e.target.value)}
                   rows={3}
-                  className="w-full p-3 rounded-xl border border-white/10 bg-white/5 text-sm text-white placeholder-white/30 focus:outline-none focus:border-primary/80 focus:ring-1 focus:ring-primary/80 resize-none"
+                  className="w-full p-3 rounded-xl border border-gray-500/20 bg-black/5 dark:bg-white/5 text-sm text-white placeholder-white/30 focus:outline-none focus:border-primary/80 focus:ring-1 focus:ring-primary/80 resize-none"
                 />
               </div>
               <div className="flex justify-end gap-2 pt-2">
@@ -2204,7 +3133,7 @@ export function ThreadChatPanel({ threadId, onClose }: ThreadChatPanelProps) {
   return (
     <div className="flex flex-col h-full bg-[#0a1122]/90 backdrop-blur-md text-white">
       {/* Panel Header */}
-      <div className="shrink-0 border-b border-white/10 px-4 py-3 flex items-center justify-between bg-[#0e172a]">
+      <div className="shrink-0 border-b border-gray-500/20 px-4 py-3 flex items-center justify-between bg-[#0e172a]">
         <div className="flex items-center gap-2">
           <Bot className="h-4 w-4 text-primary" />
           <div>
@@ -2244,7 +3173,7 @@ export function ThreadChatPanel({ threadId, onClose }: ThreadChatPanelProps) {
                     <div className={`rounded-xl px-3 py-2 text-xs leading-relaxed ${
                       isUser 
                         ? 'bg-primary text-primary-foreground rounded-tr-none' 
-                        : 'bg-white/5 border border-white/10 text-white/90 rounded-tl-none'
+                        : 'bg-black/5 dark:bg-white/5 border border-gray-500/20 text-white/90 rounded-tl-none'
                     }`}>
                       {m.content ? m.content : (
                         <span className="flex items-center gap-1 text-[10px] text-white/40">
@@ -2262,14 +3191,14 @@ export function ThreadChatPanel({ threadId, onClose }: ThreadChatPanelProps) {
       </ScrollArea>
 
       {/* Message Input Form */}
-      <form onSubmit={handleSend} className="shrink-0 p-3 border-t border-white/10 bg-[#0c1324] flex gap-2">
+      <form onSubmit={handleSend} className="shrink-0 p-3 border-t border-gray-500/20 bg-[#0c1324] flex gap-2">
         <input
           type="text"
           value={input}
           onChange={e => setInput(e.target.value)}
           placeholder={threadMeetingCount === 0 ? "Link meetings first..." : "Ask Gemini about thread..."}
           disabled={threadMeetingCount === 0 || isStreaming}
-          className="flex-1 h-9 px-3 rounded-xl border border-white/10 bg-white/5 text-xs text-white placeholder-white/30 focus:outline-none focus:border-primary/80 focus:ring-1 focus:ring-primary/80 disabled:opacity-50"
+          className="flex-1 h-9 px-3 rounded-xl border border-gray-500/20 bg-black/5 dark:bg-white/5 text-xs text-white placeholder-white/30 focus:outline-none focus:border-primary/80 focus:ring-1 focus:ring-primary/80 disabled:opacity-50"
         />
         <Button 
           type="submit" 

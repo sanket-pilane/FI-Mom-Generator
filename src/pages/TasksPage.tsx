@@ -1,9 +1,10 @@
 import { type ReactNode, useMemo, useState } from 'react'
+import { useMeetingStore } from '../store/meetingStore'
 import { useTaskStore, type MOMTask, type TaskStatus } from '../store/taskStore'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Badge } from '@/components/ui/badge'
-import { CheckCircle2, Circle, Clock, GripVertical, LayoutList, LoaderCircle, Plus, Trash2 } from 'lucide-react'
+import { CheckCircle2, Circle, Clock, GripVertical, LayoutList, LoaderCircle, Plus, Trash2, ArrowLeft, Calendar } from 'lucide-react'
 import { toast } from 'sonner'
 import { motion, AnimatePresence } from 'framer-motion'
 
@@ -33,17 +34,22 @@ const COLUMNS: Array<{
   },
 ]
 
-export default function TasksPage() {
+export default function TasksPage({ onBack }: { onBack?: () => void }) {
   return (
     <div className="page-shell h-full overflow-auto">
       <div className="mx-auto w-full max-w-7xl space-y-6 px-6 py-8">
         <div className="flex items-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-violet-500/10 text-violet-600 dark:bg-violet-500/20 dark:text-violet-400">
+          {onBack && (
+            <Button variant="ghost" size="icon" onClick={onBack} className="shrink-0 rounded-xl hover:bg-slate-100 dark:hover:bg-white/5">
+              <ArrowLeft className="h-5 w-5" />
+            </Button>
+          )}
+          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-violet-500/10 text-violet-600 dark:bg-violet-500/20 dark:text-violet-400 shrink-0">
             <LayoutList className="h-5 w-5" />
           </div>
-          <div className="flex-1">
-            <h1 className="panel-title text-2xl font-bold text-foreground/90">Action Items</h1>
-            <p className="text-sm text-muted-foreground/80">Drag tasks between columns like sprint board. Keep meeting follow-ups moving.</p>
+          <div className="flex-1 min-w-0">
+            <h1 className="panel-title text-2xl font-bold text-foreground/90 truncate">Action Items</h1>
+            <p className="text-sm text-muted-foreground/80 truncate">Drag tasks between columns like sprint board. Keep meeting follow-ups moving.</p>
           </div>
         </div>
 
@@ -55,16 +61,24 @@ export default function TasksPage() {
 
 function TaskBoard() {
   const { tasks, addTask, setTaskStatus, reorderTask } = useTaskStore()
+  const meetings = useMeetingStore(s => s.meetings)
   const [newTaskTitle, setNewTaskTitle] = useState('')
   const [newTaskDue, setNewTaskDue] = useState('')
+  const [selectedMeetingId, setSelectedMeetingId] = useState<string>('all')
   const [draggingId, setDraggingId] = useState<string | null>(null)
   const [dropTarget, setDropTarget] = useState<{ status: TaskStatus; index: number | null } | null>(null)
 
-  const tasksByStatus = useMemo(() => ({
-    todo: sortTasks(tasks.filter(task => task.status === 'todo')),
-    in_progress: sortTasks(tasks.filter(task => task.status === 'in_progress')),
-    completed: sortTasks(tasks.filter(task => task.status === 'completed')),
-  }), [tasks])
+  const tasksByStatus = useMemo(() => {
+    const filtered = selectedMeetingId === 'all' 
+      ? tasks 
+      : tasks.filter(t => t.meetingId === selectedMeetingId)
+      
+    return {
+      todo: sortTasks(filtered.filter(task => task.status === 'todo')),
+      in_progress: sortTasks(filtered.filter(task => task.status === 'in_progress')),
+      completed: sortTasks(filtered.filter(task => task.status === 'completed')),
+    }
+  }, [tasks, selectedMeetingId])
 
   const activeTasks = [...tasksByStatus.todo, ...tasksByStatus.in_progress]
 
@@ -143,10 +157,24 @@ function TaskBoard() {
       </motion.form>
 
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Badge variant="outline">{tasksByStatus.todo.length} To Do</Badge>
           <Badge variant="outline">{tasksByStatus.in_progress.length} In Progress</Badge>
           <Badge variant="outline">{tasksByStatus.completed.length} Done</Badge>
+          
+          <div className="h-4 w-px bg-border/50 mx-2" />
+          
+          <select 
+            className="text-xs bg-transparent border-0 text-muted-foreground focus:ring-0 cursor-pointer hover:text-foreground"
+            value={selectedMeetingId}
+            onChange={(e) => setSelectedMeetingId(e.target.value)}
+          >
+            <option value="all">All Meetings</option>
+            {Array.from(new Set(tasks.map(t => t.meetingId).filter(Boolean))).map(id => {
+              const m = meetings.find(x => x.id === id)
+              return <option key={id} value={id}>{m ? m.title : 'Unknown Meeting'}</option>
+            })}
+          </select>
         </div>
         <Button variant="ghost" size="sm" onClick={handleCopySummary} className="text-violet-400 hover:bg-violet-500/10 hover:text-violet-300">
           Copy sprint summary
@@ -237,7 +265,9 @@ function TaskCard({
   onSetStatus: (status: TaskStatus) => void
 }) {
   const deleteTask = useTaskStore(s => s.deleteTask)
+  const meetings = useMeetingStore(s => s.meetings)
   const isCompleted = task.status === 'completed'
+  const meeting = task.meetingId ? meetings.find(m => m.id === task.meetingId) : null
 
   return (
     <motion.div
@@ -267,12 +297,20 @@ function TaskCard({
             <p className={`text-[15px] font-medium leading-6 ${isCompleted ? 'text-muted-foreground line-through' : 'text-foreground'}`}>
               {task.title}
             </p>
-            {task.dueDate && (
-              <p className={`mt-1 flex items-center gap-1.5 text-xs ${isCompleted ? 'text-muted-foreground/60' : 'text-violet-300/90'}`}>
-                <Clock className="h-3.5 w-3.5" />
-                {formatDueDate(task.dueDate)}
-              </p>
-            )}
+            <div className="flex flex-wrap gap-x-3 gap-y-1 mt-1">
+              {task.dueDate && (
+                <p className={`flex items-center gap-1.5 text-xs ${isCompleted ? 'text-muted-foreground/60' : 'text-violet-300/90'}`}>
+                  <Clock className="h-3.5 w-3.5" />
+                  {formatDueDate(task.dueDate)}
+                </p>
+              )}
+              {meeting && (
+                <p className="flex items-center gap-1.5 text-[10px] text-muted-foreground/60 font-medium bg-slate-100 dark:bg-white/5 px-1.5 py-0.5 rounded-md truncate max-w-[150px]" title={meeting.title}>
+                  <Calendar className="h-3 w-3" />
+                  {meeting.title}
+                </p>
+              )}
+            </div>
           </div>
         </div>
         <GripVertical className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground/60" />

@@ -7,7 +7,7 @@ import { NotesPanel } from '../components/NotesPanel'
 import { BAAssistantPanel } from '../components/BAAssistantPanel'
 import { MeetingAssistantPanel } from '../components/MeetingAssistantPanel'
 import { Button } from '@/components/ui/button'
-import { CheckCircle2, FileText, MessageCircle, Mic, Pencil, Square, Loader2 } from 'lucide-react'
+import { CheckCircle2, FileText, MessageCircle, Mic, Pencil, Square, Loader2, Trash2 } from 'lucide-react'
 import { useTranscriptStore } from '../store/transcriptStore'
 import { saveCurrentTranscript } from '../utils/saveTranscript'
 import { useState } from 'react'
@@ -56,6 +56,14 @@ export default function TranscriptPage({
         console.error('Save failed:', err)
         toast.error('Failed to save transcript', { description: 'Check the console for details.' })
       }
+    }
+  }
+
+  const clearAll = useTranscriptStore(s => s.clearAll)
+  const handleClear = () => {
+    if (confirm("Are you sure you want to clear the current live transcript? This will delete all unsaved segments and notes.")) {
+      clearAll()
+      toast.success("Transcript cleared successfully")
     }
   }
 
@@ -148,10 +156,20 @@ export default function TranscriptPage({
             </div>
             <div className="flex min-w-0 flex-wrap items-stretch gap-2.5 sm:justify-end">
             {hasTranscriptContent && (
-              <Button variant="outline" onClick={handleSave} className="min-h-10 flex-1 sm:flex-none shadow-hover-lift">
-                <FileText className="w-4 h-4 mr-2" />
-                Save Transcript
-              </Button>
+              <>
+                <Button variant="outline" onClick={handleSave} className="min-h-10 flex-1 sm:flex-none shadow-hover-lift">
+                  <FileText className="w-4 h-4 mr-2" />
+                  Save Transcript
+                </Button>
+                <Button
+                  variant="outline"
+                  onClick={handleClear}
+                  className="min-h-10 flex-1 sm:flex-none border-red-500/20 bg-red-500/10 text-red-500 hover:bg-red-500/20 hover:text-red-500 shadow-hover-lift"
+                >
+                  <Trash2 className="w-4 h-4 mr-2" />
+                  Clear Transcript
+                </Button>
+              </>
             )}
             <Button className="min-h-11 min-w-0 flex-1 text-base shadow-soft shadow-hover-lift shadow-primary/30 sm:min-w-[17rem] sm:flex-none" onClick={onStartRecording}>
               <Mic className="w-5 h-5 mr-2" />

@@ -12,8 +12,11 @@ import TranscriptPage from './pages/TranscriptPage'
 import { useAuthStore } from './store/authStore'
 // Lazy-loaded routes — reduce initial bundle. Each chunk loads on first nav.
 const AuthPage = lazy(() => import('./pages/AuthPage'))
+const OnboardingPage = lazy(() => import('./pages/OnboardingPage'))
 const SettingsPage = lazy(() => import('./pages/SettingsPage'))
 const MeetingsPage = lazy(() => import('./pages/MeetingsPage'))
+const HistoryPage = lazy(() => import('./pages/HistoryPage'))
+import { AICopilotWidget } from './components/AICopilotWidget'
 
 const AnalyticsPage = lazy(() => import('./pages/AnalyticsPage'))
 const MOMPage = lazy(() => import('./pages/MOMPage'))
@@ -22,13 +25,11 @@ const PreMeetingBriefPage = lazy(() => import('./pages/PreMeetingBriefPage'))
 const MOMTemplatesPage = lazy(() => import('./pages/MOMTemplatesPage'))
 const TasksPage = lazy(() => import('./pages/TasksPage'))
 const GeneratedFSDsPage = lazy(() => import('./pages/GeneratedFSDsPage'))
-const ZohoMeetingsPage = lazy(() => import('./pages/ZohoMeetingsPage'))
 import { SetupModal } from './components/SetupModal'
 import { MeetingDetectedBanner } from './components/MeetingDetectedBanner'
 import { MeetingDetectedModal, type MeetingDetectedPayload } from './components/MeetingDetectedModal'
-import { UpcomingSchedule } from './components/UpcomingSchedule'
-import { useScheduledMeetingStore, type ScheduledMeeting } from './store/scheduledMeetingStore'
-import { BarChart3, BookOpen, CalendarClock, ClipboardList, FileText, Folder, LayoutTemplate, ListChecks, ListTodo, LogOut, Settings, Sparkles, Video } from 'lucide-react'
+import { useScheduledMeetingStore } from './store/scheduledMeetingStore'
+import { BarChart3, BookOpen, ChevronLeft, ChevronRight, FileText, ListChecks, LogOut, Settings, History, Home } from 'lucide-react'
 import { buildLocalSummary } from './utils/meetingAi'
 import { createMeetingFileName, createMeetingTitle, formatMeetingRecord, saveMeetingFile } from './utils/meetingFiles'
 import { saveMeetingToCloud } from './utils/cloudMeetings'
@@ -39,8 +40,9 @@ import { formatTranscriptAsTxt } from './utils/transcriptFormatter'
 import { useTaskNotifications } from './hooks/useTaskNotifications'
 import { useKeyboardShortcuts } from './hooks/useKeyboardShortcuts'
 import { extractEmbedding, cosineSimilarity } from './utils/voiceBiometrics'
+import { useThreadStore } from './store/threadStore'
 
-type View = 'transcript' | 'mom' | 'generatedMoms' | 'generatedFSDs' | 'brief' | 'templates' | 'tasks' | 'settings' | 'analytics' | 'meetings' | 'insights' | 'zohoMeetings' | 'schedule'
+type View = 'transcript' | 'mom' | 'generatedMoms' | 'generatedFSDs' | 'brief' | 'templates' | 'tasks' | 'settings' | 'analytics' | 'home' | 'insights' | 'history'
 
 interface ScheduledMeetingPayload {
   title: string
@@ -76,25 +78,21 @@ interface MeetingNoteEvent {
 }
 
 const navItems = [
-  { id: 'transcript' as const, label: 'Transcript', icon: FileText, shortcut: 'Alt + R' },
-  { id: 'mom' as const, label: 'MOM', icon: ClipboardList },
-  { id: 'generatedMoms' as const, label: 'Generated MOMs', icon: ListChecks },
-  { id: 'generatedFSDs' as const, label: 'Generated BRDs', icon: BookOpen },
-  { id: 'brief' as const, label: 'Brief', icon: Sparkles },
-  { id: 'templates' as const, label: 'Templates', icon: LayoutTemplate },
-  { id: 'tasks' as const, label: 'Tasks', icon: ListTodo },
-  { id: 'meetings' as const, label: 'Meetings', icon: Folder },
-  { id: 'schedule' as const, label: 'Schedule', icon: CalendarClock },
-  { id: 'zohoMeetings' as const, label: 'Zoho Meetings', icon: Video },
+  { id: 'home' as const, label: 'Home', icon: Home },
   { id: 'analytics' as const, label: 'Analytics', icon: BarChart3 },
-
-  { id: 'settings' as const, label: 'Settings', icon: Settings, shortcut: 'Alt + ,' },
+  { id: 'history' as const, label: 'History', icon: History },
+  { id: 'transcript' as const, label: 'Transcript', icon: FileText, shortcut: 'Alt + R' },
+  { id: 'generatedMoms' as const, label: 'MOM', icon: ListChecks },
+  { id: 'generatedFSDs' as const, label: 'BRDs', icon: BookOpen },
 ]
 
 
 export default function App() {
-  const [view, setView] = useState<View>('transcript')
-  const [sidebarExpanded, setSidebarExpanded] = useState(false)
+  const [view, setView] = useState<View>('home')
+  const [tempSkipOnboarding, setTempSkipOnboarding] = useState(false)
+  const [momPageTab, setMomPageTab] = useState<'mom' | 'fsd'>('mom')
+  const [sidebarExpanded, setSidebarExpanded] = useState(true)
+  const [selectedHistoryMeetingId, setSelectedHistoryMeetingId] = useState<string | null>(null)
   const [setupOpen, setSetupOpen] = useState(false)
 
   const [detectedMeeting, setDetectedMeeting] = useState<{ platform: string, window_title: string } | undefined>()
@@ -199,6 +197,16 @@ export default function App() {
   const { session, initialized, initialize, user, signOut: authSignOut } = useAuthStore()
   useEffect(() => initialize(), [])
 
+  useEffect(() => {
+    if (session) {
+      localStorage.setItem('onboarding_completed', 'true')
+      // Trigger sync engine to pull remote records immediately upon login
+      import('./utils/syncEngine').then(({ triggerSync }) => {
+        triggerSync()
+      }).catch(err => console.error('Failed to trigger sync on login:', err))
+    }
+  }, [session])
+
   // Click-outside for user menu popover
   useEffect(() => {
     if (!userMenuOpen) return
@@ -216,23 +224,37 @@ export default function App() {
     useTranscriptStore.getState().clearAll()
     useMOMStore.getState().resetMOM()
     useBAStore.getState().clearBA()
+    setTempSkipOnboarding(false)
     await authSignOut()
   }
 
   useEffect(() => {
     // Run background cleanups
     useTaskStore.getState().cleanupOldTasks()
-    
+
+    // 1-hour automatic transcript clear check
+    const checkAutoClear = () => {
+      const { meetingEndTime, clearAll, segments } = useTranscriptStore.getState()
+      if (meetingEndTime && Date.now() - meetingEndTime > 3600 * 1000 && segments.length > 0) {
+        clearAll()
+        toast.info("Active transcript cleared after 1 hour of meeting completion.")
+      }
+    }
+    checkAutoClear()
+    const clearTimer = setInterval(checkAutoClear, 30000) // check every 30 seconds
+
     // Initialize background sync engine
     import('./utils/syncEngine').then(({ initializeSyncEngine }) => {
       initializeSyncEngine()
     }).catch(err => {
       console.error('Failed to load sync engine:', err)
     })
+
+    return () => clearInterval(clearTimer)
   }, [])
 
   useEffect(() => {
-    document.documentElement.classList.toggle('dark', settings.theme === 'dark' || settings.theme === 'purple')
+    document.documentElement.classList.toggle('dark', settings.theme === 'dark' || settings.theme === 'purple' || settings.theme === 'meeting360')
     document.documentElement.dataset.theme = settings.theme
   }, [settings.theme])
 
@@ -340,6 +362,21 @@ export default function App() {
         if (!dismissed) {
           setExtensionMeeting(e.payload)
         }
+
+        // Add extension live detected meetings to the scheduled meetings store so they show in MeetingsPage
+        const title = e.payload.host 
+          ? `${e.payload.host}'s ${e.payload.platform} Meeting` 
+          : `${e.payload.platform} Meeting (${e.payload.meetingId})`
+
+        useScheduledMeetingStore.getState().addMeeting({
+          title,
+          description: `Live detected meeting on ${e.payload.platform}. Link: ${e.payload.meetingUrl}`,
+          startTime: e.payload.detectedAt || new Date().toISOString(),
+          meetingLink: e.payload.meetingUrl,
+          platform: e.payload.platform,
+          organizer: e.payload.host || undefined,
+          attendees: cleaned.map(a => ({ name: a.name, email: a.email || undefined })),
+        })
       })
 
       addListener<ActiveSpeakerPayload>('extension-active-speaker', (e) => {
@@ -601,6 +638,17 @@ export default function App() {
     const transcriptText = formatMeetingRecord({ ...meetingRecord, id: 'preview' })
     const savedMeetingId = addMeeting({ ...meetingRecord, transcriptText })
 
+    // Link meeting to the active thread if one was selected during setup
+    const activeThreadId = useThreadStore.getState().activeThreadId
+    if (activeThreadId) {
+      useThreadStore.getState().addNode(activeThreadId, {
+        meetingId: savedMeetingId,
+        label: meetingRecord.title,
+        x: 150 + Math.random() * 100,
+        y: 150 + Math.random() * 100,
+      })
+    }
+
     const completeRecord = { ...meetingRecord, id: savedMeetingId, transcriptText }
 
     saveMeetingFile(completeRecord)
@@ -690,7 +738,7 @@ export default function App() {
     }
   })
 
-  // Auth gate: show spinner while initializing, then auth page if Supabase is configured + no session
+  // Auth gate: show spinner while initializing, then onboarding / auth page if Supabase is configured + no session
   const supabaseConfigured = !!(import.meta.env.VITE_SUPABASE_URL && import.meta.env.VITE_SUPABASE_ANON_KEY)
   if (!initialized) {
     return (
@@ -702,10 +750,23 @@ export default function App() {
       </div>
     )
   }
+
+  if (supabaseConfigured && !session && !tempSkipOnboarding) {
+    return (
+      <Suspense fallback={
+        <div className="flex h-screen items-center justify-center" style={{ background: '#080810' }}>
+          <div className="h-5 w-5 animate-spin rounded-full border-2 border-purple-500/40 border-t-purple-500" />
+        </div>
+      }>
+        <OnboardingPage onComplete={() => setTempSkipOnboarding(true)} />
+      </Suspense>
+    )
+  }
+
   if (supabaseConfigured && !session) {
     return (
       <Suspense fallback={
-        <div className="flex h-screen items-center justify-center" style={{ background: '#07111f' }}>
+        <div className="flex h-screen items-center justify-center" style={{ background: '#080810' }}>
           <div className="h-5 w-5 animate-spin rounded-full border-2 border-purple-500/40 border-t-purple-500" />
         </div>
       }>
@@ -719,21 +780,47 @@ export default function App() {
       <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_top_left,rgba(139,92,246,0.12),transparent_28%),radial-gradient(circle_at_top_right,rgba(45,212,191,0.08),transparent_24%)]" />
       <nav
         className={`glass relative z-20 flex flex-col border-r border-sidebar-border/70 py-4 transition-all duration-300 ease-[cubic-bezier(0.2,0.8,0.2,1)] ${sidebarExpanded ? 'w-60 shadow-soft' : 'w-16'}`}
-        onMouseEnter={() => setSidebarExpanded(true)}
-        onMouseLeave={() => setSidebarExpanded(false)}
       >
+        {/* Toggle Button */}
+        <button
+          type="button"
+          onClick={() => setSidebarExpanded(!sidebarExpanded)}
+          className="absolute -right-3 top-6 z-30 flex h-6 w-6 items-center justify-center rounded-full border border-sidebar-border bg-background text-muted-foreground shadow-soft hover:bg-accent hover:text-foreground transition-all duration-200 cursor-pointer"
+          title={sidebarExpanded ? "Collapse sidebar" : "Expand sidebar"}
+        >
+          {sidebarExpanded ? <ChevronLeft className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
+        </button>
+
         <div className={`mb-4 transition-all duration-300 ${sidebarExpanded ? 'px-3' : 'px-2.5'}`}>
-          <div className={`flex items-center gap-3 rounded-2xl border border-white/6 bg-white/[0.03] px-3 py-3 transition-all duration-300 ${sidebarExpanded ? '' : 'justify-center px-0'}`}>
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-[linear-gradient(135deg,rgba(139,92,246,0.95),rgba(45,212,191,0.82))] text-white shadow-[0_18px_30px_-18px_rgba(15,23,42,0.9)]">
-              <FileText className="h-5 w-" />
-            </div>
-            <div className={`min-w-0 overflow-hidden transition-all duration-300 ${sidebarExpanded ? 'max-w-[9rem] opacity-100' : 'max-w-0 opacity-0'}`}>
-              <div className="truncate text-sm font-semibold tracking-[-0.02em] text-foreground">Meeting 360</div>
-              <div className="truncate text-[11px] text-muted-foreground">Meeting intelligence</div>
-            </div>
+          <div className={`flex flex-col gap-2.5 px-3.5 py-2 transition-all duration-300 ${sidebarExpanded ? '' : 'items-center justify-center px-1'}`}>
+            {sidebarExpanded ? (
+              <div className="flex flex-col gap-2.5">
+                {/* AI-Powered Pill Badge */}
+                <div className="inline-flex self-start items-center gap-1.5 rounded-[20px] border border-[rgba(59,130,246,0.3)] bg-[rgba(59,130,246,0.12)] px-[10px] py-[3px]">
+                  <span className="h-[6px] w-[6px] rounded-full bg-[#3B82F6] brand-pulse-dot" />
+                  <span className="text-[9px] font-medium text-[#93C5FD] tracking-wide uppercase font-sans">AI-Powered</span>
+                </div>
+                {/* Logo and Subtitle */}
+                <div className="flex flex-col">
+                  <div className="text-[18px] font-bold text-black dark:text-white font-heading leading-tight tracking-tight">
+                    Meeting<span className="text-[#3B82F6]">360</span>
+                  </div>
+                  <div className="text-[10px] text-[#475569] font-sans tracking-[0.05em] leading-normal uppercase">
+                    Meeting intelligence
+                  </div>
+                </div>
+              </div>
+            ) : (
+              // Collapsed state: just show the pulsing dot badge, or a mini version
+              <div className="relative flex flex-col items-center justify-center h-8 w-8">
+                <span className="h-5 w-5 rounded-full border border-[rgba(59,130,246,0.3)] bg-[rgba(59,130,246,0.12)] flex items-center justify-center">
+                  <span className="h-[6px] w-[6px] rounded-full bg-[#3B82F6] brand-pulse-dot" />
+                </span>
+              </div>
+            )}
           </div>
         </div>
-        <div className="flex flex-col gap-1.5 px-2.5">
+        <div className="flex-1 overflow-y-auto no-scrollbar py-1 flex flex-col gap-1.5 px-2.5">
           {navItems.map(item => {
             const Icon = item.icon
             const active = view === item.id
@@ -741,16 +828,16 @@ export default function App() {
               <button
                 key={item.id}
                 id={`nav-${item.id}`}
-                onClick={() => setView(item.id)}
+                onClick={() => {
+                  setView(item.id)
+                  setSelectedHistoryMeetingId(null)
+                }}
                 title={item.shortcut ? `${item.label} (${item.shortcut})` : item.label}
                 className={`group relative flex h-11 w-full items-center overflow-hidden rounded-2xl text-sm font-medium transition-all duration-300 ease-[cubic-bezier(0.2,0.8,0.2,1)] ${sidebarExpanded ? 'gap-3 px-3 justify-start' : 'justify-center px-0'} ${active
                   ? 'animate-nav-active-glow border border-primary/20 bg-primary/12 text-foreground shadow-[0_18px_34px_-26px_rgba(139,92,246,0.8)]'
                   : 'border border-transparent text-muted-foreground hover:border-white/6 hover:bg-white/[0.03] hover:text-foreground'
                   }`}
               >
-                {active && (
-                  <div className="absolute inset-y-1.5 left-1 w-1 rounded-full bg-[linear-gradient(180deg,rgba(139,92,246,1),rgba(45,212,191,0.7))]" />
-                )}
                 <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl transition-all duration-300 ${active
                   ? 'bg-primary/16 text-primary shadow-[0_16px_28px_-22px_rgba(139,92,246,0.82)]'
                   : 'bg-transparent text-muted-foreground group-hover:text-foreground'
@@ -765,8 +852,30 @@ export default function App() {
           })}
         </div>
 
-        {/* User avatar / account button at sidebar bottom */}
-        <div className={`mt-auto px-2.5 pb-2 pt-1 transition-all duration-300 ${sidebarExpanded ? '' : ''}`}>
+        {/* Settings button and User profile at sidebar bottom */}
+        <div className="mt-auto px-2.5 pb-2 pt-1 flex flex-col gap-1.5 transition-all duration-300">
+          {/* Settings Button */}
+          <button
+            id="nav-settings"
+            onClick={() => setView('settings')}
+            title="Settings (Alt + ,)"
+            className={`group relative flex h-11 w-full items-center overflow-hidden rounded-2xl text-sm font-medium transition-all duration-300 ease-[cubic-bezier(0.2,0.8,0.2,1)] ${sidebarExpanded ? 'gap-3 px-3 justify-start' : 'justify-center px-0'} ${view === 'settings'
+              ? 'animate-nav-active-glow border border-primary/20 bg-primary/12 text-foreground shadow-[0_18px_34px_-26px_rgba(139,92,246,0.8)]'
+              : 'border border-transparent text-muted-foreground hover:border-white/6 hover:bg-white/[0.03] hover:text-foreground'
+              }`}
+          >
+            <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl transition-all duration-300 ${view === 'settings'
+              ? 'bg-primary/16 text-primary shadow-[0_16px_28px_-22px_rgba(139,92,246,0.82)]'
+              : 'bg-transparent text-muted-foreground group-hover:text-foreground'
+              }`}>
+              <Settings className={`transition-all duration-300 ${view === 'settings' ? 'h-[1.125rem] w-[1.125rem] scale-110' : 'h-[1.05rem] w-[1.05rem]'}`} />
+            </span>
+            <span className={`overflow-hidden whitespace-nowrap transition-all duration-300 ${sidebarExpanded ? 'ml-1 w-auto opacity-100' : 'w-0 opacity-0'}`}>
+              Settings
+            </span>
+          </button>
+
+          {/* User profile */}
           <div className="relative" ref={userMenuRef}>
             <button
               type="button"
@@ -837,42 +946,53 @@ export default function App() {
             ) : (
               <Suspense fallback={<PageLoading />}>
                 <div className="flex h-full min-h-0 flex-col">
-                  {view === 'mom' && <MOMPage onStartNewMOM={() => setView('transcript')} />}
+                  {view === 'mom' && (
+                    <MOMPage
+                      onStartNewMOM={() => setView('transcript')}
+                      setView={(v) => {
+                        setView(v)
+                        if (v !== 'mom') setMomPageTab('mom')
+                      }}
+                      initialTab={momPageTab}
+                    />
+                  )}
                   {view === 'generatedMoms' && (
-                    <GeneratedMOMsPage onNavigateToTranscript={() => setView('transcript')} />
+                    <GeneratedMOMsPage 
+                      onNavigateToTranscript={() => setView('transcript')} 
+                      onNavigateToTasks={() => setView('tasks')}
+                    />
                   )}
                   {view === 'generatedFSDs' && <GeneratedFSDsPage />}
                   {view === 'brief' && <PreMeetingBriefPage />}
                   {view === 'templates' && <MOMTemplatesPage />}
-                  {view === 'tasks' && <TasksPage />}
-                   {view === 'meetings' && (
+                  {view === 'tasks' && <TasksPage onBack={() => setView('home')} />}
+                  {view === 'home' && (
                     <MeetingsPage
+                      selectedMeetingId={selectedHistoryMeetingId}
+                      onSelectMeeting={setSelectedHistoryMeetingId}
                       onStartNewMeeting={() => {
                         setView('transcript')
                         setSetupOpen(true)
                       }}
                     />
                   )}
-                  {view === 'schedule' && (
-                    <UpcomingSchedule
-                      onJoinAndRecord={(meeting: ScheduledMeeting) => {
-                        // Pre-fill extension attendees from scheduled meeting
-                        const cleaned = meeting.attendees
-                          .filter(a => a.name)
-                          .map(a => ({ name: a.name, role: '', email: a.email }))
-                        if (cleaned.length > 0) {
-                          setExtensionAttendees(cleaned)
-                        }
-                        // Open the meeting link
-                        window.open(meeting.meetingLink, '_blank')
-                        // Open setup modal
-                        setSetupOpen(true)
-                      }}
+                  {view === 'history' && (
+                    <HistoryPage
+                      selectedMeetingId={selectedHistoryMeetingId}
+                      onSelectMeeting={setSelectedHistoryMeetingId}
+                      setView={setView}
+                      setMomTab={setMomPageTab}
                     />
                   )}
-                  {view === 'zohoMeetings' && <ZohoMeetingsPage />}
-
-                  {view === 'analytics' && <AnalyticsPage />}
+                  {view === 'analytics' && (
+                    <AnalyticsPage
+                      onSelectMeeting={(id) => {
+                        setSelectedHistoryMeetingId(id)
+                        setView('history')
+                      }}
+                      onViewAllMeetings={() => setView('history')}
+                    />
+                  )}
                   {view === 'insights' && (
                     <PlaceholderPage
                       title="AI Insights"
@@ -885,6 +1005,17 @@ export default function App() {
             )}
           </motion.div>
         </AnimatePresence>
+
+        {/* Globally persistent AI Copilot Widget */}
+        <AICopilotWidget
+          onSelectMeeting={setSelectedHistoryMeetingId}
+          setView={setView}
+          view={view}
+          micMuted={micMuted}
+          onToggleMicMuted={() => handleToggleMicMuted(!micMuted)}
+          systemMuted={systemMuted}
+          onToggleSystemMuted={() => handleToggleSystemMuted(!systemMuted)}
+        />
       </main>
 
       <SetupModal
@@ -1007,12 +1138,16 @@ async function handleExtensionAiChat(prompt: string, useTranscriptContext: boole
     const wasTruncated = state.segments.length > relevantSegments.length
     const notes = state.notes.slice(-15).map(n => `- ${n.text}`).join('\n')
 
+    const activeMOM = useMOMStore.getState().generatedMOM
+    const activeMOMText = activeMOM ? `Active MOM:\nTitle: ${activeMOM.metadata?.title || 'Untitled'}\nSummary: ${activeMOM.executive_summary}\nAction Items: ${JSON.stringify(activeMOM.action_items)}\nDecisions: ${JSON.stringify(activeMOM.decisions)}` : ''
+
     const contextParts = [
       attendees ? `Attendees: ${attendees}` : '',
       state.meetingDomainContext ? `Domain: ${state.meetingDomainContext}` : '',
       state.runningSummary ? `Meeting summary so far:\n${state.runningSummary}` : '',
       transcript ? `Transcript excerpts:\n${wasTruncated ? '[Showing relevant excerpts of transcript only]\n' : ''}${transcript}` : '',
       notes ? `User notes so far:\n${notes}` : '',
+      activeMOMText,
     ].filter(Boolean).join('\n\n')
 
     if (contextParts) {

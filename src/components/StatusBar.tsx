@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react'
 import { toast } from 'sonner'
-import { ClipboardList, FileText, Mic2, MicOff, Square, Timer, Volume2, VolumeX } from 'lucide-react'
+import { ClipboardList, FileText, MicOff, Mic2, Square, Timer, Volume2, VolumeX, Trash2 } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { useTranscriptStore } from '../store/transcriptStore'
@@ -46,6 +46,14 @@ export function StatusBar({
     }
   }
 
+  const clearAll = useTranscriptStore(s => s.clearAll)
+  const handleClear = () => {
+    if (confirm("Are you sure you want to clear the current live transcript? This will delete all unsaved segments and notes.")) {
+      clearAll()
+      toast.success("Transcript cleared successfully")
+    }
+  }
+
   useEffect(() => {
     if (!isRecording || !meetingStartTime) return
     const timer = setInterval(() => {
@@ -80,12 +88,20 @@ export function StatusBar({
   return (
     <div className="glass flex flex-wrap items-center justify-between gap-4 border-b border-border/60 px-6 py-4 shadow-soft">
       <div className="flex min-w-0 items-center gap-3">
-        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-[linear-gradient(135deg,rgba(45,212,191,0.88),rgba(139,92,246,0.94))] text-white shadow-soft">
-          <Mic2 className="h-4 w-4" />
-        </div>
-        <div className="min-w-0">
-          <div className="panel-title text-base font-semibold leading-tight text-foreground">Meeting 360</div>
-          <div className="text-xs text-muted-foreground">Live meeting transcript</div>
+        {/* Branded logo — same as sidebar */}
+        <div className="flex flex-col gap-0.5">
+          <div className="inline-flex self-start items-center gap-1.5 rounded-[20px] border border-[rgba(59,130,246,0.3)] bg-[rgba(59,130,246,0.12)] px-[10px] py-[3px]">
+            <span className="h-[6px] w-[6px] rounded-full bg-[#3B82F6] brand-pulse-dot" />
+            <span className="text-[9px] font-medium text-[#93C5FD] tracking-wide uppercase font-sans">AI-Powered</span>
+          </div>
+          <div className="flex flex-col leading-none">
+            <div className="text-[17px] font-bold text-foreground font-heading leading-tight tracking-tight">
+              Meeting<span className="text-[#3B82F6]">360</span>
+            </div>
+            <div className="text-[10px] text-[#475569] font-sans tracking-[0.05em] leading-normal uppercase">
+              Live transcript
+            </div>
+          </div>
         </div>
         {isRecording && (
           <Badge className="flex shrink-0 items-center gap-1.5 border-red-500/20 bg-red-500/12 text-red-300 hover:bg-red-500/12">
@@ -144,10 +160,23 @@ export function StatusBar({
         )}
         {isRecording && <RepairStatusIndicator status={repairStatus} />}
         {hasTranscriptContent && (
-          <Button variant="outline" size="sm" onClick={handleSave}>
-            <FileText className="w-4 h-4 mr-1.5" />
-            Save Transcript
-          </Button>
+          <>
+            <Button variant="outline" size="sm" onClick={handleSave}>
+              <FileText className="w-4 h-4 mr-1.5" />
+              Save Transcript
+            </Button>
+            {!isRecording && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={handleClear}
+                className="border-red-500/20 bg-red-500/10 text-red-500 hover:bg-red-500/20 hover:text-red-500"
+              >
+                <Trash2 className="w-4 h-4 mr-1.5" />
+                Clear
+              </Button>
+            )}
+          </>
         )}
         {!isRecording && hasSegments && (
           <Button size="sm" onClick={onGenerateMOM}>

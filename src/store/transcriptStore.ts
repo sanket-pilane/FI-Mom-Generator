@@ -96,6 +96,7 @@ interface TranscriptState {
   interimText: string
   isRecording: boolean
   meetingStartTime: number | null
+  meetingEndTime: number | null
   meetingAttendees: MeetingAttendee[]
   meetingDomainTerms: string[]
   meetingDomainContext: string
@@ -134,6 +135,7 @@ export const useTranscriptStore = create<TranscriptState>()(
       interimText: '',
       isRecording: false,
       meetingStartTime: null,
+      meetingEndTime: null,
       meetingAttendees: [],
       meetingDomainTerms: [],
       meetingDomainContext: '',
@@ -172,7 +174,8 @@ export const useTranscriptStore = create<TranscriptState>()(
 
       setRecording: (val) => set({
         isRecording: val,
-        meetingStartTime: val ? Date.now() : null
+        meetingStartTime: val ? Date.now() : null,
+        meetingEndTime: val ? null : Date.now()
       }),
 
       setRunningSummary: (summary, updatedAt = Date.now()) => set({
@@ -230,6 +233,8 @@ export const useTranscriptStore = create<TranscriptState>()(
         notes: [],
         insights: [],
         meetingType: 'general',
+        meetingStartTime: null,
+        meetingEndTime: null,
       }),
 
       getLastNSeconds: (n) => {
@@ -259,6 +264,7 @@ export const useTranscriptStore = create<TranscriptState>()(
         runningSummary: s.runningSummary,
         lastSummaryAt: s.lastSummaryAt,
         notes: s.notes,
+        meetingEndTime: s.meetingEndTime,
       })
     }
   )
