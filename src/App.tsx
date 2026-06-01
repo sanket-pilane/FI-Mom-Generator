@@ -14,7 +14,7 @@ import { useAuthStore } from './store/authStore'
 const AuthPage = lazy(() => import('./pages/AuthPage'))
 const OnboardingPage = lazy(() => import('./pages/OnboardingPage'))
 const SettingsPage = lazy(() => import('./pages/SettingsPage'))
-const MeetingsPage = lazy(() => import('./pages/MeetingsPage'))
+const MeetingsPage = lazy(() => import('./pages/MeetingsPageNew'))
 const HistoryPage = lazy(() => import('./pages/HistoryPage'))
 import { AICopilotWidget } from './components/AICopilotWidget'
 

@@ -943,7 +943,7 @@ interface CreateMeetingModalProps {
   onSave: (payload: any) => void
 }
 
-function CreateMeetingModal({ mode, meeting, onClose, onSave }: CreateMeetingModalProps) {
+export function CreateMeetingModal({ mode, meeting, onClose, onSave }: CreateMeetingModalProps) {
   const settings = useSettingsStore()
 
   const [topic, setTopic] = useState(meeting?.title || '')
@@ -1206,7 +1206,7 @@ function CreateMeetingModal({ mode, meeting, onClose, onSave }: CreateMeetingMod
   )
 }
 
-function MeetingDetail({ meeting, onBack }: { meeting: MeetingRecord; onBack: () => void }) {
+export function MeetingDetail({ meeting, onBack }: { meeting: MeetingRecord; onBack: () => void }) {
   const transcriptText = meeting.transcriptText || formatMeetingRecord(meeting)
   const generatedMOMs = useMOMArchiveStore(s => s.moms)
   const relatedMOMs = findRelatedMOMs(meeting, generatedMOMs)
@@ -2724,7 +2724,8 @@ export function ThreadsWorkspace({ onOpenMeeting }: ThreadsWorkspaceProps) {
   const [newDesc, setNewDesc] = useState('')
   const [chatOpen, setChatOpen] = useState(false)
   const [searchQuery, setSearchQuery] = useState('')
-  const [isLightTheme, setIsLightTheme] = useState(false)
+  const settingsTheme = useSettingsStore(s => s.theme)
+  const [isLightTheme, setIsLightTheme] = useState(settingsTheme === 'light')
 
   const activeThread = useMemo(() => {
     return threads.find(t => t.id === activeThreadId) || null

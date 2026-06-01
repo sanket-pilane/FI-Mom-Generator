@@ -33,32 +33,7 @@ export function TranscriptPanel() {
     return () => clearInterval(timer)
   }, [])
 
-  useEffect(() => {
-    if (!isRecording) return
 
-    const updateSummary = async () => {
-      const state = useTranscriptStore.getState()
-      const lastFiveMinutes = state.getLastNSeconds(300)
-      if (lastFiveMinutes.length === 0) return
-
-      state.setSummaryUpdating(true)
-      try {
-        const summary = await generateRunningMeetingSummary(
-          state.runningSummary,
-          lastFiveMinutes,
-          geminiApiKey
-        )
-        useTranscriptStore.getState().setRunningSummary(summary)
-      } catch (err) {
-        console.error('MOM AI running summary failed:', err)
-      } finally {
-        useTranscriptStore.getState().setSummaryUpdating(false)
-      }
-    }
-
-    const timer = setInterval(updateSummary, 300_000)
-    return () => clearInterval(timer)
-  }, [geminiApiKey, isRecording])
 
   return (
     <ScrollArea
