@@ -66,7 +66,7 @@ function formatMeetingTime(dateStr: string): string {
 
 export function SetupModal({ open, onOpenChange, onStart, initialAttendees = [] }: Props) {
   const settings = useSettingsStore()
-  const { threads, activeThreadId, setActiveThreadId } = useThreadStore()
+  const { threads, setActiveThreadId } = useThreadStore()
   const [meetingType, setMeetingType] = useState<MeetingType>('general')
   const [baContext, setBAContext] = useState<BAContext>(EMPTY_BA_CONTEXT)
   const [attendees, setAttendees] = useState<Array<{ name: string; role: string; email?: string }>>([])

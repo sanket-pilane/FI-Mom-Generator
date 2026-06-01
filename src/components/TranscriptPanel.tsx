@@ -2,8 +2,6 @@ import { useEffect, useRef, useState } from 'react'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { SpeakerBubble } from './SpeakerBubble'
 import { useTranscriptStore } from '../store/transcriptStore'
-import { useSettingsStore } from '../store/settingsStore'
-import { generateRunningMeetingSummary } from '../utils/meetingAi'
 import { MarkdownText } from '@/components/ui/MarkdownText'
 import { ChevronDown, ChevronUp, FileText, Radio, Sparkles } from 'lucide-react'
 
@@ -15,7 +13,6 @@ export function TranscriptPanel() {
   const runningSummary = useTranscriptStore(s => s.runningSummary)
   const lastSummaryAt = useTranscriptStore(s => s.lastSummaryAt)
   const isSummaryUpdating = useTranscriptStore(s => s.isSummaryUpdating)
-  const geminiApiKey = useSettingsStore(s => s.geminiApiKey)
   const bottomRef = useRef<HTMLDivElement>(null)
   const userScrolledRef = useRef(false)
   const [summaryOpen, setSummaryOpen] = useState(false)

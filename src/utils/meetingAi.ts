@@ -12,7 +12,7 @@ export async function generateTitleFromTranscript(apiKey: string, transcriptText
   if (!apiKey || !transcriptText.trim()) return ''
   try {
     const prompt = `Based on the following meeting transcript, generate a very short, meaningful, and professional title for the meeting (max 5-6 words). Do NOT include dates, the word "meeting", or quotation marks. Only output the title.\n\nTranscript:\n${transcriptText.substring(0, 15000)}`
-    const title = await callLLM(apiKey, prompt, 'gemini-1.5-pro')
+    const title = await callLLM(prompt, { temperature: 0.3, maxOutputTokens: 64 })
     return title.trim().replace(/^"|"$/g, '')
   } catch (err) {
     console.error('Failed to generate title:', err)

@@ -1,15 +1,13 @@
 import { useEffect, useMemo, useState } from 'react'
-import { AnimatePresence, motion } from 'framer-motion'
-import { toast } from 'sonner'
 import {
   Calendar as CalendarIcon, ChevronLeft, ChevronRight,
-  Clock, Plus, Search, Trash2, Video, List, LayoutGrid, Filter, MoreVertical, Edit2, Play, Users, MessageSquare, PlusCircle, Cloud, Timer
+  Clock, Plus, Search, Trash2, Video, List, LayoutGrid, Edit2, Cloud, Timer
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { PremiumSelect } from '@/components/ui/premium-select'
-import { useMeetingStore, type MeetingRecord } from '../store/meetingStore'
+import { useMeetingStore } from '../store/meetingStore'
 import { useSettingsStore } from '../store/settingsStore'
 import { useScheduledMeetingStore, type ScheduledMeeting } from '../store/scheduledMeetingStore'
 import { triggerSync } from '../utils/syncEngine'
@@ -459,7 +457,7 @@ export default function MeetingsPageNew({ onStartNewMeeting, selectedMeetingId, 
       {isModalOpen && (
         <CreateMeetingModal
           mode={modalMode}
-          meeting={editingMeeting || undefined}
+          meeting={editingMeeting || null}
           onClose={() => setIsModalOpen(false)}
           onSave={payload => {
             if (modalMode === 'create') {
