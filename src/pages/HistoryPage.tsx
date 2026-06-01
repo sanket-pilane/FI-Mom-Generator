@@ -14,6 +14,9 @@ import {
   Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription
 } from '@/components/ui/sheet'
 import {
+  Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter
+} from '@/components/ui/dialog'
+import {
   DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem
 } from '@/components/ui/dropdown-menu'
 
@@ -23,6 +26,7 @@ import { useMOMArchiveStore, type GeneratedMOMRecord } from '../store/momArchive
 import { useTaskStore } from '../store/taskStore'
 import { useMOMStore } from '../store/momStore'
 import { useSettingsStore } from '../store/settingsStore'
+import { deleteCloudMeeting } from '../utils/cloudMeetings'
 import { useTranscriptStore } from '../store/transcriptStore'
 import { useBAStore } from '../store/baStore'
 import { useSyncStore } from '../store/syncStore'
@@ -75,7 +79,7 @@ export default function HistoryPage({ selectedMeetingId, onSelectMeeting, setVie
   const settings = useSettingsStore()
 
   useEffect(() => {
-    triggerSync().catch(err => console.error('Failed to trigger sync on History mount:', err))
+    // Sync is now delayed by 2 mins on startup, and manual sync button added.
   }, [])
 
   const handleGenerateMOMForRow = (m: MeetingRecord) => {
@@ -254,8 +258,15 @@ export default function HistoryPage({ selectedMeetingId, onSelectMeeting, setVie
   }, [processedMeetings, currentPage])
 
   // Delete handler
-  const handleDeleteMeeting = (id: string, title: string) => {
+  const handleDeleteMeeting = async (id: string, title: string) => {
     if (confirm(`Are you sure you want to delete the meeting "${title || 'Untitled'}"?`)) {
+      const meeting = meetings.find(m => m.id === id)
+      if (meeting?.cloudId) {
+        await deleteCloudMeeting(meeting.cloudId)
+      } else {
+        await deleteCloudMeeting(id)
+      }
+      
       deleteMeeting(id)
       setSelectedMeetingIds(prev => prev.filter(x => x !== id))
       toast.success('Meeting deleted successfully')
@@ -265,27 +276,91 @@ export default function HistoryPage({ selectedMeetingId, onSelectMeeting, setVie
     }
   }
 
-  // Edit Title modal state
-  const [editingTitleId, setEditingTitleId] = useState<string | null>(null)
-  const [newTitleVal, setNewTitleVal] = useState('')
-  const handleSaveTitle = (id: string) => {
-    if (!newTitleVal.trim()) return
-    updateMeeting(id, { title: newTitleVal.trim() })
-    setEditingTitleId(null)
-    toast.success('Meeting title updated')
+  // Edit Details modal state
+  const [editMeetingId, setEditMeetingId] = useState<string | null>(null)
+  const [editTitle, setEditTitle] = useState('')
+  const [editPlatform, setEditPlatform] = useState('')
+  const [editDurationStr, setEditDurationStr] = useState('')
+  
+  const handleOpenEdit = (m: MeetingRecord) => {
+    setEditMeetingId(m.id)
+    setEditTitle(m.title || '')
+    setEditPlatform(m.platform || '')
+    setEditDurationStr(m.durationSeconds ? Math.round(m.durationSeconds / 60).toString() : '')
   }
+
+  const handleSaveEdit = () => {
+    if (!editMeetingId || !editTitle.trim()) return
+    const dur = parseInt(editDurationStr)
+    updateMeeting(editMeetingId, { 
+      title: editTitle.trim(),
+      platform: editPlatform.trim() || undefined,
+      durationSeconds: !isNaN(dur) && dur > 0 ? dur * 60 : undefined
+    })
+    setEditMeetingId(null)
+    toast.success('Meeting details updated')
+  }
+
+  const editModal = (
+    <Dialog open={!!editMeetingId} onOpenChange={open => !open && setEditMeetingId(null)}>
+      <DialogContent className="sm:max-w-[425px] premium-glass border border-black/10 dark:border-white/10 rounded-2xl">
+        <DialogHeader>
+          <DialogTitle className="text-foreground">Edit Meeting Details</DialogTitle>
+        </DialogHeader>
+        <div className="grid gap-4 py-4">
+          <div className="grid gap-2">
+            <label className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Title</label>
+            <input
+              value={editTitle}
+              onChange={e => setEditTitle(e.target.value)}
+              className="w-full bg-black/5 dark:bg-white/5 border border-black/10 dark:border-white/10 px-3 py-2 text-foreground rounded-xl text-sm focus:outline-none focus:border-primary/50"
+            />
+          </div>
+          <div className="grid grid-cols-2 gap-4">
+            <div className="grid gap-2">
+              <label className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Platform</label>
+              <PremiumSelect
+                value={editPlatform}
+                onChange={e => setEditPlatform(e.target.value)}
+                className="w-full bg-black/5 dark:bg-white/5 border-black/10 dark:border-white/10 py-2 rounded-xl text-sm"
+              >
+                <option value="">Unknown</option>
+                <option value="Google Meet">Google Meet</option>
+                <option value="Zoho Meeting">Zoho Meeting</option>
+                <option value="Zoom">Zoom</option>
+                <option value="Teams">Microsoft Teams</option>
+                <option value="Manual">Manual/Other</option>
+              </PremiumSelect>
+            </div>
+            <div className="grid gap-2">
+              <label className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Duration (min)</label>
+              <input
+                type="number"
+                value={editDurationStr}
+                onChange={e => setEditDurationStr(e.target.value)}
+                className="w-full bg-black/5 dark:bg-white/5 border border-black/10 dark:border-white/10 px-3 py-2 text-foreground rounded-xl text-sm focus:outline-none focus:border-primary/50"
+              />
+            </div>
+          </div>
+        </div>
+        <DialogFooter>
+          <Button variant="ghost" onClick={() => setEditMeetingId(null)} className="rounded-xl">Cancel</Button>
+          <Button onClick={handleSaveEdit} className="rounded-xl bg-primary text-primary-foreground hover:bg-primary/90">Save Changes</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
 
   if (activeMeeting) {
     return (
+      <>
+      {editModal}
       <MeetingDetailView
         meeting={activeMeeting}
         moms={moms}
         onBack={() => onSelectMeeting?.(null)}
         onDelete={() => handleDeleteMeeting(activeMeeting.id, activeMeeting.title)}
-        onRename={() => {
-          setNewTitleVal(activeMeeting.title || '')
-          setEditingTitleId(activeMeeting.id)
-        }}
+        onRename={() => handleOpenEdit(activeMeeting)}
         updateMeeting={updateMeeting}
         setMOMTranscript={setMOMTranscript}
         resetMOM={resetMOM}
@@ -293,11 +368,13 @@ export default function HistoryPage({ selectedMeetingId, onSelectMeeting, setVie
         setView={setView}
         defaultAttendees={settings.defaultAttendees || []}
       />
+      </>
     )
   }
 
   return (
     <div className="page-shell flex h-full flex-col overflow-hidden w-full min-w-0">
+      {editModal}
       {isSyncing && <div className="sync-progress-bar shrink-0" />}
       {/* Top Header Row */}
       <header className="glass shrink-0 border-b border-border/50 px-6 py-4 flex items-center justify-between gap-4">
@@ -307,12 +384,20 @@ export default function HistoryPage({ selectedMeetingId, onSelectMeeting, setVie
             <Badge variant="secondary" className="rounded-full px-2.5 py-0.5 text-xs font-semibold bg-black/5 dark:bg-white/5 border border-black/10 dark:border-white/10 text-muted-foreground">
               {meetings.length} recordings
             </Badge>
-            {isSyncing && (
-              <span className="flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border border-[#00D4AA]/20 bg-[#00D4AA]/5 text-[#00D4AA] text-[9px] font-black tracking-widest uppercase animate-pulse">
-                <RotateCw className="h-2.5 w-2.5 animate-spin" />
-                Syncing...
-              </span>
-            )}
+            <Button
+              onClick={() => triggerSync()}
+              disabled={isSyncing}
+              size="sm"
+              variant="outline"
+              className={`h-6 px-3 py-0 text-[10px] uppercase font-bold tracking-wider rounded-full ml-2 border transition-colors ${
+                isSyncing 
+                  ? 'border-[#00D4AA]/20 bg-[#00D4AA]/5 text-[#00D4AA]' 
+                  : 'border-primary/20 text-primary hover:bg-primary/10 bg-transparent'
+              }`}
+            >
+              <RotateCw className={`h-3 w-3 mr-1.5 ${isSyncing ? 'animate-spin' : ''}`} />
+              {isSyncing ? 'Syncing...' : 'Sync to Cloud'}
+            </Button>
           </h1>
           <p className="text-sm text-muted-foreground/80">Manage past meeting recordings, summaries, and transcripts</p>
         </div>
@@ -488,35 +573,13 @@ export default function HistoryPage({ selectedMeetingId, onSelectMeeting, setVie
                       </td>
                       {/* Name */}
                       <td className="px-6 py-4 border-b border-r border-black/10 dark:border-white/10">
-                        {editingTitleId === m.id ? (
-                          <div className="flex items-center gap-2">
-                            <input
-                              type="text"
-                              value={newTitleVal}
-                              onChange={e => setNewTitleVal(e.target.value)}
-                              className="px-2 py-1 text-xs rounded border border-black/20 dark:border-white/20 bg-background/50 focus:outline-none text-foreground"
-                              autoFocus
-                              onKeyDown={e => {
-                                if (e.key === 'Enter') handleSaveTitle(m.id)
-                                if (e.key === 'Escape') setEditingTitleId(null)
-                              }}
-                            />
-                            <button onClick={() => handleSaveTitle(m.id)} className="p-1 text-emerald-500 hover:bg-black/5 dark:bg-white/5 rounded">
-                              <Check className="h-3.5 w-3.5" />
-                            </button>
-                            <button onClick={() => setEditingTitleId(null)} className="p-1 text-red-500 hover:bg-black/5 dark:bg-white/5 rounded">
-                              <X className="h-3.5 w-3.5" />
-                            </button>
-                          </div>
-                        ) : (
-                          <button
-                            onClick={() => onSelectMeeting?.(m.id)}
-                            className="text-left font-semibold text-xs text-foreground/90 group-hover:text-primary transition-colors focus:outline-none truncate max-w-[230px] block"
-                            title={m.title || 'Untitled Meeting'}
-                          >
-                            {m.title || 'Untitled Meeting'}
-                          </button>
-                        )}
+                        <button
+                          onClick={() => onSelectMeeting?.(m.id)}
+                          className="text-left font-semibold text-xs text-foreground/90 group-hover:text-primary transition-colors focus:outline-none truncate max-w-[230px] block"
+                          title={m.title || 'Untitled Meeting'}
+                        >
+                          {m.title || 'Untitled Meeting'}
+                        </button>
                       </td>
 
                       {/* Date */}
@@ -684,11 +747,8 @@ export default function HistoryPage({ selectedMeetingId, onSelectMeeting, setVie
                               }
                             />
                             <DropdownMenuContent align="end" className="premium-glass border border-black/10 dark:border-white/10 rounded-xl">
-                              <DropdownMenuItem onClick={() => {
-                                setNewTitleVal(m.title || '')
-                                setEditingTitleId(m.id)
-                              }} className="text-xs hover:bg-black/5 dark:bg-white/5 rounded-lg text-foreground flex items-center gap-1.5">
-                                <Edit2 className="h-3.5 w-3.5" /> Rename Title
+                              <DropdownMenuItem onClick={() => handleOpenEdit(m)} className="text-xs hover:bg-black/5 dark:bg-white/5 rounded-lg text-foreground flex items-center gap-1.5">
+                                <Edit2 className="h-3.5 w-3.5" /> Edit Details
                               </DropdownMenuItem>
                               <DropdownMenuItem onClick={() => handleDeleteMeeting(m.id, m.title)} className="text-xs hover:bg-red-500/10 rounded-lg text-red-500 flex items-center gap-1.5">
                                 <Trash2 className="h-3.5 w-3.5" /> Delete Meeting

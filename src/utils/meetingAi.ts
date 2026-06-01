@@ -8,6 +8,18 @@ export interface MeetingSummary {
   nextSteps: string[]
 }
 
+export async function generateTitleFromTranscript(apiKey: string, transcriptText: string): Promise<string> {
+  if (!apiKey || !transcriptText.trim()) return ''
+  try {
+    const prompt = `Based on the following meeting transcript, generate a very short, meaningful, and professional title for the meeting (max 5-6 words). Do NOT include dates, the word "meeting", or quotation marks. Only output the title.\n\nTranscript:\n${transcriptText.substring(0, 15000)}`
+    const title = await callLLM(apiKey, prompt, 'gemini-1.5-pro')
+    return title.trim().replace(/^"|"$/g, '')
+  } catch (err) {
+    console.error('Failed to generate title:', err)
+    return ''
+  }
+}
+
 type SummarySegment = Pick<TranscriptSegment, 'speakerName' | 'text' | 'timestamp'>
 
 interface MeetingAiContext {

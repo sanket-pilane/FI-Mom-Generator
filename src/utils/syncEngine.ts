@@ -188,6 +188,8 @@ export async function triggerSync() {
 
 export function initializeSyncEngine() {
   window.addEventListener('online', triggerSync)
-  // Run on startup
-  triggerSync()
+  // Wait 2 minutes before running initial sync on startup
+  setTimeout(() => {
+    triggerSync()
+  }, 120000)
 }

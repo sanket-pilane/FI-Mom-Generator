@@ -14,6 +14,7 @@ import { Badge } from '@/components/ui/badge'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { toast } from 'sonner'
 import { streamCopilotLLM, type CopilotAction, buildCopilotLiveSystemInstruction } from '../utils/copilotAi'
+import { deleteCloudMeeting } from '../utils/cloudMeetings'
 import ReactMarkdown from 'react-markdown'
 
 interface AICopilotWidgetProps {
@@ -418,6 +419,12 @@ export function AICopilotWidget({
               setPendingConfirmAction(cmd)
               logs.push(`Awaiting confirmation to delete meeting.`)
             } else {
+              const m = meetings.find(x => x.id === cmd.params.meetingId)
+              if (m?.cloudId) {
+                await deleteCloudMeeting(m.cloudId)
+              } else {
+                await deleteCloudMeeting(cmd.params.meetingId)
+              }
               deleteMeeting(cmd.params.meetingId)
               logs.push(`Deleted meeting.`)
             }

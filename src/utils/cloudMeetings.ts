@@ -59,6 +59,21 @@ export async function saveMeetingToCloud(record: MeetingRecord) {
   return { status: 'synced' as const, cloudId: rows[0]?.id ?? record.id, transcriptText }
 }
 
+export async function deleteCloudMeeting(id: string) {
+  if (!isCloudMeetingsConfigured()) return
+  
+  const { error } = await supabase
+    .from(tableName)
+    .delete()
+    .eq('id', id)
+    
+  if (error) {
+    console.error(`[CloudMeetings] Failed to delete meeting ${id} from cloud:`, error.message)
+  } else {
+    console.log(`[CloudMeetings] Successfully deleted meeting ${id} from cloud.`)
+  }
+}
+
 export async function fetchCloudMeetings() {
   if (!isCloudMeetingsConfigured()) return []
 

@@ -197,9 +197,9 @@ export function SetupModal({ open, onOpenChange, onStart, initialAttendees = [] 
 
   useEffect(() => {
     if (open) {
-      setSelectedThreadId(activeThreadId)
+      setSelectedThreadId(null)
     }
-  }, [open, activeThreadId])
+  }, [open])
 
   const initializeAttendeesList = () => {
     // 1. Get profile (either from AuthStore or Settings fallback)

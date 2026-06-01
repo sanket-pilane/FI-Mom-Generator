@@ -399,22 +399,33 @@ export default function MeetingsPage({ onStartNewMeeting, selectedMeetingId, onS
         <ScrollArea className="flex-1 min-h-0 bg-transparent">
           <div className="w-full h-full flex flex-col p-6 lg:p-8">
           {scheduledMeetings.length === 0 ? (
-            <div className="flex flex-col items-center justify-center flex-1 py-32 text-center w-full px-6">
-              <Calendar className="h-12 w-12 text-muted-foreground/30 mb-4" />
-              <h3 className="text-xl font-semibold text-foreground/90 mb-2">No Scheduled Meetings</h3>
-              <p className="text-sm text-muted-foreground/70 max-w-[320px] mb-6">
-                Create a scheduled call or connect your Zoho Meeting credential to synchronize client reviews.
-              </p>
-              <Button
-                onClick={() => {
-                  setModalMode('create')
-                  setEditingMeeting(null)
-                  setIsModalOpen(true)
-                }}
-                className="rounded-none bg-primary text-primary-foreground font-medium"
+            <div className="flex flex-col items-center justify-center flex-1 py-20 lg:py-32 text-center w-full px-6">
+              <motion.div 
+                initial={{ opacity: 0, y: 20, scale: 0.95 }} 
+                animate={{ opacity: 1, y: 0, scale: 1 }} 
+                transition={{ type: "spring", stiffness: 100, damping: 20 }}
+                className="relative group max-w-md w-full bg-card/20 backdrop-blur-xl border border-white/5 rounded-3xl p-10 lg:p-12 flex flex-col items-center overflow-hidden hover:border-white/10 transition-all hover:bg-card/40 shadow-2xl shadow-black/20"
               >
-                Schedule Meeting
-              </Button>
+                <div className="absolute inset-0 bg-gradient-to-br from-primary/10 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-700" />
+                <div className="h-20 w-20 rounded-3xl bg-primary/10 border border-primary/20 flex items-center justify-center mb-6 relative z-10 shadow-[0_0_40px_rgba(var(--primary),0.15)] group-hover:scale-110 transition-transform duration-500 ease-out">
+                  <Calendar className="h-10 w-10 text-primary" />
+                </div>
+                <h3 className="text-2xl font-bold text-foreground/95 mb-3 relative z-10 tracking-tight">Schedule Your First Meeting</h3>
+                <p className="text-sm text-muted-foreground/70 max-w-[320px] mb-8 relative z-10 leading-relaxed">
+                  Create a scheduled call or connect your Zoho Meeting credential to synchronize and prepare for client reviews.
+                </p>
+                <Button
+                  onClick={() => {
+                    setModalMode('create')
+                    setEditingMeeting(null)
+                    setIsModalOpen(true)
+                  }}
+                  className="rounded-xl bg-primary text-primary-foreground font-semibold px-8 py-6 h-auto text-base shadow-[0_0_20px_rgba(var(--primary),0.2)] hover:shadow-[0_0_40px_rgba(var(--primary),0.4)] transition-all duration-300 hover:scale-[1.03] border border-primary/20 relative z-10 w-full max-w-[240px]"
+                >
+                  <Plus className="h-5 w-5 mr-2" />
+                  Schedule Meeting
+                </Button>
+              </motion.div>
             </div>
           ) : (
             <>
@@ -1033,133 +1044,165 @@ function CreateMeetingModal({ mode, meeting, onClose, onSave }: CreateMeetingMod
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4">
-      <div className="w-full max-w-lg bg-background border border-gray-500/30 shadow-2xl relative">
-        <div className="p-6 border-b border-gray-500/20">
-          <h3 className="text-xl font-bold text-foreground">
-            {mode === 'create' ? 'Schedule New Meeting' : 'Edit Scheduled Meeting'}
-          </h3>
-        </div>
-        <form onSubmit={handleSubmit} className="p-6 space-y-5 text-sm">
-          <div>
-            <label className="block text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-2">Meeting Title</label>
-            <input
-              type="text"
-              required
-              value={topic}
-              onChange={e => setTopic(e.target.value)}
-              placeholder="e.g. Stakeholder Requirement Sync"
-              className="w-full bg-black/5 dark:bg-white/5 border border-gray-500/30 px-3 py-2.5 text-foreground focus:outline-none focus:border-primary transition-colors"
-            />
-          </div>
-
-          <div className="grid grid-cols-2 gap-5">
-            <div>
-              <label className="block text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-2">Platform</label>
-              <PremiumSelect
-                value={platform}
-                onChange={e => setPlatform(e.target.value)}
-                className="w-full"
-              >
-                <option value="Google Meet">Google Meet</option>
-                {settings.zohoZsoid && <option value="Zoho Meeting">Zoho Meeting</option>}
-                <option value="Zoom">Zoom</option>
-                <option value="Teams">Microsoft Teams</option>
-                <option value="Manual">Other / Manual</option>
-              </PremiumSelect>
+    <AnimatePresence>
+      <motion.div
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        exit={{ opacity: 0 }}
+        className="fixed inset-0 z-[100] flex items-center justify-center bg-black/20 dark:bg-black/60 backdrop-blur-sm p-4"
+      >
+        <motion.div
+          initial={{ scale: 0.95, opacity: 0, y: 15 }}
+          animate={{ scale: 1, opacity: 1, y: 0 }}
+          exit={{ scale: 0.95, opacity: 0, y: 15 }}
+          transition={{ type: "spring", stiffness: 350, damping: 25 }}
+          className="w-full max-w-lg bg-white dark:bg-[#0B1729] border border-black/10 dark:border-white/10 shadow-2xl dark:shadow-[0_0_50px_rgba(0,0,0,0.5)] rounded-3xl relative overflow-hidden flex flex-col max-h-[90vh]"
+        >
+          {/* Subtle top glow */}
+          <div className="absolute top-0 inset-x-0 h-px bg-gradient-to-r from-transparent via-black/10 dark:via-white/20 to-transparent" />
+          
+          <div className="p-6 border-b border-black/10 dark:border-white/10 flex items-center justify-between shrink-0">
+            <div className="flex items-center gap-3">
+              <div className="h-10 w-10 rounded-xl bg-black/5 dark:bg-white/5 border border-black/10 dark:border-white/10 flex items-center justify-center">
+                <Calendar className="h-5 w-5 text-foreground dark:text-white" />
+              </div>
+              <h3 className="text-xl font-semibold text-foreground dark:text-white tracking-tight">
+                {mode === 'create' ? 'Schedule New Meeting' : 'Edit Scheduled Meeting'}
+              </h3>
             </div>
-            <div>
-              <label className="block text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-2">Duration</label>
-              <PremiumSelect
-                value={duration}
-                onChange={e => setDuration(e.target.value)}
-                className="w-full"
-              >
-                <option value="30">30 minutes</option>
-                <option value="60">1 hour</option>
-                <option value="90">1.5 hours</option>
-                <option value="120">2 hours</option>
-                <option value="custom">Custom minutes</option>
-              </PremiumSelect>
-            </div>
-          </div>
-
-          {duration === 'custom' && (
-            <div>
-              <label className="block text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-2">Custom Duration (Minutes)</label>
-              <input
-                type="number"
-                value={customDuration}
-                onChange={e => setCustomDuration(e.target.value)}
-                className="w-full bg-black/5 dark:bg-white/5 border border-gray-500/30 px-3 py-2.5 text-foreground focus:outline-none focus:border-primary transition-colors"
-              />
-            </div>
-          )}
-
-          <div className="grid grid-cols-2 gap-5">
-            <div>
-              <label className="block text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-2">Date</label>
-              <input
-                type="date"
-                required
-                value={date}
-                onChange={e => setDate(e.target.value)}
-                className="w-full bg-black/5 dark:bg-white/5 border border-gray-500/30 px-3 py-2.5 text-foreground focus:outline-none focus:border-primary transition-colors [color-scheme:dark]"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-2">Time</label>
-              <input
-                type="time"
-                required
-                value={time}
-                onChange={e => setTime(e.target.value)}
-                className="w-full bg-black/5 dark:bg-white/5 border border-gray-500/30 px-3 py-2.5 text-foreground focus:outline-none focus:border-primary transition-colors [color-scheme:dark]"
-              />
-            </div>
-          </div>
-
-          <div>
-            <label className="block text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-2">Participants (Emails comma separated)</label>
-            <input
-              type="text"
-              value={participantsText}
-              onChange={e => setParticipantsText(e.target.value)}
-              placeholder="e.g. dev@fristinetech.com, test@fristinetech.com"
-              className="w-full bg-black/5 dark:bg-white/5 border border-gray-500/30 px-3 py-2.5 text-foreground focus:outline-none focus:border-primary transition-colors"
-            />
-          </div>
-
-          <div>
-            <label className="block text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-2">Agenda / Details</label>
-            <textarea
-              rows={3}
-              value={agenda}
-              onChange={e => setAgenda(e.target.value)}
-              placeholder="Enter meeting agenda..."
-              className="w-full bg-black/5 dark:bg-white/5 border border-gray-500/30 px-3 py-2.5 text-foreground focus:outline-none focus:border-primary transition-colors resize-none"
-            />
-          </div>
-
-          <div className="flex items-center justify-end gap-3 pt-4 border-t border-gray-500/20 mt-6">
-            <button
-              type="button"
-              onClick={onClose}
-              className="px-5 py-2.5 border border-gray-500/30 text-muted-foreground hover:text-foreground hover:bg-black/5 dark:bg-white/5 transition-colors font-medium"
-            >
-              Cancel
+            <button onClick={onClose} className="text-muted-foreground dark:text-white/60 hover:text-foreground dark:hover:text-white transition-colors p-2 rounded-full hover:bg-black/5 dark:hover:bg-white/10">
+              <X className="h-5 w-5" />
             </button>
-            <Button
-              type="submit"
-              disabled={loading}
-              className="px-5 py-2.5 rounded-none bg-primary text-primary-foreground font-medium hover:bg-primary/90 transition-colors"
-            >
-              {loading ? 'Creating...' : (mode === 'create' ? 'Schedule Call' : 'Save Changes')}
-            </Button>
           </div>
-        </form>
-      </div>
-    </div>
+          
+          <ScrollArea className="flex-1 overflow-y-auto">
+            <form onSubmit={handleSubmit} className="p-6 space-y-6 text-sm">
+              <div>
+                <label className="block text-[11px] font-semibold uppercase tracking-wider text-muted-foreground dark:text-white/60 mb-2">Meeting Title</label>
+                <input
+                  type="text"
+                  required
+                  value={topic}
+                  onChange={e => setTopic(e.target.value)}
+                  placeholder="e.g. Stakeholder Requirement Sync"
+                  className="w-full bg-black/5 dark:bg-[#070e1a] border border-black/20 dark:border-white/20 px-4 py-3.5 text-foreground dark:text-white rounded-xl focus:outline-none focus:ring-2 focus:ring-primary/50 focus:border-primary/50 transition-all placeholder:text-muted-foreground/50 dark:placeholder:text-white/30"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-5">
+                <div>
+                  <label className="block text-[11px] font-semibold uppercase tracking-wider text-muted-foreground dark:text-white/60 mb-2">Platform</label>
+                  <PremiumSelect
+                    value={platform}
+                    onChange={e => setPlatform(e.target.value)}
+                    className="w-full bg-black/5 dark:bg-[#070e1a] border-black/20 dark:border-white/20 text-foreground dark:text-white rounded-xl py-3.5"
+                  >
+                    <option value="Google Meet">Google Meet</option>
+                    {settings.zohoZsoid && <option value="Zoho Meeting">Zoho Meeting</option>}
+                    <option value="Zoom">Zoom</option>
+                    <option value="Teams">Microsoft Teams</option>
+                    <option value="Manual">Other / Manual</option>
+                  </PremiumSelect>
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold uppercase tracking-wider text-muted-foreground dark:text-white/60 mb-2">Duration</label>
+                  <PremiumSelect
+                    value={duration}
+                    onChange={e => setDuration(e.target.value)}
+                    className="w-full bg-black/5 dark:bg-[#070e1a] border-black/20 dark:border-white/20 text-foreground dark:text-white rounded-xl py-3.5"
+                  >
+                    <option value="30">30 minutes</option>
+                    <option value="60">1 hour</option>
+                    <option value="90">1.5 hours</option>
+                    <option value="120">2 hours</option>
+                    <option value="custom">Custom</option>
+                  </PremiumSelect>
+                </div>
+              </div>
+
+              <AnimatePresence>
+                {duration === 'custom' && (
+                  <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} className="overflow-hidden">
+                    <label className="block text-[11px] font-semibold uppercase tracking-wider text-muted-foreground dark:text-white/60 mb-2 mt-2">Custom Duration (Minutes)</label>
+                    <input
+                      type="number"
+                      value={customDuration}
+                      onChange={e => setCustomDuration(e.target.value)}
+                      className="w-full bg-black/5 dark:bg-[#070e1a] border border-black/20 dark:border-white/20 px-4 py-3.5 text-foreground dark:text-white rounded-xl focus:outline-none focus:ring-2 focus:ring-primary/50 focus:border-primary/50 transition-all"
+                    />
+                  </motion.div>
+                )}
+              </AnimatePresence>
+
+              <div className="grid grid-cols-2 gap-5">
+                <div>
+                  <label className="block text-[11px] font-semibold uppercase tracking-wider text-muted-foreground dark:text-white/60 mb-2">Date</label>
+                  <input
+                    type="date"
+                    required
+                    value={date}
+                    onChange={e => setDate(e.target.value)}
+                    className="w-full bg-black/5 dark:bg-[#070e1a] border border-black/20 dark:border-white/20 px-4 py-3.5 text-foreground dark:text-white rounded-xl focus:outline-none focus:ring-2 focus:ring-primary/50 focus:border-primary/50 transition-all dark:[color-scheme:dark]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold uppercase tracking-wider text-muted-foreground dark:text-white/60 mb-2">Time</label>
+                  <input
+                    type="time"
+                    required
+                    value={time}
+                    onChange={e => setTime(e.target.value)}
+                    className="w-full bg-black/5 dark:bg-[#070e1a] border border-black/20 dark:border-white/20 px-4 py-3.5 text-foreground dark:text-white rounded-xl focus:outline-none focus:ring-2 focus:ring-primary/50 focus:border-primary/50 transition-all dark:[color-scheme:dark]"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-semibold uppercase tracking-wider text-muted-foreground dark:text-white/60 mb-2">Participants (Emails comma separated)</label>
+                <input
+                  type="text"
+                  value={participantsText}
+                  onChange={e => setParticipantsText(e.target.value)}
+                  placeholder="e.g. dev@fristinetech.com, test@fristinetech.com"
+                  className="w-full bg-black/5 dark:bg-[#070e1a] border border-black/20 dark:border-white/20 px-4 py-3.5 text-foreground dark:text-white rounded-xl focus:outline-none focus:ring-2 focus:ring-primary/50 focus:border-primary/50 transition-all placeholder:text-muted-foreground/50 dark:placeholder:text-white/30"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-semibold uppercase tracking-wider text-muted-foreground dark:text-white/60 mb-2">Agenda / Details</label>
+                <textarea
+                  rows={3}
+                  value={agenda}
+                  onChange={e => setAgenda(e.target.value)}
+                  placeholder="Enter meeting agenda..."
+                  className="w-full bg-black/5 dark:bg-[#070e1a] border border-black/20 dark:border-white/20 px-4 py-3.5 text-foreground dark:text-white rounded-xl focus:outline-none focus:ring-2 focus:ring-primary/50 focus:border-primary/50 transition-all resize-none placeholder:text-muted-foreground/50 dark:placeholder:text-white/30"
+                />
+              </div>
+            </form>
+          </ScrollArea>
+
+          <div className="p-6 border-t border-black/10 dark:border-white/10 shrink-0">
+            <div className="flex items-center justify-end gap-3">
+              <button
+                type="button"
+                onClick={onClose}
+                className="px-6 py-2.5 rounded-xl border border-black/20 dark:border-white/20 text-foreground/80 dark:text-white/80 hover:text-foreground dark:hover:text-white hover:bg-black/5 dark:hover:bg-white/10 transition-colors font-medium"
+              >
+                Cancel
+              </button>
+              <Button
+                type="button"
+                onClick={handleSubmit}
+                disabled={loading}
+                className="px-8 py-2.5 rounded-xl bg-primary text-primary-foreground font-semibold hover:bg-primary/90 transition-all shadow-[0_0_15px_rgba(var(--primary),0.3)] hover:shadow-[0_0_30px_rgba(var(--primary),0.5)] hover:scale-[1.02] border border-primary/20"
+              >
+                {loading ? <Loader2 className="h-5 w-5 animate-spin" /> : (mode === 'create' ? 'Schedule Call' : 'Save Changes')}
+              </Button>
+            </div>
+          </div>
+        </motion.div>
+      </motion.div>
+    </AnimatePresence>
   )
 }
 
